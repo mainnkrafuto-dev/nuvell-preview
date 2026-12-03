@@ -56,7 +56,24 @@
         }
       },
       "image": null,
-      "effectScope": "race"
+      "effectScope": "race",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "same_hp_atk",
@@ -94,7 +111,24 @@
         }
       },
       "image": null,
-      "effectScope": "race"
+      "effectScope": "race",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "same_atk",
@@ -128,7 +162,24 @@
         }
       },
       "image": null,
-      "effectScope": "race"
+      "effectScope": "race",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "same_atk_spd",
@@ -157,7 +208,8 @@
           "spd": 29.3
         },
         "特級": {
-          "spd": 16
+          "spd": 16,
+          "atk": 1200
         },
         "M": {
           "atk": 1600,
@@ -166,7 +218,24 @@
       },
       "image": null,
       "effectScope": "race",
-      "effectNote": "特級攻撃力は参照元の表に矛盾があるため未確定"
+      "effectNote": "特級攻撃力は参照元の表に矛盾があるため未確定",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "same_spd",
@@ -200,7 +269,24 @@
         }
       },
       "image": null,
-      "effectScope": "race"
+      "effectScope": "race",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "same_spd_hp",
@@ -238,7 +324,24 @@
         }
       },
       "image": null,
-      "effectScope": "race"
+      "effectScope": "race",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "shoot_hp",
@@ -272,7 +375,24 @@
         }
       },
       "image": null,
-      "effectScope": "shot"
+      "effectScope": "shot",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "shoot_hp_atk",
@@ -310,7 +430,24 @@
         }
       },
       "image": null,
-      "effectScope": "shot"
+      "effectScope": "shot",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "shoot_atk",
@@ -344,7 +481,24 @@
         }
       },
       "image": null,
-      "effectScope": "shot"
+      "effectScope": "shot",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "shoot_atk_spd",
@@ -382,7 +536,24 @@
         }
       },
       "image": null,
-      "effectScope": "shot"
+      "effectScope": "shot",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "shoot_spd",
@@ -416,7 +587,24 @@
         }
       },
       "image": null,
-      "effectScope": "shot"
+      "effectScope": "shot",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "shoot_spd_hp",
@@ -454,7 +642,24 @@
         }
       },
       "image": null,
-      "effectScope": "shot"
+      "effectScope": "shot",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "war_hp",
@@ -488,7 +693,24 @@
         }
       },
       "image": null,
-      "effectScope": "battleType"
+      "effectScope": "battleType",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "war_hp_atk",
@@ -526,7 +748,24 @@
         }
       },
       "image": null,
-      "effectScope": "battleType"
+      "effectScope": "battleType",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "war_atk",
@@ -560,7 +799,24 @@
         }
       },
       "image": null,
-      "effectScope": "battleType"
+      "effectScope": "battleType",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "war_atk_spd",
@@ -598,7 +854,24 @@
         }
       },
       "image": null,
-      "effectScope": "battleType"
+      "effectScope": "battleType",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "war_spd",
@@ -632,7 +905,24 @@
         }
       },
       "image": null,
-      "effectScope": "battleType"
+      "effectScope": "battleType",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "war_spd_hp",
@@ -670,7 +960,24 @@
         }
       },
       "image": null,
-      "effectScope": "battleType"
+      "effectScope": "battleType",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL",
+          "特級",
+          "M"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "general_reduce",
@@ -703,7 +1010,24 @@
           "bossHpReductionPercent": 17
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "soldier_reduce",
@@ -736,7 +1060,24 @@
           "nonBossHpReductionPercent": 17
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "lonely_atk",
@@ -756,7 +1097,16 @@
         }
       },
       "image": null,
-      "effectScope": "self_if_no_same_race"
+      "effectScope": "self_if_no_same_race",
+      "effectVerification": {
+        "verifiedGrades": [
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [],
+        "source": "https://game8.jp/monst/776895",
+        "condition": "noOtherSameRace"
+      }
     },
     {
       "id": "money_add",
@@ -789,7 +1139,24 @@
           "goldBonusPercent": 70
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "love_add",
@@ -822,7 +1189,24 @@
           "heartBonusPercent": 20
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "ss_add",
@@ -855,7 +1239,24 @@
           "ssReductionTurns": 6
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "point_add",
@@ -888,7 +1289,24 @@
           "scoreBonusPoints": 120
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "seconds_add",
@@ -921,7 +1339,24 @@
           "sRankBonusSeconds": 150
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "round_add",
@@ -954,7 +1389,24 @@
           "speedClearBonusTurns": 10
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "friend_add",
@@ -987,7 +1439,24 @@
           "friendshipBonusPercent": 27.5
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "exp_add",
@@ -1020,7 +1489,24 @@
           "expBonusPercent": 65
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "poison_resistance",
@@ -1053,7 +1539,24 @@
           "poisonReductionPercent": 99.9
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "hurt_cut",
@@ -1086,7 +1589,24 @@
           "damageReductionPercent": 27.5
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "hp_add",
@@ -1119,7 +1639,24 @@
           "healPerTurn": 1200
         }
       },
-      "image": null
+      "image": null,
+      "effectVerification": {
+        "verifiedGrades": [
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672"
+      }
     },
     {
       "id": "daze_add",
@@ -1140,7 +1677,24 @@
       ],
       "effects": {},
       "image": null,
-      "effectDescription": "敵にヒットした際に確率で気絶させる。確率未確認"
+      "effectDescription": "敵にヒットした際に確率で気絶させる。確率未確認",
+      "effectVerification": {
+        "verifiedGrades": [],
+        "unverifiedGrades": [
+          "2",
+          "2M",
+          "2L",
+          "1",
+          "1M",
+          "1L",
+          "特級",
+          "M",
+          "L",
+          "EL"
+        ],
+        "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672",
+        "note": "発動確率は公式数値未確認"
+      }
     }
   ],
   "presets": [
