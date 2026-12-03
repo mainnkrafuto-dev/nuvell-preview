@@ -3,6 +3,8 @@
   "status": "provisional",
   "source": "繁体字 fruit_id / fruit_type / fruit_type_jp 原本",
   "effectSources": [
+    "https://w.atwiki.jp/gamemonst/pages/306.html",
+    "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672",
     "https://game8.jp/monst/776895"
   ],
   "gradeSources": [
@@ -38,8 +40,16 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "hp": 2500
+        },
+        "EL": {
+          "hp": 2750
+        }
+      },
+      "image": null,
+      "effectScope": "race"
     },
     {
       "id": "same_hp_atk",
@@ -58,8 +68,18 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "hp": 2000,
+          "atk": 2000
+        },
+        "EL": {
+          "hp": 2200,
+          "atk": 2200
+        }
+      },
+      "image": null,
+      "effectScope": "race"
     },
     {
       "id": "same_atk",
@@ -78,8 +98,22 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "atk": 3000
+        },
+        "EL": {
+          "atk": 3300
+        },
+        "特級": {
+          "atk": 2000
+        },
+        "M": {
+          "atk": 2500
+        }
+      },
+      "image": null,
+      "effectScope": "race"
     },
     {
       "id": "same_atk_spd",
@@ -98,8 +132,18 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "atk": 2000,
+          "spd": 26.6
+        },
+        "EL": {
+          "atk": 2200,
+          "spd": 29.3
+        }
+      },
+      "image": null,
+      "effectScope": "race"
     },
     {
       "id": "same_spd",
@@ -118,8 +162,16 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "spd": 33.3
+        },
+        "EL": {
+          "spd": 36.6
+        }
+      },
+      "image": null,
+      "effectScope": "race"
     },
     {
       "id": "same_spd_hp",
@@ -138,8 +190,18 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "hp": 2000,
+          "spd": 26.6
+        },
+        "EL": {
+          "hp": 2200,
+          "spd": 29.3
+        }
+      },
+      "image": null,
+      "effectScope": "race"
     },
     {
       "id": "shoot_hp",
@@ -158,8 +220,16 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "hp": 1250
+        },
+        "EL": {
+          "hp": 1375
+        }
+      },
+      "image": null,
+      "effectScope": "shot"
     },
     {
       "id": "shoot_hp_atk",
@@ -178,8 +248,18 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "hp": 1000,
+          "atk": 1000
+        },
+        "EL": {
+          "hp": 1100,
+          "atk": 1100
+        }
+      },
+      "image": null,
+      "effectScope": "shot"
     },
     {
       "id": "shoot_atk",
@@ -198,8 +278,22 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "atk": 1500
+        },
+        "EL": {
+          "atk": 1650
+        },
+        "特級": {
+          "atk": 1000
+        },
+        "M": {
+          "atk": 1250
+        }
+      },
+      "image": null,
+      "effectScope": "shot"
     },
     {
       "id": "shoot_atk_spd",
@@ -218,8 +312,18 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "atk": 1000,
+          "spd": 13.2
+        },
+        "EL": {
+          "atk": 1100,
+          "spd": 14.5
+        }
+      },
+      "image": null,
+      "effectScope": "shot"
     },
     {
       "id": "shoot_spd",
@@ -238,8 +342,16 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "spd": 16.6
+        },
+        "EL": {
+          "spd": 18.3
+        }
+      },
+      "image": null,
+      "effectScope": "shot"
     },
     {
       "id": "shoot_spd_hp",
@@ -258,8 +370,18 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "hp": 1000,
+          "spd": 13.2
+        },
+        "EL": {
+          "hp": 1100,
+          "spd": 14.5
+        }
+      },
+      "image": null,
+      "effectScope": "shot"
     },
     {
       "id": "war_hp",
@@ -278,8 +400,16 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "hp": 1250
+        },
+        "EL": {
+          "hp": 1375
+        }
+      },
+      "image": null,
+      "effectScope": "battleType"
     },
     {
       "id": "war_hp_atk",
@@ -298,8 +428,18 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "hp": 1000,
+          "atk": 1000
+        },
+        "EL": {
+          "hp": 1100,
+          "atk": 1100
+        }
+      },
+      "image": null,
+      "effectScope": "battleType"
     },
     {
       "id": "war_atk",
@@ -318,8 +458,22 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "atk": 1500
+        },
+        "EL": {
+          "atk": 1650
+        },
+        "特級": {
+          "atk": 1000
+        },
+        "M": {
+          "atk": 1250
+        }
+      },
+      "image": null,
+      "effectScope": "battleType"
     },
     {
       "id": "war_atk_spd",
@@ -338,8 +492,18 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "atk": 1000,
+          "spd": 13.2
+        },
+        "EL": {
+          "atk": 1100,
+          "spd": 14.5
+        }
+      },
+      "image": null,
+      "effectScope": "battleType"
     },
     {
       "id": "war_spd",
@@ -358,8 +522,16 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "spd": 16.6
+        },
+        "EL": {
+          "spd": 18.3
+        }
+      },
+      "image": null,
+      "effectScope": "battleType"
     },
     {
       "id": "war_spd_hp",
@@ -378,8 +550,18 @@
         "L",
         "EL"
       ],
-      "effects": {},
-      "image": null
+      "effects": {
+        "L": {
+          "hp": 1000,
+          "spd": 13.2
+        },
+        "EL": {
+          "hp": 1100,
+          "spd": 14.5
+        }
+      },
+      "image": null,
+      "effectScope": "battleType"
     },
     {
       "id": "general_reduce",
@@ -438,7 +620,8 @@
           "atk": 3300
         }
       },
-      "image": null
+      "image": null,
+      "effectScope": "self_if_no_same_race"
     },
     {
       "id": "money_add",
