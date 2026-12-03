@@ -1,7 +1,7 @@
 /* Explicit migration helper. Not loaded by the application until integration. */
 (function(root){
 'use strict';
-const KEY='nuvell-preview-state-v2';
+const KEY='nuvell-state-v2';
 function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));return value}
 function equal(a,b){return JSON.stringify(canonical(a))===JSON.stringify(canonical(b))}
 function payload(state){const {revision,...data}=state;return data}
