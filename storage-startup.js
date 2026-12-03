@@ -1,7 +1,7 @@
 /* Startup coordinator. Explicit opt-in only until application integration. */
 (function(root){
 'use strict';
-const SOURCE='nuvell-preview-state-v2',MARK='nuvell-preview-idb-active-v1';
+const SOURCE='nuvell-state-v2',MARK='nuvell-idb-active-v1';
 function unpack(record){if(!record||!Number.isSafeInteger(record.revision)||record.revision<1)throw Error('Invalid IndexedDB revision');const {revision,...state}=record;root.NuvellIndividuals.assertState(state);if(!Array.isArray(state.accounts)||!Array.isArray(state.ids)||!Array.isArray(state.colors)||state.ids[0]!=='all'||state.accounts.length!==state.ids.length||state.colors.length!==state.ids.length||new Set(state.ids).size!==state.ids.length)throw Error('Invalid account metadata');return {state,revision}}
 async function start({storage=root.localStorage,db=root.NuvellPreviewStorage}={}){
  const marker=storage.getItem(MARK),raw=storage.getItem(SOURCE);
