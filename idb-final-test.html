@@ -1,0 +1,113 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>nuvell 最終保存検証</title><style>body{font:16px system-ui;padding:20px}button{padding:14px}pre{white-space:pre-wrap}</style><h1>保存安全性・速度検証</h1><p>専用の架空データのみ使用。既存データには触れません。</p><button>検証開始</button><pre></pre><script>/* Preview-only IndexedDB storage adapter. Not active in the application yet. */
+(function(root){
+'use strict';
+const NAME='nuvell-final-benchmark-test-v1', VERSION=1;
+function open(){
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open(NAME,VERSION);
+  let abandoned=false;
+  req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('meta'))db.createObjectStore('meta');if(!db.objectStoreNames.contains('individuals'))db.createObjectStore('individuals',{keyPath:'id'})};
+  req.onerror=()=>reject(req.error);
+  req.onblocked=()=>{abandoned=true;reject(Error('Database upgrade blocked'))};
+  req.onsuccess=()=>{const db=req.result;if(abandoned){db.close();return}db.onversionchange=()=>db.close();resolve(db)};
+ });
+}
+async function transaction(mode,work){
+ const db=await open();
+ try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction(['meta','individuals'],mode);
+  let result;
+  tx.oncomplete=()=>resolve(result);
+  tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));
+  try{work(tx,v=>{result=v})}catch(e){try{tx.abort()}catch(_){}reject(e)}
+ })}finally{db.close()}
+}
+function read(){return transaction('readonly',(tx,set)=>{
+ const m=tx.objectStore('meta').get('state'), rows=tx.objectStore('individuals').getAll();
+ function finish(){if(m.readyState!=='done'||rows.readyState!=='done')return;if(!m.result){set(null);return}set({...m.result,individuals:Object.fromEntries(rows.result.map(x=>[x.id,x]))})}
+ m.onsuccess=rows.onsuccess=finish;
+})}
+function replace(state,expectedRevision=null){return transaction('readwrite',(tx,set)=>{
+ const meta=tx.objectStore('meta'), rows=tx.objectStore('individuals'), req=meta.get('state');
+ req.onsuccess=()=>{const current=req.result;if((current?.revision??null)!==expectedRevision){tx.abort();return}const {individuals,...rest}=state;const revision=(current?.revision||0)+1;rows.clear();for(const x of Object.values(individuals))rows.put(x);meta.put({...rest,revision},'state');set(revision)};
+})}
+function patch({expectedRevision,put=[],remove=[],metadata}){return transaction('readwrite',(tx,set)=>{
+ const meta=tx.objectStore('meta'),rows=tx.objectStore('individuals'),req=meta.get('state');
+ req.onsuccess=()=>{const current=req.result;if(!current||current.revision!==expectedRevision){tx.abort();return}for(const id of remove)rows.delete(id);for(const x of put)rows.put(x);const revision=current.revision+1;meta.put({...current,...metadata,revision},'state');set(revision)};
+})}
+root.NuvellPreviewStorage=Object.freeze({read,replace,patch});
+})(globalThis);
+</script><script>/* nuvell individual inventory foundation. Pure data operations; no storage or network. */
+(function(root){
+"use strict";
+const clone=x=>JSON.parse(JSON.stringify(x));
+const idFor=(key,n)=>"legacy:"+key+":"+n;
+function defaultSlots(formation,acquisition){const f=String(formation||'').replace(/\s/g,'');if(/獣神化/.test(f))return 2;if(['進化','神化'].includes(f)){if(acquisition==='gacha')return 1;if(acquisition==='other')return 0}return null}
+function migrate(state){
+ if(!state||state.schema!==2||!state.owned||!Array.isArray(state.ids))throw Error("Expected schema 2");
+ const individuals={};
+ for(const [key,count] of Object.entries(state.owned)){
+  const [accountId,dexNo,...extra]=key.split(":");
+  if(extra.length||accountId==="all"||!state.ids.includes(accountId)||!/^\d+$/.test(dexNo)||!Number.isSafeInteger(count)||count<0)throw Error("Invalid inventory");
+  for(let n=1;n<=count;n++){const id=idFor(key,n);individuals[id]={id,accountId,dexNo:Number(dexNo),slotCount:null,fruits:null,goals:null,tags:[]};}
+ }
+ const result={...clone(state),schema:3,individuals};
+ assertState(result);return result;
+}
+function counts(individuals){const out={};for(const x of Object.values(individuals)){const k=x.accountId+":"+x.dexNo;out[k]=(out[k]||0)+1}return out}
+function assertState(state){
+ if(state.schema!==3||!state.individuals||!state.owned)throw Error("Invalid schema 3");
+ for(const [id,x] of Object.entries(state.individuals)){
+  if(!x||id!==x.id||!state.ids.includes(x.accountId)||x.accountId==="all"||!Number.isSafeInteger(x.dexNo)||x.dexNo<1||!(x.slotCount===null||[0,1,2,3,4].includes(x.slotCount))||!Array.isArray(x.tags)||!x.tags.every(t=>typeof t==="string"))throw Error("Invalid individual");
+  for(const field of ["fruits","goals"]){const a=x[field];if(a!==null&&(!Array.isArray(a)||a.length!==x.slotCount||!a.every(f=>f===null||(f&&typeof f.fruitId==="string"&&typeof f.grade==="string"))))throw Error("Invalid slots")}
+ }
+ const actual=counts(state.individuals);for(const k of new Set([...Object.keys(actual),...Object.keys(state.owned)]))if((actual[k]||0)!==(state.owned[k]||0))throw Error("Inventory mismatch");
+ return true;
+}
+function add(state,accountId,dexNo,id){assertState(state);if(!id||state.individuals[id])throw Error("Duplicate individual");const next=clone(state);next.individuals[id]={id,accountId,dexNo,slotCount:null,fruits:null,goals:null,tags:[]};next.owned=counts(next.individuals);assertState(next);return next}
+function remove(state,id,confirmed=false){assertState(state);const x=state.individuals[id];if(!x)throw Error("Unknown individual");if(!confirmed&&(x.fruits!==null||x.goals!==null||x.tags.length))throw Error("Confirmation required");const next=clone(state);delete next.individuals[id];next.owned=counts(next.individuals);assertState(next);return next}
+root.NuvellIndividuals=Object.freeze({migrate,counts,assertState,add,remove,defaultSlots});
+})(typeof globalThis!=="undefined"?globalThis:this);
+</script><script>/* Serial write coordinator; integration is deliberately separate. */
+(function(root){
+'use strict';
+function create(db,initialRevision){
+ let revision=initialRevision,tail=Promise.resolve(),failure=null,pending=0;
+ function enqueue(operation){
+  if(failure)return Promise.reject(failure);
+  pending++;
+  const task=tail.then(async()=>{if(failure)throw failure;try{revision=await operation(revision);return revision}catch(e){failure=e;throw e}});
+  tail=task.then(()=>{pending--},()=>{pending--});
+  return task;
+ }
+ function patch(change){const copy=JSON.parse(JSON.stringify(change));return enqueue(rev=>db.patch({...copy,expectedRevision:rev}))}
+ function replace(state){const copy=JSON.parse(JSON.stringify(state));return enqueue(rev=>db.replace(copy,rev))}
+ async function flush(){await tail;if(failure)throw failure;return revision}
+ return Object.freeze({patch,replace,flush,status:()=>({revision,pending,failed:!!failure})});
+}
+root.NuvellWriteQueue=Object.freeze({create});
+})(globalThis);</script><script>/* Recovery coordinator: read authoritative committed state, never replay stale writes. */
+(function(root){
+'use strict';
+function create({db,queue,onFreeze,onRestore}){
+ let active=null;
+ function recover(){
+ if(active)return active;
+ active=(async()=>{
+ onFreeze();
+ try{await queue.flush()}catch(e){if(!queue.status().failed)throw e}
+ const record=await db.read();
+ if(!record||!Number.isSafeInteger(record.revision)||record.revision<1)throw Error('Committed state unavailable');
+ const {revision,...state}=record;
+ root.NuvellIndividuals.assertState(state);
+ if(!Array.isArray(state.accounts)||!Array.isArray(state.ids)||!Array.isArray(state.colors)||state.ids[0]!=='all'||state.accounts.length!==state.ids.length||state.colors.length!==state.ids.length||new Set(state.ids).size!==state.ids.length)throw Error('Invalid account metadata');
+ const nextQueue=root.NuvellWriteQueue.create(db,revision);
+ await onRestore(state,nextQueue);
+ return {state,queue:nextQueue,revision};
+ })().finally(()=>{active=null});
+ return active;
+ }
+ return Object.freeze({recover});
+}
+root.NuvellStorageRecovery=Object.freeze({create});
+})(globalThis);</script><script>const out=document.querySelector('pre'),log=x=>out.textContent+=x+'\n',db=NuvellPreviewStorage,key='nuvell-final-benchmark-test-local';function check(x,msg){if(!x)throw Error(msg);log('PASS '+msg)}async function clean(){await new Promise((res,rej)=>{const q=indexedDB.deleteDatabase('nuvell-final-benchmark-test-v1');q.onsuccess=res;q.onerror=()=>rej(q.error);q.onblocked=()=>rej(Error('DB blocked'))});localStorage.removeItem(key)}document.querySelector('button').onclick=async function(){this.disabled=true;out.textContent='';try{await clean();let state=NuvellIndividuals.migrate({schema:2,accounts:['全アカ','アカウント1'],ids:['all','a'],colors:['','#f00'],owned:{'a:1':1}});let rev=await db.replace(state,null);let q=NuvellWriteQueue.create(db,rev);await q.patch({metadata:{owned:state.owned}});const saved=await db.read();const stale=NuvellWriteQueue.create(db,rev);const failures=await Promise.allSettled([stale.patch({}),stale.patch({})]);check(failures.every(x=>x.status==='rejected'),'競合・後続停止');let restored;await NuvellStorageRecovery.create({db,queue:stale,onFreeze:()=>{},onRestore:(s,n)=>{restored=s;rev=n.status().revision}}).recover();check(rev===saved.revision&&JSON.stringify(restored.individuals)===JSON.stringify(saved.individuals),'確定データ復元');for(const n of [1000,5000,10000]){state=NuvellIndividuals.migrate({schema:2,accounts:['全アカ','アカウント1'],ids:['all','a'],colors:['','#f00'],owned:{'a:1':n}});for(const x of Object.values(state.individuals)){x.slotCount=3;x.fruits=Array.from({length:3},()=>({fruitId:'same_atk',grade:'EL'}));x.goals=Array.from({length:3},()=>({fruitId:'same_atk',grade:'L'}));x.tags=['周回','厳選']};rev=await db.replace(state,rev);const x=Object.values(state.individuals)[0],ls=[],idb=[];for(let i=0;i<10;i++){x.tags=['周回',String(i)];let t=performance.now();localStorage.setItem(key,JSON.stringify(state));ls.push(performance.now()-t);t=performance.now();rev=await db.patch({expectedRevision:rev,put:[x],metadata:{owned:state.owned}});idb.push(performance.now()-t)}const result=await db.read();check(Object.keys(result.individuals).length===n&&result.individuals[x.id].tags[1]==='9','件数・最終保存 '+n);const avg=a=>(a.reduce((s,v)=>s+v,0)/a.length).toFixed(2);log(n+'体 localStorage '+avg(ls)+'ms / IndexedDB '+avg(idb)+'ms（10回平均）')}await clean();log('検証データ削除完了\n全検証完了')}catch(e){log('FAIL '+e.message)}finally{this.disabled=false}};</script>
