@@ -1,0 +1,44 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>nuvell 総合検証</title><style>body{background:#151c26;color:#eee;font:15px system-ui;padding:20px}button{background:#7661b0;color:white;border:0;border-radius:10px;padding:14px}pre{white-space:pre-wrap;line-height:1.7}</style><h1>nuvell 総合検証</h1><p>検証専用DBのみ使用。本番・テスターの所持データやGoogle Driveにはアクセスしません。</p><button id="run">検証開始</button><pre id="out"></pre><script src="./individuals.js"></script><script src="./storage-queue.js"></script><script src="./storage-fruit-delta.js"></script><script src="./team-attack.js"></script><script>/* Preview-only IndexedDB storage adapter. Not active in the application yet. */
+(function(root){
+'use strict';
+const NAME='nuvell-final-regression-isolated-v1', VERSION=1;
+function open(){
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open(NAME,VERSION);
+  let abandoned=false;
+  req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('meta'))db.createObjectStore('meta');if(!db.objectStoreNames.contains('individuals'))db.createObjectStore('individuals',{keyPath:'id'})};
+  req.onerror=()=>reject(req.error);
+  req.onblocked=()=>{abandoned=true;reject(Error('Database upgrade blocked'))};
+  req.onsuccess=()=>{const db=req.result;if(abandoned){db.close();return}db.onversionchange=()=>db.close();resolve(db)};
+ });
+}
+async function transaction(mode,work){
+ const db=await open();
+ try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction(['meta','individuals'],mode);
+  let result;
+  tx.oncomplete=()=>resolve(result);
+  tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));
+  try{work(tx,v=>{result=v})}catch(e){try{tx.abort()}catch(_){}reject(e)}
+ })}finally{db.close()}
+}
+function read(){return transaction('readonly',(tx,set)=>{
+ const m=tx.objectStore('meta').get('state'), rows=tx.objectStore('individuals').getAll();
+ function finish(){if(m.readyState!=='done'||rows.readyState!=='done')return;if(!m.result){set(null);return}set({...m.result,individuals:Object.fromEntries(rows.result.map(x=>[x.id,x]))})}
+ m.onsuccess=rows.onsuccess=finish;
+})}
+function replace(state,expectedRevision=null){return transaction('readwrite',(tx,set)=>{
+ const meta=tx.objectStore('meta'), rows=tx.objectStore('individuals'), req=meta.get('state');
+ req.onsuccess=()=>{const current=req.result;if((current?.revision??null)!==expectedRevision){tx.abort();return}const {individuals,...rest}=state;const revision=(current?.revision||0)+1;rows.clear();for(const x of Object.values(individuals))rows.put(x);meta.put({...rest,revision},'state');set(revision)};
+})}
+function patch({expectedRevision,put=[],remove=[],metadata}){return transaction('readwrite',(tx,set)=>{
+ const meta=tx.objectStore('meta'),rows=tx.objectStore('individuals'),req=meta.get('state');
+ req.onsuccess=()=>{const current=req.result;if(!current||current.revision!==expectedRevision){tx.abort();return}for(const id of remove)rows.delete(id);for(const x of put)rows.put(x);const revision=current.revision+1;meta.put({...current,...metadata,revision},'state');set(revision)};
+})}
+root.NuvellPreviewStorage=Object.freeze({read,replace,patch});
+})(globalThis);
+</script><script>
+const db=NuvellPreviewStorage,out=document.getElementById('out'),btn=document.getElementById('run');const log=t=>out.textContent+=t+'\n';const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);function check(v,t){if(!v)throw Error(t);log('PASS '+t)}function cleanup(){return new Promise((resolve,reject)=>{const r=indexedDB.deleteDatabase('nuvell-final-regression-isolated-v1');r.onsuccess=resolve;r.onerror=()=>reject(r.error);r.onblocked=()=>reject(Error('検証DBが使用中'))})}
+function worker(kind,team,master,targets,extras,options){return new Promise((resolve,reject)=>{const w=new Worker('./team-attack-worker.js');const timer=setTimeout(()=>finish(reject,Error('Worker timeout')),15000);function finish(fn,x){clearTimeout(timer);w.terminate();fn(x)}w.onmessage=e=>e.data.error?finish(reject,Error(e.data.error)):finish(resolve,e.data.result);w.onerror=()=>finish(reject,Error('Worker error'));w.postMessage({kind,team,master,targets,extras,options})})}
+btn.onclick=async()=>{btn.disabled=true;out.textContent='';try{await cleanup();const fruit={fruitId:'same_atk',grade:'L'},individuals=Object.fromEntries(Array.from({length:4},(_,i)=>{const id='test'+i;return [id,{id,accountId:'a',dexNo:100+i,slotCount:3,fruits:i===0?[fruit,null,null]:[null,null,null],goals:null,tags:['検証']}]}));const state={schema:3,accounts:['全アカ','検証'],ids:['all','a'],colors:['','red'],owned:NuvellIndividuals.counts(individuals),individuals};const rev=await db.replace(state,null),q=NuvellWriteQueue.create(db,rev),preset={name:'検証編成',ids:Object.keys(individuals),mode:'goal',targets:['3000','3000','3000','3000'],extras:['0','0','0','0'],upper:['','','',''],lonely:false,preserveOther:true};await q.patch({metadata:{teamPresets:[preset]}});const saved=await db.read();check(eq(saved.teamPresets,[preset]),'編成のIndexedDB保存');check(eq(saved.individuals,individuals),'編成保存で既存個体を維持');const op=NuvellFruitDelta.buildGoals({individuals,entries:Object.values(individuals).map(x=>({original:x,capacity:3,goals:[null,null,null]}))});await q.patch(op.patch);const next=await db.read();check(Object.values(next.individuals).every(x=>x.goalCompleteLayout===true&&x.tags[0]==='検証'),'4体一括の厳選予定保存');check(eq(next.individuals.test0.fruits,individuals.test0.fruits),'現在の実を維持');check(eq(next.teamPresets,[preset]),'厳選予定保存で編成維持');const master=await fetch('./catalog/fruits.json').then(r=>{if(!r.ok)throw Error('master');return r.json()});const team=Object.values(individuals).map(x=>({...x,capacity:3,race:'妖精',shot:'反射',battleType:'バランス'}));const zero=[0,0,0,0],t=[3000,3000,3000,3000];const p=await worker('propose',team,master,t,zero,{timeLimit:1500});check(p.status==='ok'&&p.values.every(x=>x.total>=3000),'Worker 構成提案');const e=await worker('optimize',team,master,[3300,3300,3300,3300],zero);check(e.status==='ok'&&e.changes.length===1,'Worker EL逆算');const a=await worker('rearrange',team,master,t,zero);check(a.status==='ok','Worker 配置提案');await q.patch({metadata:{teamPresets:[]}});check((await db.read()).teamPresets.length===0,'編成削除');await cleanup();log('PASS 検証データ削除');log('全検証完了')}catch(e){log('FAIL '+e.message);try{await cleanup();log('検証データ削除済み')}catch(e){log('検証DB削除失敗 '+e.message)}}finally{btn.disabled=false}};
+</script></html>
