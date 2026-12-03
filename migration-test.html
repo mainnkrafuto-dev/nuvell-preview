@@ -1,0 +1,102 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>nuvell migration lab</title><style>body{font:16px system-ui;background:#f6f5fa;color:#292538;margin:24px auto;padding:0 18px;max-width:640px}button{background:#62529b;color:white;border:0;border-radius:12px;padding:14px;font:inherit}pre{white-space:pre-wrap;background:white;padding:16px;border-radius:12px}</style><h1>nuvell / migration lab</h1><p>架空データ専用。既存の所持情報・Google Driveにはアクセスしません。</p><button id="run">検証を開始</button> <button id="copy">結果をコピー</button><pre id="out">待機中</pre><script>/* nuvell individual inventory foundation. Pure data operations; no storage or network. */
+(function(root){
+"use strict";
+const clone=x=>JSON.parse(JSON.stringify(x));
+const idFor=(key,n)=>"legacy:"+key+":"+n;
+function defaultSlots(formation,acquisition){const f=String(formation||'').replace(/\s/g,'');if(/獣神化/.test(f))return 2;if(['進化','神化'].includes(f)){if(acquisition==='gacha')return 1;if(acquisition==='other')return 0}return null}
+function migrate(state){
+ if(!state||state.schema!==2||!state.owned||!Array.isArray(state.ids))throw Error("Expected schema 2");
+ const individuals={};
+ for(const [key,count] of Object.entries(state.owned)){
+  const [accountId,dexNo,...extra]=key.split(":");
+  if(extra.length||accountId==="all"||!state.ids.includes(accountId)||!/^\d+$/.test(dexNo)||!Number.isSafeInteger(count)||count<0)throw Error("Invalid inventory");
+  for(let n=1;n<=count;n++){const id=idFor(key,n);individuals[id]={id,accountId,dexNo:Number(dexNo),slotCount:null,fruits:null,goals:null,tags:[]};}
+ }
+ const result={...clone(state),schema:3,individuals};
+ assertState(result);return result;
+}
+function counts(individuals){const out={};for(const x of Object.values(individuals)){const k=x.accountId+":"+x.dexNo;out[k]=(out[k]||0)+1}return out}
+function assertState(state){
+ if(state.schema!==3||!state.individuals||!state.owned)throw Error("Invalid schema 3");
+ for(const [id,x] of Object.entries(state.individuals)){
+  if(!x||id!==x.id||!state.ids.includes(x.accountId)||x.accountId==="all"||!Number.isSafeInteger(x.dexNo)||x.dexNo<1||!(x.slotCount===null||[0,1,2,3,4].includes(x.slotCount))||!Array.isArray(x.tags)||!x.tags.every(t=>typeof t==="string"))throw Error("Invalid individual");
+  for(const field of ["fruits","goals"]){const a=x[field];if(a!==null&&(!Array.isArray(a)||a.length!==x.slotCount||!a.every(f=>f===null||(f&&typeof f.fruitId==="string"&&typeof f.grade==="string"))))throw Error("Invalid slots")}
+ }
+ const actual=counts(state.individuals);for(const k of new Set([...Object.keys(actual),...Object.keys(state.owned)]))if((actual[k]||0)!==(state.owned[k]||0))throw Error("Inventory mismatch");
+ return true;
+}
+function add(state,accountId,dexNo,id){assertState(state);if(!id||state.individuals[id])throw Error("Duplicate individual");const next=clone(state);next.individuals[id]={id,accountId,dexNo,slotCount:null,fruits:null,goals:null,tags:[]};next.owned=counts(next.individuals);assertState(next);return next}
+function remove(state,id,confirmed=false){assertState(state);const x=state.individuals[id];if(!x)throw Error("Unknown individual");if(!confirmed&&(x.fruits!==null||x.goals!==null||x.tags.length))throw Error("Confirmation required");const next=clone(state);delete next.individuals[id];next.owned=counts(next.individuals);assertState(next);return next}
+root.NuvellIndividuals=Object.freeze({migrate,counts,assertState,add,remove,defaultSlots});
+})(typeof globalThis!=="undefined"?globalThis:this);
+</script><script>/* Preview-only IndexedDB storage adapter. Not active in the application yet. */
+(function(root){
+'use strict';
+const NAME='nuvell-preview-migration-test-v1', VERSION=1;
+function open(){
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open(NAME,VERSION);
+  let abandoned=false;
+  req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('meta'))db.createObjectStore('meta');if(!db.objectStoreNames.contains('individuals'))db.createObjectStore('individuals',{keyPath:'id'})};
+  req.onerror=()=>reject(req.error);
+  req.onblocked=()=>{abandoned=true;reject(Error('Database upgrade blocked'))};
+  req.onsuccess=()=>{const db=req.result;if(abandoned){db.close();return}db.onversionchange=()=>db.close();resolve(db)};
+ });
+}
+async function transaction(mode,work){
+ const db=await open();
+ try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction(['meta','individuals'],mode);
+  let result;
+  tx.oncomplete=()=>resolve(result);
+  tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));
+  try{work(tx,v=>{result=v})}catch(e){try{tx.abort()}catch(_){}reject(e)}
+ })}finally{db.close()}
+}
+function read(){return transaction('readonly',(tx,set)=>{
+ const m=tx.objectStore('meta').get('state'), rows=tx.objectStore('individuals').getAll();
+ function finish(){if(m.readyState!=='done'||rows.readyState!=='done')return;if(!m.result){set(null);return}set({...m.result,individuals:Object.fromEntries(rows.result.map(x=>[x.id,x]))})}
+ m.onsuccess=rows.onsuccess=finish;
+})}
+function replace(state,expectedRevision=null){return transaction('readwrite',(tx,set)=>{
+ const meta=tx.objectStore('meta'), rows=tx.objectStore('individuals'), req=meta.get('state');
+ req.onsuccess=()=>{const current=req.result;if((current?.revision??null)!==expectedRevision){tx.abort();return}const {individuals,...rest}=state;const revision=(current?.revision||0)+1;rows.clear();for(const x of Object.values(individuals))rows.put(x);meta.put({...rest,revision},'state');set(revision)};
+})}
+function patch({expectedRevision,put=[],remove=[],metadata}){return transaction('readwrite',(tx,set)=>{
+ const meta=tx.objectStore('meta'),rows=tx.objectStore('individuals'),req=meta.get('state');
+ req.onsuccess=()=>{const current=req.result;if(!current||current.revision!==expectedRevision){tx.abort();return}for(const id of remove)rows.delete(id);for(const x of put)rows.put(x);const revision=current.revision+1;meta.put({...current,...metadata,revision},'state');set(revision)};
+})}
+root.NuvellPreviewStorage=Object.freeze({read,replace,patch});
+})(globalThis);
+</script><script>/* Explicit migration helper. Not loaded by the application until integration. */
+(function(root){
+'use strict';
+const KEY='nuvell-preview-migration-test-source';
+function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));return value}
+function equal(a,b){return JSON.stringify(canonical(a))===JSON.stringify(canonical(b))}
+function payload(state){const {revision,...data}=state;return data}
+function validate(s){if(!s||!Array.isArray(s.accounts)||!Array.isArray(s.ids)||!Array.isArray(s.colors)||s.accounts.length!==s.ids.length||s.colors.length!==s.ids.length||s.ids[0]!=='all'||new Set(s.ids).size!==s.ids.length||!s.accounts.every(x=>typeof x==='string')||!s.ids.every(x=>typeof x==='string')||!s.colors.every(x=>typeof x==='string')||!s.owned||!Object.values(s.owned).every(x=>Number.isSafeInteger(x)&&x>=0))throw Error('Invalid account metadata');root.NuvellIndividuals.assertState(s);return s}
+async function migrate({storage=root.localStorage,db=root.NuvellPreviewStorage}={}){
+ const raw=storage.getItem(KEY);if(raw===null)throw Error('Migration source missing');
+ let source=JSON.parse(raw);if(source.schema===2)source=root.NuvellIndividuals.migrate(source);validate(source);
+ const existing=await db.read();
+ if(storage.getItem(KEY)!==raw)throw Error('Source changed during migration');
+ if(existing){validate(payload(existing));if(!equal(payload(existing),source))throw Error('Existing IndexedDB differs; no overwrite');return {status:'already-migrated',revision:existing.revision,count:Object.keys(source.individuals).length}}
+ const revision=await db.replace(source,null);
+ const saved=await db.read();if(!saved||saved.revision!==revision||!equal(payload(saved),source))throw Error('Migration verification failed');
+ if(storage.getItem(KEY)!==raw)throw Error('Source changed during migration; both copies retained');
+ return {status:'verified',revision,count:Object.keys(source.individuals).length};
+}
+root.NuvellPreviewMigration=Object.freeze({migrate,equal});
+})(globalThis);
+</script><script>
+const key='nuvell-preview-migration-test-source', db=NuvellPreviewStorage,m=NuvellPreviewMigration,out=document.querySelector('#out'),run=document.querySelector('#run');
+const log=s=>out.textContent+=s+'\n',check=(v,s)=>{if(!v)throw Error(s);log('PASS '+s)};
+const clean=()=>new Promise((ok,no)=>{const q=indexedDB.deleteDatabase('nuvell-preview-migration-test-v1');q.onsuccess=ok;q.onerror=()=>no(q.error);q.onblocked=()=>no(Error('別の検証タブを閉じてください'))});
+const base={schema:2,accounts:['全アカ','test'],ids:['all','test'],colors:['','#f00'],owned:{'test:1':2}};
+const source=NuvellIndividuals.migrate(base);const first=Object.values(source.individuals)[0];first.slotCount=3;first.fruits=[{fruitId:'same_atk',grade:'EL'},null,null];first.goals=[{fruitId:'same_atk',grade:'EL'},null,null];first.tags=['厳選済み'];
+const invoke=()=>m.migrate({storage:localStorage,db});const payload=({revision,...s})=>s;
+async function rejects(fn){try{await fn();return false}catch(e){return true}}
+run.onclick=async()=>{run.disabled=true;out.textContent='';let passed=false;try{await clean();localStorage.removeItem(key);check(await rejects(invoke),'移行元なしを拒否');localStorage.setItem(key,'invalid');check(await rejects(invoke)&&await db.read()===null,'破損JSONを拒否');const raw=JSON.stringify(source);localStorage.setItem(key,raw);let t=performance.now();let result=await invoke();check(result.status==='verified'&&m.equal(payload(await db.read()),source),'schema3 全情報一致');log('移行 '+(performance.now()-t).toFixed(1)+'ms');check(localStorage.getItem(key)===raw,'移行元保持');check((await invoke()).status==='already-migrated','二重移行防止');const changed=JSON.parse(raw);Object.values(changed.individuals)[0].tags=['変更'];localStorage.setItem(key,JSON.stringify(changed));check(await rejects(invoke)&&m.equal(payload(await db.read()),source),'異なるデータの上書き拒否');await clean();localStorage.setItem(key,JSON.stringify(base));check((await invoke()).status==='verified'&&m.equal(payload(await db.read()),NuvellIndividuals.migrate(base)),'schema2からの移行');await clean();localStorage.setItem(key,raw);const wrapped={read:()=>db.read(),replace:async(...args)=>{const rev=await db.replace(...args);localStorage.setItem(key,JSON.stringify(changed));return rev}};check(await rejects(()=>m.migrate({storage:localStorage,db:wrapped}))&&m.equal(payload(await db.read()),source)&&localStorage.getItem(key)===JSON.stringify(changed),'移行中の変更検知・両方保持');passed=true}catch(e){log('FAIL '+e.message)}finally{try{await clean();localStorage.removeItem(key);log('検証データ削除完了')}catch(e){passed=false;log('削除失敗 '+e.message)}log(passed?'全検証完了':'検証未完了');run.disabled=false}};
+document.querySelector('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(out.textContent)}catch(e){alert('結果を長押ししてコピーしてください')}};
+</script></html>
