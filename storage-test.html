@@ -1,0 +1,49 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>nuvell | IndexedDB test</title><style>body{font:16px system-ui;background:#f6f5fa;color:#292538;margin:24px auto;padding:0 18px;max-width:640px}h1{font: bold 28px Georgia}button{background:#62529b;color:white;border:0;border-radius:12px;padding:14px 22px;font:inherit}button:disabled{opacity:.5}pre{white-space:pre-wrap;background:white;padding:16px;border-radius:12px;line-height:1.7}small{color:#666}</style><h1>nuvell / storage lab</h1><p>架空データ専用の IndexedDB 検証。実際の所持情報にはアクセスしません。</p><button id="run">検証を開始</button><button id="copy">結果をコピー</button><pre id="out">待機中</pre><small>検証中はページを閉じないでください。</small><script>/* Preview-only IndexedDB storage adapter. Not active in the application yet. */
+(function(root){
+'use strict';
+const NAME='nuvell-preview-idb-test-v1', VERSION=1;
+function open(){
+ return new Promise((resolve,reject)=>{
+  const req=indexedDB.open(NAME,VERSION);
+  let abandoned=false;
+  req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('meta'))db.createObjectStore('meta');if(!db.objectStoreNames.contains('individuals'))db.createObjectStore('individuals',{keyPath:'id'})};
+  req.onerror=()=>reject(req.error);
+  req.onblocked=()=>{abandoned=true;reject(Error('Database upgrade blocked'))};
+  req.onsuccess=()=>{const db=req.result;if(abandoned){db.close();return}db.onversionchange=()=>db.close();resolve(db)};
+ });
+}
+async function transaction(mode,work){
+ const db=await open();
+ try{return await new Promise((resolve,reject)=>{
+  const tx=db.transaction(['meta','individuals'],mode);
+  let result;
+  tx.oncomplete=()=>resolve(result);
+  tx.onabort=()=>reject(tx.error||Error('Transaction aborted'));
+  try{work(tx,v=>{result=v})}catch(e){try{tx.abort()}catch(_){}reject(e)}
+ })}finally{db.close()}
+}
+function read(){return transaction('readonly',(tx,set)=>{
+ const m=tx.objectStore('meta').get('state'), rows=tx.objectStore('individuals').getAll();
+ function finish(){if(m.readyState!=='done'||rows.readyState!=='done')return;if(!m.result){set(null);return}set({...m.result,individuals:Object.fromEntries(rows.result.map(x=>[x.id,x]))})}
+ m.onsuccess=rows.onsuccess=finish;
+})}
+function replace(state,expectedRevision=null){return transaction('readwrite',(tx,set)=>{
+ const meta=tx.objectStore('meta'), rows=tx.objectStore('individuals'), req=meta.get('state');
+ req.onsuccess=()=>{const current=req.result;if((current?.revision??null)!==expectedRevision){tx.abort();return}const {individuals,...rest}=state;const revision=(current?.revision||0)+1;rows.clear();for(const x of Object.values(individuals))rows.put(x);meta.put({...rest,revision},'state');set(revision)};
+})}
+function patch({expectedRevision,put=[],remove=[],metadata}){return transaction('readwrite',(tx,set)=>{
+ const meta=tx.objectStore('meta'),rows=tx.objectStore('individuals'),req=meta.get('state');
+ req.onsuccess=()=>{const current=req.result;if(!current||current.revision!==expectedRevision){tx.abort();return}for(const id of remove)rows.delete(id);for(const x of put)rows.put(x);const revision=current.revision+1;meta.put({...current,...metadata,revision},'state');set(revision)};
+})}
+root.NuvellPreviewStorage=Object.freeze({read,replace,patch});
+})(globalThis);
+</script><script>
+const db=NuvellPreviewStorage, out=document.querySelector('#out'),run=document.querySelector('#run');
+const log=s=>out.textContent+=s+'\n';
+const check=(v,s)=>{if(!v)throw Error(s);log('PASS '+s)};
+const clean=()=>new Promise((ok,no)=>{const q=indexedDB.deleteDatabase('nuvell-preview-idb-test-v1');q.onsuccess=ok;q.onerror=()=>no(q.error);q.onblocked=()=>no(Error('別の検証タブを閉じてください'))});
+const row=i=>({id:'test-'+i,accountId:'test',dexNo:i+1,slotCount:3,fruits:[{fruitId:'same_atk',grade:'EL'},{fruitId:'same_hp_atk',grade:'L'},{fruitId:'same_atk_spd',grade:'L'}],goals:[{fruitId:'same_atk',grade:'EL'},{fruitId:'same_hp_atk',grade:'L'},{fruitId:'same_atk_spd',grade:'L'}],tags:['周回','厳選済み']});
+const state=n=>({schema:3,accounts:['全アカ','test'],ids:['all','test'],colors:['','#ff0000'],owned:Object.fromEntries(Array.from({length:n},(_,i)=>['test:'+(i+1),1])),individuals:Object.fromEntries(Array.from({length:n},(_,i)=>['test-'+i,row(i)]))});
+run.onclick=async()=>{run.disabled=true;out.textContent='';let passed=false;try{await clean();check(await db.read()===null,'初期状態');let rev=await db.replace(state(2));check(rev===1,'新規保存');let x=await db.read();check(Object.keys(x.individuals).length===2&&x.individuals['test-0'].fruits[0].grade==='EL','復元');rev=await db.patch({expectedRevision:rev,put:[row(2)],remove:['test-0'],metadata:{owned:{'test:2':1,'test:3':1}}});x=await db.read();check(!x.individuals['test-0']&&!!x.individuals['test-2'],'差分追加・削除');let rejected=false;try{await db.patch({expectedRevision:1,remove:['test-2']})}catch(e){rejected=true}check(rejected&&(await db.read()).individuals['test-2'],'古いリビジョン拒否');rejected=false;try{await db.patch({expectedRevision:rev,remove:['test-2'],put:[{id:'bad',value:()=>{}}]})}catch(e){rejected=true}check(rejected&&(await db.read()).individuals['test-2'],'途中失敗時のロールバック');const race=await Promise.allSettled([db.patch({expectedRevision:rev,metadata:{marker:'a'}}),db.patch({expectedRevision:rev,metadata:{marker:'b'}})]);check(race.filter(x=>x.status==='fulfilled').length===1,'同時書き込み競合');rev=(await db.read()).revision;for(const n of [1000,5000,10000]){const s=state(n);let t=performance.now();rev=await db.replace(s,rev);const write=performance.now()-t;t=performance.now();x=await db.read();const read=performance.now()-t;check(Object.keys(x.individuals).length===n,'件数 '+n);t=performance.now();rev=await db.patch({expectedRevision:rev,put:[{...row(0),tags:['更新']} ]});const patch=performance.now()-t;check((await db.read()).individuals['test-0'].tags[0]==='更新','差分保存 '+n);log(n+'体: 全保存 '+write.toFixed(1)+'ms / 読込 '+read.toFixed(1)+'ms / 差分 '+patch.toFixed(1)+'ms')}passed=true}catch(e){log('FAIL '+e.message)}finally{try{await clean();log('テストDB削除完了')}catch(e){passed=false;log('削除失敗 '+e.message)}log(passed?'全検証完了':'検証未完了');run.disabled=false}};
+document.querySelector('#copy').onclick=async()=>{try{await navigator.clipboard.writeText(out.textContent)}catch(e){alert('結果を長押ししてコピーしてください')}};
+</script></html>
