@@ -1,0 +1,717 @@
+{
+  "schema": 1,
+  "status": "provisional",
+  "source": "繁体字 fruit_id / fruit_type / fruit_type_jp 原本",
+  "effectSources": [
+    "https://game8.jp/monst/776895"
+  ],
+  "gradeSources": [
+    "https://www.appbank.net/monst/"
+  ],
+  "grades": [
+    "2",
+    "2M",
+    "2L",
+    "1",
+    "1M",
+    "1L",
+    "特級",
+    "M",
+    "L",
+    "EL"
+  ],
+  "fruits": [
+    {
+      "id": "same_hp",
+      "name": "同族加命",
+      "nameTw": "同族加命",
+      "category": "same",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "same_hp_atk",
+      "name": "同族加命撃",
+      "nameTw": "同族加命擊",
+      "category": "same",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "same_atk",
+      "name": "同族加撃",
+      "nameTw": "同族加擊",
+      "category": "same",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "same_atk_spd",
+      "name": "同族加撃速",
+      "nameTw": "同族加擊速",
+      "category": "same",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "same_spd",
+      "name": "同族加速",
+      "nameTw": "同族加速",
+      "category": "same",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "same_spd_hp",
+      "name": "同族加速命",
+      "nameTw": "同族加速命",
+      "category": "same",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "shoot_hp",
+      "name": "撃種加命",
+      "nameTw": "擊種加命",
+      "category": "shoot",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "shoot_hp_atk",
+      "name": "撃種加命撃",
+      "nameTw": "擊種加命擊",
+      "category": "shoot",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "shoot_atk",
+      "name": "撃種加撃",
+      "nameTw": "擊種加擊",
+      "category": "shoot",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "shoot_atk_spd",
+      "name": "撃種加撃速",
+      "nameTw": "擊種加擊速",
+      "category": "shoot",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "shoot_spd",
+      "name": "撃種加速",
+      "nameTw": "擊種加速",
+      "category": "shoot",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "shoot_spd_hp",
+      "name": "撃種加速命",
+      "nameTw": "擊種加速命",
+      "category": "shoot",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "war_hp",
+      "name": "戦型加命",
+      "nameTw": "戰型加命",
+      "category": "war",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "war_hp_atk",
+      "name": "戦型加命撃",
+      "nameTw": "戰型加命擊",
+      "category": "war",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "war_atk",
+      "name": "戦型加撃",
+      "nameTw": "戰型加擊",
+      "category": "war",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "war_atk_spd",
+      "name": "戦型加撃速",
+      "nameTw": "戰型加擊速",
+      "category": "war",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "war_spd",
+      "name": "戦型加速",
+      "nameTw": "戰型加速",
+      "category": "war",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "war_spd_hp",
+      "name": "戦型加速命",
+      "nameTw": "戰型加速命",
+      "category": "war",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "general_reduce",
+      "name": "将命削り",
+      "nameTw": "將命削減",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "soldier_reduce",
+      "name": "兵命削り",
+      "nameTw": "兵命削減",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "lonely_atk",
+      "name": "孤高",
+      "nameTw": "孤高",
+      "category": "other",
+      "grades": [
+        "L",
+        "EL"
+      ],
+      "effects": {
+        "L": {
+          "atk": 3000
+        },
+        "EL": {
+          "atk": 3300
+        }
+      },
+      "image": null
+    },
+    {
+      "id": "money_add",
+      "name": "荒稼ぎ",
+      "nameTw": "發財",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "love_add",
+      "name": "ハート強化",
+      "nameTw": "愛心強化",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "ss_add",
+      "name": "速必殺",
+      "nameTw": "加速必殺",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "point_add",
+      "name": "スコア稼ぎ",
+      "nameTw": "賺取點數",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "seconds_add",
+      "name": "Sランク",
+      "nameTw": "S級別",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "round_add",
+      "name": "スピクリ",
+      "nameTw": "超速過關",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "friend_add",
+      "name": "熱き友撃",
+      "nameTw": "熱血友擊",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "exp_add",
+      "name": "学びの力",
+      "nameTw": "學習",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "poison_resistance",
+      "name": "毒がまん",
+      "nameTw": "耐毒",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "hurt_cut",
+      "name": "ケガ減り",
+      "nameTw": "傷害減輕",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "hp_add",
+      "name": "ちび癒し",
+      "nameTw": "小小治癒",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    },
+    {
+      "id": "daze_add",
+      "name": "一撃失心",
+      "nameTw": "一擊失心",
+      "category": "other",
+      "grades": [
+        "2",
+        "2M",
+        "2L",
+        "1",
+        "1M",
+        "1L",
+        "特級",
+        "M",
+        "L",
+        "EL"
+      ],
+      "effects": {},
+      "image": null
+    }
+  ],
+  "presets": [
+    {
+      "id": "same_atk_set",
+      "fruitIds": [
+        "same_atk",
+        "same_atk_spd",
+        "same_hp_atk"
+      ]
+    },
+    {
+      "id": "war_atk_set",
+      "fruitIds": [
+        "war_atk",
+        "war_atk_spd",
+        "war_hp_atk"
+      ]
+    },
+    {
+      "id": "shoot_atk_set",
+      "fruitIds": [
+        "shoot_atk",
+        "shoot_atk_spd",
+        "shoot_hp_atk"
+      ]
+    },
+    {
+      "id": "reduce_set",
+      "fruitIds": [
+        "general_reduce",
+        "soldier_reduce"
+      ]
+    }
+  ]
+}
