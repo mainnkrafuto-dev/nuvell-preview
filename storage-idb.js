@@ -1,7 +1,7 @@
 /* Preview-only IndexedDB storage adapter. Not active in the application yet. */
 (function(root){
 'use strict';
-const NAME='nuvell-preview-storage-v1', VERSION=1;
+const NAME='nuvell-storage-v1', VERSION=1;
 function open(){
  return new Promise((resolve,reject)=>{
   const req=indexedDB.open(NAME,VERSION);
