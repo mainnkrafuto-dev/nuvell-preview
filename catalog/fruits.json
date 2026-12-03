@@ -5,7 +5,8 @@
   "effectSources": [
     "https://w.atwiki.jp/gamemonst/pages/306.html",
     "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/6672",
-    "https://game8.jp/monst/776895"
+    "https://game8.jp/monst/776895",
+    "https://www.appbank.net/monst/"
   ],
   "gradeSources": [
     "https://www.appbank.net/monst/"
@@ -46,6 +47,12 @@
         },
         "EL": {
           "hp": 2750
+        },
+        "特級": {
+          "hp": 1500
+        },
+        "M": {
+          "hp": 2000
         }
       },
       "image": null,
@@ -76,6 +83,14 @@
         "EL": {
           "hp": 2200,
           "atk": 2200
+        },
+        "特級": {
+          "hp": 1200,
+          "atk": 1200
+        },
+        "M": {
+          "hp": 1600,
+          "atk": 1600
         }
       },
       "image": null,
@@ -140,10 +155,18 @@
         "EL": {
           "atk": 2200,
           "spd": 29.3
+        },
+        "特級": {
+          "spd": 16
+        },
+        "M": {
+          "atk": 1600,
+          "spd": 21.2
         }
       },
       "image": null,
-      "effectScope": "race"
+      "effectScope": "race",
+      "effectNote": "特級攻撃力は参照元の表に矛盾があるため未確定"
     },
     {
       "id": "same_spd",
@@ -168,6 +191,12 @@
         },
         "EL": {
           "spd": 36.6
+        },
+        "特級": {
+          "spd": 20
+        },
+        "M": {
+          "spd": 26.6
         }
       },
       "image": null,
@@ -198,6 +227,14 @@
         "EL": {
           "hp": 2200,
           "spd": 29.3
+        },
+        "特級": {
+          "hp": 1200,
+          "spd": 16
+        },
+        "M": {
+          "hp": 1600,
+          "spd": 21.2
         }
       },
       "image": null,
@@ -226,6 +263,12 @@
         },
         "EL": {
           "hp": 1375
+        },
+        "特級": {
+          "hp": 750
+        },
+        "M": {
+          "hp": 1000
         }
       },
       "image": null,
@@ -256,6 +299,14 @@
         "EL": {
           "hp": 1100,
           "atk": 1100
+        },
+        "特級": {
+          "hp": 600,
+          "atk": 600
+        },
+        "M": {
+          "hp": 800,
+          "atk": 800
         }
       },
       "image": null,
@@ -320,6 +371,14 @@
         "EL": {
           "atk": 1100,
           "spd": 14.5
+        },
+        "特級": {
+          "atk": 600,
+          "spd": 8
+        },
+        "M": {
+          "atk": 800,
+          "spd": 10.6
         }
       },
       "image": null,
@@ -348,6 +407,12 @@
         },
         "EL": {
           "spd": 18.3
+        },
+        "特級": {
+          "spd": 10
+        },
+        "M": {
+          "spd": 13.3
         }
       },
       "image": null,
@@ -378,6 +443,14 @@
         "EL": {
           "hp": 1100,
           "spd": 14.5
+        },
+        "特級": {
+          "hp": 600,
+          "spd": 8
+        },
+        "M": {
+          "hp": 800,
+          "spd": 10.6
         }
       },
       "image": null,
@@ -406,6 +479,12 @@
         },
         "EL": {
           "hp": 1375
+        },
+        "特級": {
+          "hp": 750
+        },
+        "M": {
+          "hp": 1000
         }
       },
       "image": null,
@@ -436,6 +515,14 @@
         "EL": {
           "hp": 1100,
           "atk": 1100
+        },
+        "特級": {
+          "hp": 600,
+          "atk": 600
+        },
+        "M": {
+          "hp": 800,
+          "atk": 800
         }
       },
       "image": null,
@@ -500,6 +587,14 @@
         "EL": {
           "atk": 1100,
           "spd": 14.5
+        },
+        "特級": {
+          "atk": 600,
+          "spd": 8
+        },
+        "M": {
+          "atk": 800,
+          "spd": 10.6
         }
       },
       "image": null,
@@ -528,6 +623,12 @@
         },
         "EL": {
           "spd": 18.3
+        },
+        "特級": {
+          "spd": 10
+        },
+        "M": {
+          "spd": 13.3
         }
       },
       "image": null,
@@ -558,6 +659,14 @@
         "EL": {
           "hp": 1100,
           "spd": 14.5
+        },
+        "特級": {
+          "hp": 600,
+          "spd": 8
+        },
+        "M": {
+          "hp": 800,
+          "spd": 10.6
         }
       },
       "image": null,
@@ -580,7 +689,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "bossHpReductionPercent": 12
+        },
+        "M": {
+          "bossHpReductionPercent": 14
+        },
+        "L": {
+          "bossHpReductionPercent": 16
+        },
+        "EL": {
+          "bossHpReductionPercent": 17
+        }
+      },
       "image": null
     },
     {
@@ -600,7 +722,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "nonBossHpReductionPercent": 12
+        },
+        "M": {
+          "nonBossHpReductionPercent": 14
+        },
+        "L": {
+          "nonBossHpReductionPercent": 16
+        },
+        "EL": {
+          "nonBossHpReductionPercent": 17
+        }
+      },
       "image": null
     },
     {
@@ -640,7 +775,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "goldBonusPercent": 50
+        },
+        "M": {
+          "goldBonusPercent": 55
+        },
+        "L": {
+          "goldBonusPercent": 60
+        },
+        "EL": {
+          "goldBonusPercent": 70
+        }
+      },
       "image": null
     },
     {
@@ -660,7 +808,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "heartBonusPercent": 10
+        },
+        "M": {
+          "heartBonusPercent": 12.5
+        },
+        "L": {
+          "heartBonusPercent": 15
+        },
+        "EL": {
+          "heartBonusPercent": 20
+        }
+      },
       "image": null
     },
     {
@@ -680,7 +841,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "ssReductionTurns": 3
+        },
+        "M": {
+          "ssReductionTurns": 4
+        },
+        "L": {
+          "ssReductionTurns": 5
+        },
+        "EL": {
+          "ssReductionTurns": 6
+        }
+      },
       "image": null
     },
     {
@@ -700,7 +874,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "scoreBonusPoints": 60
+        },
+        "M": {
+          "scoreBonusPoints": 80
+        },
+        "L": {
+          "scoreBonusPoints": 100
+        },
+        "EL": {
+          "scoreBonusPoints": 120
+        }
+      },
       "image": null
     },
     {
@@ -720,7 +907,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "sRankBonusSeconds": 60
+        },
+        "M": {
+          "sRankBonusSeconds": 90
+        },
+        "L": {
+          "sRankBonusSeconds": 120
+        },
+        "EL": {
+          "sRankBonusSeconds": 150
+        }
+      },
       "image": null
     },
     {
@@ -740,7 +940,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "speedClearBonusTurns": 7
+        },
+        "M": {
+          "speedClearBonusTurns": 8
+        },
+        "L": {
+          "speedClearBonusTurns": 9
+        },
+        "EL": {
+          "speedClearBonusTurns": 10
+        }
+      },
       "image": null
     },
     {
@@ -760,7 +973,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "friendshipBonusPercent": 20
+        },
+        "M": {
+          "friendshipBonusPercent": 22.5
+        },
+        "L": {
+          "friendshipBonusPercent": 25
+        },
+        "EL": {
+          "friendshipBonusPercent": 27.5
+        }
+      },
       "image": null
     },
     {
@@ -780,7 +1006,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "expBonusPercent": 50
+        },
+        "M": {
+          "expBonusPercent": 55
+        },
+        "L": {
+          "expBonusPercent": 60
+        },
+        "EL": {
+          "expBonusPercent": 65
+        }
+      },
       "image": null
     },
     {
@@ -800,7 +1039,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "poisonReductionPercent": 90
+        },
+        "M": {
+          "poisonReductionPercent": 95
+        },
+        "L": {
+          "poisonReductionPercent": 99
+        },
+        "EL": {
+          "poisonReductionPercent": 99.9
+        }
+      },
       "image": null
     },
     {
@@ -820,7 +1072,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "damageReductionPercent": 20
+        },
+        "M": {
+          "damageReductionPercent": 22.5
+        },
+        "L": {
+          "damageReductionPercent": 25
+        },
+        "EL": {
+          "damageReductionPercent": 27.5
+        }
+      },
       "image": null
     },
     {
@@ -840,7 +1105,20 @@
         "L",
         "EL"
       ],
-      "effects": {},
+      "effects": {
+        "特級": {
+          "healPerTurn": 800
+        },
+        "M": {
+          "healPerTurn": 900
+        },
+        "L": {
+          "healPerTurn": 1000
+        },
+        "EL": {
+          "healPerTurn": 1200
+        }
+      },
       "image": null
     },
     {
@@ -861,7 +1139,8 @@
         "EL"
       ],
       "effects": {},
-      "image": null
+      "image": null,
+      "effectDescription": "敵にヒットした際に確率で気絶させる。確率未確認"
     }
   ],
   "presets": [
