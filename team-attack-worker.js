@@ -1,0 +1,1 @@
+'use strict';importScripts('./team-attack.js');self.onmessage=e=>{try{const {team,master,targets,extras,options}=e.data;self.postMessage({result:NuvellTeamAttack.propose(team,master,targets,extras,options)});}catch(error){self.postMessage({error:String(error.message||error)});}};
