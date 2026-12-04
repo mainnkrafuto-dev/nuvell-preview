@@ -73,7 +73,7 @@ root.NuvellPreviewStorage=Object.freeze({read,replace,patch});
 <script src="./storage-fruit-delta.js"></script>
 <script src="./storage-undo-delta.js"></script>
 <script src="./storage-recovery.js"></script>
-<script src="./team-attack.js"></script><script src="./fruit-workspace-c9.js?v=10"></script>
+<script src="./team-attack.js"></script><script src="./fruit-workspace-c9.js?v=11"></script>
 <script>
 (async()=>{
 window.nuvellCatalogAudit=()=>{const fields=['race','battleType','shot'];const missing=Object.fromEntries(fields.map(k=>[k,data.filter(c=>!c[k]||c[k]==='不明').map(c=>c.dexNo)]));return {total:data.length,missing,coverage:Object.fromEntries(fields.map(k=>[k,data.length-missing[k].length])),abilityFields:Object.fromEntries(['abilities','ability','gaugeAbilities','gaugeAbility','gimmicks','gimmickKeys'].map(k=>[k,data.filter(c=>Array.isArray(c[k])?c[k].length>0:!!c[k]).length]))}};
