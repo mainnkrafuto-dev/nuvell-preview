@@ -16,5 +16,14 @@ function create({frame,scroll,getY}){
  }
  return Object.freeze({restore,cancel});
 }
-root.NuvellViewport=Object.freeze({capture,target,create});
+// Search sessions remember the original view exactly once, until the query is cleared.
+function searchSession(initial=null){
+ let origin=initial;
+ return Object.freeze({
+  update(value,capture){const active=!!String(value??'').trim();if(active){if(!origin)origin=capture();return {active,restore:true,position:null}}const position=origin;origin=null;return {active,restore:position!==null,position}},
+  reset(position=null){origin=position},
+  snapshot(){return origin}
+ });
+}
+root.NuvellViewport=Object.freeze({capture,target,create,searchSession});
 })(globalThis);

@@ -238,14 +238,14 @@ function effectiveLive(x){return Array.from({length:x.capacity},(_,i)=>x.goalCom
 
 const pageStates12=bridge?.ui?.pages||{};
 let readOnly12=false,ready12=false;
-let searchOrigin22=null;
+const fruitSearch=NuvellViewport.searchSession();
 const fruitViewport=NuvellViewport.create({frame:requestAnimationFrame,scroll:v=>window.scrollTo(v),getY:()=>window.scrollY});
 function captureSearch22(){return NuvellViewport.capture($('view').querySelectorAll('[data-individual]'),card=>({key:card.dataset.individual,group:card.dataset.group}),window.scrollY)}
 function restoreSearch22(pos){const v=mode;fruitViewport.restore(pos,{immediate:true,valid:()=>host.isConnected&&mode===v,find:p=>p?.key?[...$('view').querySelectorAll('[data-individual]')].find(e=>e.dataset.individual===p.key&&e.dataset.group===p.group):null})}
-function changeSearch22(value){const was=!!query.trim(),active=!!value.trim();if(was===false&&active)searchOrigin22=captureSearch22();if(!was&&!active){query=value;return}const pos=searchOrigin22;interruptMotion();hideRail6();setTail(0);draft=null;readOnly12=false;removedSlots=[];query=value;renderView();if(!active){searchOrigin22=null;restoreSearch22(pos)}else restoreSearch22(null)}
+function changeSearch22(value){const was=!!query.trim(),next=fruitSearch.update(value,captureSearch22);if(!was&&!next.active){query=value;return}interruptMotion();hideRail6();setTail(0);draft=null;readOnly12=false;removedSlots=[];query=value;renderView();if(next.restore)restoreSearch22(next.position)}
 function clearSearch22(){const input=$('q');if(input)input.value='';changeSearch22('')}
-function capturePage12(){pageStates12[mode]={y:window.scrollY,account,query,sort,fruitDirection,cat,grade,kind,goalStatus,reverseOpen,cols,searchOrigin22};}
-function restorePage12(v){let p=pageStates12[v]||{};account=p.account||'all';if(account!=='all'&&!liveAccounts[Number(account)-1])account='all';query=p.query||'';searchOrigin22=p.searchOrigin22||null;sort=p.sort||'attr';fruitDirection=p.fruitDirection||(sort==='account'?'a':'d');cat=p.cat||'same';grade=p.grade||'all';kind=p.kind||'all';goalStatus=p.goalStatus||'all';reverseOpen=!!p.reverseOpen;cols=p.cols||3;}
+function capturePage12(){pageStates12[mode]={y:window.scrollY,account,query,sort,fruitDirection,cat,grade,kind,goalStatus,reverseOpen,cols,searchOrigin22:fruitSearch.snapshot()};}
+function restorePage12(v){let p=pageStates12[v]||{};account=p.account||'all';if(account!=='all'&&!liveAccounts[Number(account)-1])account='all';query=p.query||'';fruitSearch.reset(p.searchOrigin22||null);sort=p.sort||'attr';fruitDirection=p.fruitDirection||(sort==='account'?'a':'d');cat=p.cat||'same';grade=p.grade||'all';kind=p.kind||'all';goalStatus=p.goalStatus||'all';reverseOpen=!!p.reverseOpen;cols=p.cols||3;}
 function restoreScroll12(){const v=mode;fruitViewport.restore({y:pageStates12[v]?.y||0},{immediate:true,valid:()=>host.isConnected&&mode===v})}
 function snapshot12(){if(!ready12)return;capturePage12();if(bridge?.ui){Object.assign(bridge.ui,{mode,pages:pageStates12,team:team.map(id=>get(id)?.key||null),target:[...target],spotOn,hostMain,commonSub,subSpots:[...subSpots],advancedSpot,spotDetail,teamTask,teamSort9,teamDirection9,teamCols9})}}
 switchMode=function(v){if(v===mode)return;capturePage12();interruptMotion();hideRail6();setTail(0);draft=null;readOnly12=false;removedSlots=[];mode=v;restorePage12(v);render();restoreScroll12();queueRail6()};
