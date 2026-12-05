@@ -239,13 +239,14 @@ function effectiveLive(x){return Array.from({length:x.capacity},(_,i)=>x.goalCom
 const pageStates12=bridge?.ui?.pages||{};
 let readOnly12=false,ready12=false;
 let searchOrigin22=null;
-function captureSearch22(){const cards=[...$('view').querySelectorAll('[data-individual]')],card=cards.find(e=>e.getBoundingClientRect().bottom>0);return {y:window.scrollY,key:card?.dataset.individual,group:card?.dataset.group,top:card?.getBoundingClientRect().top}}
-function restoreSearch22(pos){const v=mode,token=++restoreToken13;function restore(){if(!host.isConnected||mode!==v||token!==restoreToken13)return;const card=pos?.key&&[...$('view').querySelectorAll('[data-individual]')].find(e=>e.dataset.individual===pos.key&&e.dataset.group===pos.group);window.scrollTo({top:Math.max(0,card?window.scrollY+card.getBoundingClientRect().top-pos.top:pos?.y||0),behavior:'instant'})}restore();requestAnimationFrame(restore)}
+const fruitViewport=NuvellViewport.create({frame:requestAnimationFrame,scroll:v=>window.scrollTo(v),getY:()=>window.scrollY});
+function captureSearch22(){return NuvellViewport.capture($('view').querySelectorAll('[data-individual]'),card=>({key:card.dataset.individual,group:card.dataset.group}),window.scrollY)}
+function restoreSearch22(pos){const v=mode;fruitViewport.restore(pos,{immediate:true,valid:()=>host.isConnected&&mode===v,find:p=>p?.key?[...$('view').querySelectorAll('[data-individual]')].find(e=>e.dataset.individual===p.key&&e.dataset.group===p.group):null})}
 function changeSearch22(value){const was=!!query.trim(),active=!!value.trim();if(was===false&&active)searchOrigin22=captureSearch22();if(!was&&!active){query=value;return}const pos=searchOrigin22;interruptMotion();hideRail6();setTail(0);draft=null;readOnly12=false;removedSlots=[];query=value;renderView();if(!active){searchOrigin22=null;restoreSearch22(pos)}else restoreSearch22(null)}
 function clearSearch22(){const input=$('q');if(input)input.value='';changeSearch22('')}
 function capturePage12(){pageStates12[mode]={y:window.scrollY,account,query,sort,fruitDirection,cat,grade,kind,goalStatus,reverseOpen,cols,searchOrigin22};}
 function restorePage12(v){let p=pageStates12[v]||{};account=p.account||'all';if(account!=='all'&&!liveAccounts[Number(account)-1])account='all';query=p.query||'';searchOrigin22=p.searchOrigin22||null;sort=p.sort||'attr';fruitDirection=p.fruitDirection||(sort==='account'?'a':'d');cat=p.cat||'same';grade=p.grade||'all';kind=p.kind||'all';goalStatus=p.goalStatus||'all';reverseOpen=!!p.reverseOpen;cols=p.cols||3;}
-let restoreToken13=0;function restoreScroll12(){let v=mode,y=pageStates12[v]?.y||0,token=++restoreToken13;window.scrollTo({top:y,behavior:'instant'});requestAnimationFrame(()=>{if(host.isConnected&&mode===v&&token===restoreToken13)window.scrollTo({top:y,behavior:'instant'})})}
+function restoreScroll12(){const v=mode;fruitViewport.restore({y:pageStates12[v]?.y||0},{immediate:true,valid:()=>host.isConnected&&mode===v})}
 function snapshot12(){if(!ready12)return;capturePage12();if(bridge?.ui){Object.assign(bridge.ui,{mode,pages:pageStates12,team:team.map(id=>get(id)?.key||null),target:[...target],spotOn,hostMain,commonSub,subSpots:[...subSpots],advancedSpot,spotDetail,teamTask,teamSort9,teamDirection9,teamCols9})}}
 switchMode=function(v){if(v===mode)return;capturePage12();interruptMotion();hideRail6();setTail(0);draft=null;readOnly12=false;removedSlots=[];mode=v;restorePage12(v);render();restoreScroll12();queueRail6()};
 const baseDraw12=drawEditor;
@@ -282,5 +283,5 @@ if(!bridge){$('view').textContent='既存テスターから開いてください
 
 function runInline(code,event){return eval(code)}
 const observer=new MutationObserver(()=>{for(const node of root.querySelectorAll('[onclick],[oninput],[onchange],[ontoggle],[onerror]'))for(const type of ['click','input','change','toggle','error']){let attr=node.getAttribute('on'+type);if(attr===null)continue;let key='__c9_'+type;if(node[key]===attr)continue;node[key]=attr;node['on'+type]=function(event){return runInline.call(this,attr,event)}}});observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['onclick','oninput','onchange','ontoggle','onerror']});
-return ()=>{denseObserver17.disconnect();cancelAnimationFrame(denseFrame17);snapshot12();controller.abort();observer.disconnect();interruptMotion();cancelHold9();clearTimeout(toastTimer);clearTimeout(railTimer6);realDoc.body.style.overflow='';realDoc.documentElement.style.removeProperty('--sticky-height')};
+return ()=>{fruitViewport.cancel();denseObserver17.disconnect();cancelAnimationFrame(denseFrame17);snapshot12();controller.abort();observer.disconnect();interruptMotion();cancelHold9();clearTimeout(toastTimer);clearTimeout(railTimer6);realDoc.body.style.overflow='';realDoc.documentElement.style.removeProperty('--sticky-height')};
 };
