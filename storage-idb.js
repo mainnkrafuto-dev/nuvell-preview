@@ -1,7 +1,8 @@
-/* Preview-only IndexedDB storage adapter. Not active in the application yet. */
+/* Shared IndexedDB adapter. Environment is explicitly selected before initialization. */
 (function(root){
 'use strict';
-const NAME='nuvell-preview-storage-v1', VERSION=1;
+function create(NAME){
+const VERSION=1;
 function open(){
  return new Promise((resolve,reject)=>{
   const req=indexedDB.open(NAME,VERSION);
@@ -35,5 +36,7 @@ function patch({expectedRevision,put=[],remove=[],metadata}){return transaction(
  const meta=tx.objectStore('meta'),rows=tx.objectStore('individuals'),req=meta.get('state');
  req.onsuccess=()=>{const current=req.result;if(!current||current.revision!==expectedRevision){tx.abort();return}for(const id of remove)rows.delete(id);for(const x of put)rows.put(x);const revision=current.revision+1;meta.put({...current,...metadata,revision},'state');set(revision)};
 })}
-root.NuvellPreviewStorage=Object.freeze({read,replace,patch});
+return Object.freeze({read,replace,patch});
+}
+root.NuvellStorageAdapter=Object.freeze({create});
 })(globalThis);
