@@ -1,5 +1,5 @@
 """Prepare reviewable display names; never infer artwork labels or identity from name alone."""
-import json,sys
+import json,sys,re,unicodedata
 from pathlib import Path
 from collections import Counter
 def read(p):return json.loads(Path(p).read_text(encoding='utf-8'))
@@ -8,15 +8,25 @@ old={c['dexNo']:c for f in ('rebuilt-listing.json','branch-additions.json') for 
 p=read(plan)
 if p['review'] or any(c['review'] for c in p['candidates']):raise ValueError('Unresolved detail issues')
 labels={9037:'桜（通常）',9038:'桜（描き下ろし）',7689:'ナイチンゲール（通常）',6989:'ワルプルギス（通常）',3463:'シュリンガーラ（通常）',5265:'ディヴィジョン（通常）',5391:'イグノー（通常）',5605:'アンフェア（通常）',5908:'カウシーディヤ（通常）',6744:'ハービセル（通常）',5331:'アテナ（通常）',9591:'オーディン'}
+labels.update({3357:'高杉晋助',5843:'エミリア＆スバル',9407:'音ノ木坂2年（通常）',9410:'音ノ木坂1年（通常）',9417:'音ノ木坂3年（通常）'})
+def norm(s):
+    return re.sub(r'[\s・]', '', unicodedata.normalize('NFKC',s))
 rows=[];review=[]
 for c in p['candidates']:
     n=c['dexNo']
     peers=[old[x] for x in c['existingDexNos']]
-    # Only explicit overrides are considered verified. Full title is a safe provisional name.
     label=labels.get(n,c['fullName'])
-    row={**c,'displayName':label,'displayNameStatus':'explicit' if n in labels else 'full_title_provisional','existingNames':[{'dexNo':x['dexNo'],'name':x['name'],'formation':x.get('formation')} for x in peers]}
+    status='explicit' if n in labels else 'full_title_provisional'
+    if n not in labels:
+        # Reuse a single existing short name only when both the source-page relation
+        # and an exact normalized suffix support the name, and stages differ.
+        matching={x['name'] for x in peers if {x.get('formation'),c['formation']}=={'進化','神化'} and not re.search(r'[()（）]',x['name']) and len(norm(x['name']))>=3 and norm(c['fullName']).endswith(norm(x['name']))}
+        if len(matching)==1:
+            label=matching.pop()
+            status='source_page_suffix'
+    row={**c,'displayName':label,'displayNameStatus':status,'existingNames':[{'dexNo':x['dexNo'],'name':x['name'],'formation':x.get('formation')} for x in peers]}
     rows.append(row)
-    if n not in labels:review.append(row)
+    if status=='full_title_provisional':review.append(row)
 retire={str(o):c['dexNo'] for c in rows for o in c['successorOf']}
 assert len(retire)==sum(len(c['successorOf']) for c in rows)
 assert not (set(old)&{c['dexNo'] for c in rows})
