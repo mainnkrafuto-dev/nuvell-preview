@@ -22,6 +22,16 @@ const url='http://127.0.0.1:8765/';
  await q.fill('1267');await page.locator('.tile[data-dex="1267"]').waitFor({state:'visible'});await q.fill('1276');await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('0 /'));assert.equal(await page.locator('.tile[data-dex="1276"]').count(),0);await page.locator('#rarityToggle').uncheck();await page.locator('.tile[data-dex="1276"]').waitFor({state:'visible'});
  assert.equal(detailRequests.length,0);
  await q.fill('9037');await page.locator('.tile[data-dex="9037"]').waitFor({state:'visible'});assert.equal(await page.locator('.tile[data-dex="9037"]').getAttribute('aria-label'),'桜（通常）');await q.fill('9591');await page.locator('.tile[data-dex="9591"]').waitFor({state:'visible'});await q.fill('5885');await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('0 / 4480'));assert.equal(await page.locator('.tile[data-dex="5885"]').count(),0);
+ // The published candidate's reviewed labels must reach the actual catalog UI.
+ for(const [dex,label] of [[204,'オリガ（通常）'],[687,'クシナダ'],[758,'ヤマトタケル'],[973,'ツクヨミ'],[3357,'高杉晋助'],[5843,'エミリア＆スバル'],[5331,'アテナ（通常）'],[5908,'カウシーディヤ（通常）'],[9038,'桜（描き下ろし）']]){
+  await q.fill(String(dex));const tile=page.locator('.tile[data-dex="'+dex+'"]');await tile.waitFor({state:'visible'});assert.equal(await tile.getAttribute('aria-label'),label);
+ }
+ // Names and art relationships must never collapse independent dex identities.
+ for(const [a,b] of [[3357,3358],[5843,9469],[5331,5332],[5908,7119],[9037,9038]]){
+  for(const dex of [a,b]){await q.fill(String(dex));await page.locator('.tile[data-dex="'+dex+'"]').waitFor({state:'visible'});}
+ }
+ // Keep the preceding no-eager-detail guarantee valid for the newly added forms too.
+ assert.equal(detailRequests.length,0);
  const detail=await page.evaluate(()=>NuvellDetails.get(3157));assert.equal(detail.statsWithTasu['Lv極'].attack,'24134');assert.equal(detailRequests.length,1);
  const detail2=await page.evaluate(()=>NuvellDetails.get(3157));assert.equal(detail2.dexNo,3157);assert.equal(detailRequests.length,1);
  const old=await page.evaluate(()=>NuvellDetails.get(5885));assert.equal(old.dexNo,5885);assert.deepEqual(errors,[]);
