@@ -19,3 +19,9 @@
 - Limited character lineage and actual acquisition are distinct properties. 9106 is Ebisu (12.5周年), limited lineage, mission acquisition; retain raw source page acquisition independently.
 - Independently released characters (including rarity 4/5 vs 6) are distinct even when a person or name matches. Never join by normalized name alone.
 - Group relationships do not modify ownership, fruit data, individual IDs or performance records.
+
+## Shared base and special variants (user confirmed)
+- Shared pre-evolution forms imply the same family even when terminal names, characters and performance differ. Treat as branches, not artwork. Examples: FF 3165–3167, Re:Zero 5840–5844, Jujutsu 6038–6040, Sensui 2627–2629, Chocobo 3168–3172.
+- 357/2930 and 1065/2931: Seibu artwork variants; 2714–2716: Jack Sparrow gold/silver artwork variants.
+- 2388/4481: Akasha and Kai, same family with independent performance, not artwork.
+- Keep every dex and owned individual distinct. Do not merge separately released characters without shared base or explicit evidence.
