@@ -39,6 +39,8 @@ jobs:
           ref: ${{ (github.event_name == 'schedule' || inputs.incremental) && 'main' || '94e5406838c09dc4303af65a5382481d8938e3e8' }}
           sparse-checkout: |
             catalog/full
+            catalog/latest-state
+            catalog/images
           sparse-checkout-cone-mode: false
           path: collector-source
           persist-credentials: false
@@ -72,7 +74,7 @@ jobs:
         if: github.event_name != 'schedule' && !inputs.incremental
         run: |
           python tools/plan-terminal-forms.py --incremental nuvell-base/catalog terminal-output collector-source/catalog/full incremental-plan.json
-          python -c "import json; p=json.load(open('incremental-plan.json')); assert not p['replacements'] and not p['review'], p"
+          python -c "import json; p=json.load(open('incremental-plan.json')); assert not p['replacements'] and not p['review'] and not p.get('additions'), p"
       - name: Apply incremental successors to staged bundle
         if: github.event_name == 'schedule' || inputs.incremental
         run: |
