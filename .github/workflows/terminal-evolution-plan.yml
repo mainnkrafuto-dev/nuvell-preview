@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/terminal-evolution-plan.yml'
       - 'tools/plan-terminal-forms.py'
+      - 'tools/terminal-corrections.json'
+      - 'tools/prepare-terminal-names.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,7 +32,10 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - run: python tools/plan-terminal-forms.py nuvell-base/catalog collector-source/catalog/full terminal-plan.json
+      - run: python tools/prepare-terminal-names.py nuvell-base/catalog terminal-plan.json terminal-names.json
       - uses: actions/upload-artifact@v4
         with:
           name: terminal-evolution-plan
-          path: terminal-plan.json
+          path: |
+            terminal-plan.json
+            terminal-names.json
