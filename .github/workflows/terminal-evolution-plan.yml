@@ -12,6 +12,7 @@ on:
       - 'tools/apply-terminal-update.py'
       - 'tools/build-terminal-search.py'
       - 'tools/stage-terminal-images.py'
+      - 'tools/build-character-classification.py'
       - 'terminal-catalog.js'
       - 'tests/terminal-catalog.test.cjs'
       - 'tests/terminal-invalid.test.cjs'
@@ -54,6 +55,8 @@ jobs:
           sparse-checkout: |
             catalog/rebuilt-listing.json
             catalog/branch-additions.json
+            catalog/variant-provisional.json
+            catalog/acquisition-provisional.json
             catalog/icons
             catalog/branches
           sparse-checkout-cone-mode: false
@@ -93,6 +96,8 @@ jobs:
       - name: Validate incremental staged update against runtime
         if: github.event_name == 'schedule' || inputs.incremental
         run: node tests/terminal-catalog.test.cjs terminal-output
+      - name: Audit complete character classification
+        run: python tools/build-character-classification.py terminal-output nuvell-base/catalog classification-audit.json
       - name: Stage complete local icon bundle
         if: github.event_name == 'schedule' || inputs.incremental
         run: |
@@ -119,4 +124,5 @@ jobs:
             terminal-plan.json
             incremental-plan.json
             terminal-names.json
+            classification-audit.json
             terminal-output/
