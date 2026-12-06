@@ -10,6 +10,23 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: mainnkrafuto-dev/nuvell
+          ref: 6d210da1f8d5a24d7f3e85d46f934c0d639a16d8
+          path: nuvell-base
+          sparse-checkout: |
+            catalog/rebuilt-listing.json
+            catalog/latest.json
+            catalog/icon-test.json
+            catalog/gacha-subtypes.json
+            catalog/branch-additions.json
+            catalog/readings.json
+            catalog/acquisition-provisional.json
+            catalog/rarity-provisional.json
+            catalog/variant-provisional.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -25,3 +42,4 @@ jobs:
           python3 -m http.server 8765 > /tmp/nuvell-http.log 2>&1 &
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/ > /dev/null && break; sleep 1; done
           node tests/team-browser.test.cjs
+          node tests/catalog-browser.test.cjs
