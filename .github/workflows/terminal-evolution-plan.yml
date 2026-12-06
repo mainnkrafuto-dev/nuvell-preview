@@ -5,6 +5,7 @@ on:
       - '.github/workflows/terminal-evolution-plan.yml'
       - 'tools/plan-terminal-forms.py'
       - 'tools/terminal-corrections.json'
+      - 'tools/terminal-name-labels.json'
       - 'tools/prepare-terminal-names.py'
       - 'tools/build-terminal-details.py'
       - 'tools/build-terminal-search.py'

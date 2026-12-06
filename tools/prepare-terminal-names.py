@@ -9,6 +9,8 @@ p=read(plan)
 if p['review'] or any(c['review'] for c in p['candidates']):raise ValueError('Unresolved detail issues')
 labels={9037:'桜（通常）',9038:'桜（描き下ろし）',7689:'ナイチンゲール（通常）',6989:'ワルプルギス（通常）',3463:'シュリンガーラ（通常）',5265:'ディヴィジョン（通常）',5391:'イグノー（通常）',5605:'アンフェア（通常）',5908:'カウシーディヤ（通常）',6744:'ハービセル（通常）',5331:'アテナ（通常）',9591:'オーディン'}
 labels.update({3357:'高杉晋助',5843:'エミリア＆スバル',9407:'音ノ木坂2年（通常）',9410:'音ノ木坂1年（通常）',9417:'音ノ木坂3年（通常）'})
+reviewed_labels={int(k):v for k,v in read(Path(__file__).with_name('terminal-name-labels.json')).items()}
+labels.update(reviewed_labels)
 def norm(s):
     return re.sub(r'[\s・]', '', unicodedata.normalize('NFKC',s))
 rows=[];review=[]
@@ -16,7 +18,7 @@ for c in p['candidates']:
     n=c['dexNo']
     peers=[old[x] for x in c['existingDexNos']]
     label=labels.get(n,c['fullName'])
-    status='explicit' if n in labels else 'full_title_provisional'
+    status='reviewed_title' if n in reviewed_labels else 'explicit' if n in labels else 'full_title_provisional'
     if n not in labels:
         # Reuse a single existing short name only when both the source-page relation
         # and an exact normalized suffix support the name, and stages differ.
