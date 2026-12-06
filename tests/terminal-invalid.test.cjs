@@ -5,3 +5,14 @@ assert.equal(stage(base,{schema:1,characters:[null]},manifest).ok,false);
 assert.equal(stage(base,{schema:1,characters:[{dexNo:1}]},{...manifest,additions:[null]}).ok,false);
 assert.deepEqual(base,[{dexNo:1,name:'old'}]);
 console.log('Malformed bundle rejection PASS');
+
+const trait={rarity:6,element:'水',shot:'反射',battleType:'バランス',race:'神',formation:'獣神化',fullNameReading:'しんき'};
+const rows=[{...trait,dexNo:1,fullName:'旧キャラ'},{...trait,dexNo:2,fullName:'新キャラ',displayName:'新キャラ',displayNameReading:'しんきゃら'}];
+const addition={dexNo:2,fullName:'新キャラ',displayName:'新キャラ',displayNameStatus:'automatic_listing',kind:'new_character',existingDexNos:[],successorOf:[],sourcePage:'https://game.technophere.com/monst/char/200/',acquisition:['ガチャ（恒常）']};
+const freshManifest={...manifest,activeDexNos:[1,2],additions:[addition]};
+assert.equal(stage(base,{schema:1,characters:rows},freshManifest).activeCount,2);
+for(const changes of [{sourcePage:'https://invalid.example/'},{kind:'higher_stage'},{displayNameStatus:'provisional'},{successorOf:[1]}]){
+ assert.equal(stage(base,{schema:1,characters:rows},{...freshManifest,additions:[{...addition,...changes}]}).ok,false);
+}
+assert.deepEqual(base,[{dexNo:1,name:'old'}]);
+console.log('Independent new character addition and invalid identity rejection PASS');
