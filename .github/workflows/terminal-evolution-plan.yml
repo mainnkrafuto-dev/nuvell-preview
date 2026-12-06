@@ -8,6 +8,8 @@ on:
       - 'tools/prepare-terminal-names.py'
       - 'tools/build-terminal-details.py'
       - 'tools/build-terminal-search.py'
+      - 'terminal-catalog.js'
+      - 'tests/terminal-catalog.test.cjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,6 +43,10 @@ jobs:
           python-version: '3.12'
       - run: pip install sudachipy==0.6.10 sudachidict_core==20250129
       - run: python tools/build-terminal-search.py catalog/verified terminal-output
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/terminal-catalog.test.cjs terminal-output
       - uses: actions/upload-artifact@v4
         with:
           name: terminal-evolution-plan
