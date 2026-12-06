@@ -112,4 +112,8 @@ def build(candidate,base):
 if __name__=='__main__':
     candidate,base,out=map(Path,sys.argv[1:])
     result=build(candidate,base);write(out,result);print(result['counts'])
-    for r in result['review']:print('CLASSIFICATION_REVIEW '+json.dumps(r,ensure_ascii=False))
+    details={c['dexNo']:c for p in sorted((candidate/'details').glob('*.json')) for c in read(p)['characters']}
+    for r in result['review']:
+        r['members']=[{k:details[n].get(k) for k in ('dexNo','fullName','formation','rarity','element','race','shot','battleType','pageMetadata','source_url')} for n in r['dexNos']]
+        print('CLASSIFICATION_REVIEW '+json.dumps(r,ensure_ascii=False))
+    write(out,result)
