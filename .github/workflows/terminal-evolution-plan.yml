@@ -67,8 +67,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - if: github.event_name != 'schedule' && !inputs.incremental
-        run: node tests/terminal-catalog.test.cjs terminal-output
       - run: node tests/terminal-invalid.test.cjs
       - name: Verify expanded snapshot supports incremental planning
         if: github.event_name != 'schedule' && !inputs.incremental
@@ -81,6 +79,13 @@ jobs:
           python tools/plan-terminal-forms.py --incremental nuvell-base/catalog catalog/terminal-candidate collector-source/catalog/full incremental-plan.json
           python tools/apply-terminal-update.py catalog/terminal-candidate collector-source/catalog/full incremental-plan.json terminal-output
       - name: Validate staged update against runtime
+        run: |
+          node tests/terminal-catalog.test.cjs terminal-output
+          python tools/apply-terminal-update.py terminal-output collector-source/catalog/full incremental-plan.json /tmp/repeat-check
+          diff -r terminal-output /tmp/repeat-check
+        if: github.event_name != 'schedule' && !inputs.incremental
+      - name: Validate incremental staged update against runtime
+        if: github.event_name == 'schedule' || inputs.incremental
         run: node tests/terminal-catalog.test.cjs terminal-output
       - name: Publish validated preview catalog
         if: github.ref == 'refs/heads/main'
