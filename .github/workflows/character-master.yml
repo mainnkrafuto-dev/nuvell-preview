@@ -1,0 +1,60 @@
+name: Prepare verified character master
+on:
+  push:
+    paths:
+      - '.github/workflows/character-master.yml'
+      - 'tools/prepare-character-master.py'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: character-master
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+      - uses: actions/checkout@v4
+        with:
+          repository: mainnkrafuto-dev/nuvell-collector
+          ref: 94e5406838c09dc4303af65a5382481d8938e3e8
+          path: collector-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mainnkrafuto-dev/nuvell
+          ref: 6d210da1f8d5a24d7f3e85d46f934c0d639a16d8
+          path: nuvell-base
+          sparse-checkout: |
+            catalog/rebuilt-listing.json
+            catalog/branch-additions.json
+            catalog/rarity-provisional.json
+            catalog/structured-metadata.json
+            catalog/readings.json
+            catalog/reading-overrides.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install sudachipy==0.6.10 sudachidict_core==20250129
+      - run: |
+          python collector-source/scripts/build_integration.py --catalog nuvell-base/catalog --collected collector-source/catalog/full
+          python tools/prepare-character-master.py integration-output nuvell-base/catalog catalog/verified
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-character-master
+          path: catalog/verified/
+      - run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add catalog/verified
+          if ! git diff --cached --quiet; then
+            git commit -m 'Generate verified character master and detail shards'
+            git push origin HEAD:main
+          fi
