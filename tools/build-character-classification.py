@@ -58,6 +58,77 @@ def build(candidate,base):
                 fa,fb=details[a]['formation'],details[b]['formation']
                 if {fa,fb}=={'進化','神化'}:join(a,b,'same source evolution/ascension')
                 else:review.append({'dexNos':[a,b],'reason':'unclassified same-source relationship','source':url})
+    # Approved existing variant labels establish artwork intent, but match only
+    # an unambiguous original name on the same source page and same formation.
+    variant_rows=read(base/'variant-provisional.json')['characters']
+    def norm_name(s):
+        return re.sub(r'[\s・]', '', s.replace('（','(').replace('）',')'))
+    master={c['dexNo']:c for c in read(candidate/'master.json')['characters']}
+    variant_ids={v['dexNo'] for v in variant_rows}|set(LABELS)
+    for v in variant_rows:
+        n=v['dexNo']
+        if n not in details or n in (9106,2967):continue
+        label=LABELS.get(n,v['displayName'])
+        if not re.search(r'[（(](?:MV|MCG|SWC|新春|クリスマス|ハロウィン|フラパ|バレンタイン|夏|イースター|ストア|描き下ろし|サッカー|セーラームーン)[）)]        if n not in details:continue
+        peers=groups[details[n]['source_url'].split('#')[0]]
+        for b in peers:
+            if b!=n and details[b]['formation']==details[n]['formation']:join(n,b,'user approved Sailor Moon artwork',True)
+    for u,v in distinct:assert family.root(u)!=family.root(v)
+    variants=read(base/'variant-provisional.json')['characters']
+    labels={c['dexNo']:c['displayName'].replace('(','（').replace(')','）') for c in variants if c['dexNo'] in ids}
+    labels.update({n:s for n,s in LABELS.items() if n in ids})
+    oldacq={c['dexNo']:c['acquisition'] for c in read(base/'acquisition-provisional.json')['characters']}
+    rows=[]
+    for n,c in sorted(details.items()):
+        raw=c.get('pageMetadata',{}).get('入手方法',[])
+        rows.append({'dexNo':n,'familyId':family.root(n),'artworkId':art.root(n),'displayNameOverride':labels.get(n),'rarity':c['rarity'],'sourceAcquisition':raw,'actualAcquisition':'mission' if n==9106 else None,'legacyAcquisition':oldacq.get(n),'series':'limited' if n==9106 else None})
+    review=[r for r in review if family.root(r['dexNos'][0])!=family.root(r['dexNos'][1])]
+    assert len(rows)==len(ids)
+    for n in (3740,3742,3744,9106):assert n in labels
+    assert family.root(397)==family.root(398) and family.root(406)==family.root(407)
+    assert art.root(397)!=art.root(398)
+    assert family.root(3357)==family.root(3358)
+    assert family.root(5843)!=family.root(9469)
+    return {'schema':1,'characters':rows,'review':review,'counts':{'records':len(rows),'families':len({r['familyId'] for r in rows}),'artworkGroups':sum(v>1 for v in Counter(r['artworkId'] for r in rows).values()),'reviewPairs':len(review)}}
+if __name__=='__main__':
+    candidate,base,out=map(Path,sys.argv[1:])
+    result=build(candidate,base);write(out,result);print(result['counts'])
+    for r in result['review']:print('CLASSIFICATION_REVIEW '+json.dumps(r,ensure_ascii=False))
+,label):continue
+        stem=norm_name(re.sub(r'[（(][^）)]+[）)]        if n not in details:continue
+        peers=groups[details[n]['source_url'].split('#')[0]]
+        for b in peers:
+            if b!=n and details[b]['formation']==details[n]['formation']:join(n,b,'user approved Sailor Moon artwork',True)
+    for u,v in distinct:assert family.root(u)!=family.root(v)
+    variants=read(base/'variant-provisional.json')['characters']
+    labels={c['dexNo']:c['displayName'].replace('(','（').replace(')','）') for c in variants if c['dexNo'] in ids}
+    labels.update({n:s for n,s in LABELS.items() if n in ids})
+    oldacq={c['dexNo']:c['acquisition'] for c in read(base/'acquisition-provisional.json')['characters']}
+    rows=[]
+    for n,c in sorted(details.items()):
+        raw=c.get('pageMetadata',{}).get('入手方法',[])
+        rows.append({'dexNo':n,'familyId':family.root(n),'artworkId':art.root(n),'displayNameOverride':labels.get(n),'rarity':c['rarity'],'sourceAcquisition':raw,'actualAcquisition':'mission' if n==9106 else None,'legacyAcquisition':oldacq.get(n),'series':'limited' if n==9106 else None})
+    review=[r for r in review if family.root(r['dexNos'][0])!=family.root(r['dexNos'][1])]
+    assert len(rows)==len(ids)
+    for n in (3740,3742,3744,9106):assert n in labels
+    assert family.root(397)==family.root(398) and family.root(406)==family.root(407)
+    assert art.root(397)!=art.root(398)
+    assert family.root(3357)==family.root(3358)
+    assert family.root(5843)!=family.root(9469)
+    return {'schema':1,'characters':rows,'review':review,'counts':{'records':len(rows),'families':len({r['familyId'] for r in rows}),'artworkGroups':sum(v>1 for v in Counter(r['artworkId'] for r in rows).values()),'reviewPairs':len(review)}}
+if __name__=='__main__':
+    candidate,base,out=map(Path,sys.argv[1:])
+    result=build(candidate,base);write(out,result);print(result['counts'])
+,'',label))
+        if stem.startswith('ドット'):stem=stem[3:]
+        if stem.endswith('SP'):stem=stem[:-2]
+        c=details[n]
+        peers=[]
+        for b in groups[c['source_url'].split('#')[0]]:
+            if b==n or b in variant_ids or details[b]['formation']!=c['formation']:continue
+            name=master[b].get('displayName') or master[b].get('name') or ''
+            if norm_name(name).removesuffix('(通常)')==stem:peers.append(b)
+        if len(peers)==1:join(n,peers[0],'approved variant label and verified source',True)
     for n in (3740,3742,3744):
         if n not in details:continue
         peers=groups[details[n]['source_url'].split('#')[0]]
