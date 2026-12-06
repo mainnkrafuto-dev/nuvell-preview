@@ -140,6 +140,20 @@ def run_incremental(base, candidate, full, out):
         c=read(p);n=c['dexNo']
         if n in collected:raise ValueError(f'Duplicate collected dex {n}')
         collected[n]=c
+    # Check the previously published source identities, not just the latest
+    # source-page grouping. A regrouped page must be explicitly reviewed.
+    previous={}
+    for p in sorted((candidate/'details').glob('*.json')):
+        for c in read(p)['characters']:
+            n=c['dexNo']
+            if n in previous:raise ValueError(f'Duplicate published dex {n}')
+            previous[n]=c
+    if set(previous)!=set(active)|set(historical):
+        raise ValueError('Published detail coverage mismatch')
+    for n,c in previous.items():
+        newer=collected.get(n)
+        if not newer or c['source_url']!=newer['source_url'] or RANK.get(c['formation'])!=RANK.get(newer['formation']):
+            raise ValueError(f'Published source identity changed {n}')
     result=incremental_plan(active,historical,collected)
     out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(json.dumps({'automaticCandidates':len(result['replacements']),'review':len(result['review'])},ensure_ascii=False))
