@@ -1,0 +1,36 @@
+name: Audit terminal evolution plan
+on:
+  push:
+    paths:
+      - '.github/workflows/terminal-evolution-plan.yml'
+      - 'tools/plan-terminal-forms.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: mainnkrafuto-dev/nuvell-collector
+          ref: 94e5406838c09dc4303af65a5382481d8938e3e8
+          path: collector-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mainnkrafuto-dev/nuvell
+          ref: 6d210da1f8d5a24d7f3e85d46f934c0d639a16d8
+          path: nuvell-base
+          sparse-checkout: |
+            catalog/rebuilt-listing.json
+            catalog/branch-additions.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - run: python tools/plan-terminal-forms.py nuvell-base/catalog collector-source/catalog/full terminal-plan.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: terminal-evolution-plan
+          path: terminal-plan.json
