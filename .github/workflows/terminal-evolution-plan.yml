@@ -11,6 +11,7 @@ on:
       - 'tools/terminal_detail.py'
       - 'tools/apply-terminal-update.py'
       - 'tools/build-terminal-search.py'
+      - 'tools/stage-terminal-images.py'
       - 'terminal-catalog.js'
       - 'tests/terminal-catalog.test.cjs'
       - 'tests/terminal-invalid.test.cjs'
@@ -41,6 +42,7 @@ jobs:
             catalog/full
             catalog/latest-state
             catalog/images
+            catalog/image-state/progress.json
           sparse-checkout-cone-mode: false
           path: collector-source
           persist-credentials: false
@@ -52,6 +54,8 @@ jobs:
           sparse-checkout: |
             catalog/rebuilt-listing.json
             catalog/branch-additions.json
+            catalog/icons
+            catalog/branches
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - if: github.event_name != 'schedule' && !inputs.incremental
@@ -63,7 +67,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install sudachipy==0.6.10 sudachidict_core==20250129
+      - run: pip install sudachipy==0.6.10 sudachidict_core==20250129 pillow
       - if: github.event_name != 'schedule' && !inputs.incremental
         run: python tools/build-terminal-search.py catalog/verified terminal-output
       - uses: actions/setup-node@v4
@@ -89,8 +93,13 @@ jobs:
       - name: Validate incremental staged update against runtime
         if: github.event_name == 'schedule' || inputs.incremental
         run: node tests/terminal-catalog.test.cjs terminal-output
+      - name: Stage complete local icon bundle
+        if: github.event_name == 'schedule' || inputs.incremental
+        run: |
+          python -c "import json; p=json.load(open('collector-source/catalog/image-state/progress.json')); assert p.get('status')=='complete' and not p.get('manualReview'), 'Initial image collection is not complete'"
+          python tools/stage-terminal-images.py terminal-output collector-source/catalog nuvell-base/catalog
       - name: Publish validated preview catalog
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.incremental)
         run: |
           python -c "import json; from pathlib import Path; p=Path('catalog/terminal-candidate/manifest.json'); old=json.loads(p.read_text()) if p.exists() else {'activeDexNos':[], 'historicalDexNos':[]}; new=json.load(open('terminal-output/manifest.json')); assert set(old['activeDexNos']+old['historicalDexNos']) <= set(new['activeDexNos']+new['historicalDexNos']), 'Refusing to drop published dex records'"
           mkdir -p catalog/terminal-candidate
