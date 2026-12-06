@@ -9,6 +9,9 @@ def write(p,v):p.write_text(json.dumps(v,ensure_ascii=False,separators=(',',':')
 FAMILIES=[[4745,4746],[7481,7482,8886],[8681,8682,9579],[9304,9305,9306,7055],[9361,7891],[7860,7861,7862,7863,7864],[5815,5816,5817,5818],[5623,5624,5625,5626],[3357,3358],[397,398],[406,407]]
 ART=[[9304,9305,9306],[7860,7862,7864],[7861,7863],[5815,5817],[5816,5818],[5623,5625],[5624,5626],[9361,7891],[5331,5332],[5908,7119],[9037,9038]]
 LABELS={3740:'蓬莱（セーラームーン）',3744:'黄泉（セーラームーン）',3742:'光ムラサメ（セーラームーン）',8559:'オオクチノマカミ（フラパ）',6901:'織田信長X（バレンタイン）',6903:'織田信長（バレンタイン）',9106:'えびす（12.5周年）'}
+# Explicitly approved common-base branches and performance variants.
+FAMILIES += [[3165,3166,3167],[5840,5841,5842,5843,5844],[6038,6039,6040],[2388,4481],[2627,2628,2629],[3168,3169,3170,3171,3172]]
+ART += [[357,2930],[1065,2931],[2714,2715,2716]]
 class Groups:
     def __init__(self,ids):self.parent={n:n for n in ids}
     def root(self,n):
@@ -100,6 +103,11 @@ def build(candidate,base):
     assert art.root(397)!=art.root(398)
     assert family.root(3357)==family.root(3358)
     assert family.root(5843)!=family.root(9469)
+    for g in [[3165,3166,3167],[5840,5841,5842,5843,5844],[6038,6039,6040],[2388,4481],[2627,2628,2629],[3168,3169,3170,3171,3172]]:
+        assert len({family.root(n) for n in g})==1
+        assert len({art.root(n) for n in g})==len(g)
+    for g in [[357,2930],[1065,2931],[2714,2715,2716]]:
+        assert len({family.root(n) for n in g})==len({art.root(n) for n in g})==1
     return {'schema':1,'characters':rows,'review':review,'counts':{'records':len(rows),'families':len({r['familyId'] for r in rows}),'artworkGroups':sum(v>1 for v in Counter(r['artworkId'] for r in rows).values()),'reviewPairs':len(review)}}
 if __name__=='__main__':
     candidate,base,out=map(Path,sys.argv[1:])
