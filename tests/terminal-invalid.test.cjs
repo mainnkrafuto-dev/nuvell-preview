@@ -16,3 +16,8 @@ for(const changes of [{sourcePage:'https://invalid.example/'},{kind:'higher_stag
 }
 assert.deepEqual(base,[{dexNo:1,name:'old'}]);
 console.log('Independent new character addition and invalid identity rejection PASS');
+
+const localResult=stage(base,{schema:1,characters:rows},{...freshManifest,localIcons:[1,2]});
+assert.equal(localResult.ok,true,localResult.reason);assert(localResult.characters[1].icon.endsWith('/catalog/terminal-candidate/icons/0000/2.webp'));
+for(const localIcons of [null,{},[1],[1,2,2],[1,3]])assert.equal(stage(base,{schema:1,characters:rows},{...freshManifest,localIcons}).ok,false);
+console.log('Complete local icon coverage and malformed manifest rejection PASS');
