@@ -55,7 +55,100 @@ def plan(base,full):
             if kind=='higher_stage' and not predecessors:reason=reason or 'unconfirmed successor'
             candidates.append({'dexNo':n,'fullName':c['name'],'formation':c['formation'],'sourcePage':url,'existingDexNos':peers,'kind':kind,'artOf':confirmed,'successorOf':predecessors,'review':reason,'acquisition':c.get('pageMetadata',{}).get('入手方法',[]),'correction':fix or None})
     return {'schema':1,'currentCount':len(current),'collectedCount':len(byid),'candidates':sorted(candidates,key=lambda c:c['dexNo']),'review':review,'excluded':dict(excluded)}
+
+def incremental_plan(active, historical, collected):
+    """Plan safe higher-stage replacements from the *expanded* published catalog.
+
+    Inputs are collected detail rows keyed by dex and display labels for active
+    dex. This is a read-only plan, not a mutation of owned individuals.
+    Missing, ambiguous or changed source identities fail closed.
+    """
+    from urllib.parse import urlsplit
+    import re, unicodedata
+    known=set(active)|set(historical)
+    if set(active)&set(historical) or not known<=set(collected):
+        raise ValueError('Incomplete or inconsistent source snapshot')
+    def source(c):
+        n=c['dexNo']; u=urlsplit(c['source_url'])
+        if u.scheme!='https' or u.hostname!='game.technophere.com' or not re.fullmatch(r'/monst/char/\d+/',u.path) or u.query or u.fragment!=f'f{n}':
+            raise ValueError(f'Invalid source identity {n}')
+        return urldefrag(c['source_url'])[0]
+    def norm(s):
+        return re.sub(r'[\s・]', '', unicodedata.normalize('NFKC',s))
+    groups=defaultdict(list)
+    for n,c in collected.items():
+        if n!=c['dexNo']:raise ValueError(f'Mismatched source dex {n}')
+        groups[source(c)].append(c)
+    replacements=[];review=[]
+    for url,forms in sorted(groups.items()):
+        peers=[c for c in forms if c['dexNo'] in active]
+        if not peers:continue
+        ranks=[RANK.get(c['formation'],-1) for c in peers]
+        if min(ranks)<0:raise ValueError(f'Unknown active formation {url}')
+        highest=max(ranks)
+        fresh=[c for c in forms if c['dexNo'] not in known and (RANK.get(c['formation'],-1)>=highest or c['formation'] not in RANK)]
+        if not fresh:continue
+        for c in fresh:
+            n=c['dexNo'];reason=None;rank=RANK.get(c['formation'],-1)
+            if len(peers)!=1 or len(fresh)!=1:reason='branch or artwork ambiguity'
+            elif rank<=highest:reason='not an unambiguous higher stage'
+            else:
+                old=peers[0]; old_n=old['dexNo'];label=active[old_n]
+                acquisition=lambda row:row.get('pageMetadata',{}).get('入手方法',[])
+                required=('stats','race','shot','battleType','rarity','element','abilityRows','image_source')
+                if c.get('issues') or any(not c.get(k) for k in required):reason='incomplete detail'
+                elif c['element']!=old.get('element') or c['race']!=old.get('race') or not acquisition(c) or acquisition(c)!=acquisition(old):reason='identity metadata differs'
+                elif not isinstance(label,str) or re.search(r'[()（）]',label) or len(norm(label))<2 or not norm(c['name']).endswith(norm(label)) or not norm(old['name']).endswith(norm(label)):reason='display name or artwork requires review'
+                else:
+                    replacements.append({'from':old_n,'to':n,'sourcePage':url,'displayName':label,'previousFormation':old['formation'],'formation':c['formation']})
+            if reason:review.append({'dexNo':n,'sourcePage':url,'activeDexNos':[x['dexNo'] for x in peers],'reason':reason})
+    return {'schema':1,'replacements':replacements,'review':review}
+
+def incremental_selftest():
+    # Synthetic data, no network or storage access. Exercise one safe upgrade
+    # and every ambiguity gate before the existing baseline builder runs.
+    def row(n,rank,name='試験オーディン',**changes):
+        return {'dexNo':n,'source_url':f'https://game.technophere.com/monst/char/383/#f{n}','formation':rank,'name':name,'element':'水','race':'神','shot':'反射','battleType':'バランス','rarity':6,'stats':{'Lv極':{'hp':'1'}},'abilityRows':{'アビリティ':[]},'image_source':'icon.webp','pageMetadata':{'入手方法':['ガチャ（恒常）']},'issues':[],**changes}
+    old=row(1,'獣神化・改');new=row(2,'真獣神化');active={1:'オーディン'}
+    snapshot={1:old,2:new}
+    before=json.dumps(snapshot,sort_keys=True,ensure_ascii=False)
+    assert incremental_plan(active,[],snapshot)['replacements'][0]['to']==2
+    assert json.dumps(snapshot,sort_keys=True,ensure_ascii=False)==before
+    for altered in (row(2,'獣神化・改'),row(2,'真獣神化',issues=['missing stat']),row(2,'真獣神化',name='別キャラ'),row(2,'真獣神化',race='魔王')):
+        result=incremental_plan(active,[],{1:old,2:altered})
+        assert not result['replacements'] and result['review']
+    result=incremental_plan(active,[],{**snapshot,3:row(3,'真獣神化')})
+    assert not result['replacements'] and len(result['review'])==2
+    result=incremental_plan({1:'オーディン',3:'別イラスト'},[],{**snapshot,3:row(3,'獣神化・改')})
+    assert not result['replacements'] and result['review']
+    assert not incremental_plan({1:'オーディン（通常）'},[],snapshot)['replacements']
+    assert not incremental_plan({2:'オーディン'},[1],snapshot)['replacements']
+    try:incremental_plan(active,[],{2:new})
+    except ValueError:pass
+    else:raise AssertionError('Missing historical or active source accepted')
+    print('Incremental successor safety tests PASS',file=sys.stderr)
+
+def run_incremental(base, candidate, full, out):
+    manifest=read(candidate/'manifest.json')
+    master=read(candidate/'master.json')
+    labels={c['dexNo']:c['name'] for f in ('rebuilt-listing.json','branch-additions.json') for c in read(base/f)['characters']}
+    labels.update({c['dexNo']:c['displayName'] for c in master['characters'] if c.get('displayName')})
+    active={n:labels[n] for n in manifest['activeDexNos']}
+    historical=manifest['historicalDexNos']
+    collected={}
+    for p in sorted((full/'characters').glob('*/*.json')):
+        c=read(p);n=c['dexNo']
+        if n in collected:raise ValueError(f'Duplicate collected dex {n}')
+        collected[n]=c
+    result=incremental_plan(active,historical,collected)
+    out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    print(json.dumps({'automaticCandidates':len(result['replacements']),'review':len(result['review'])},ensure_ascii=False))
+
 if __name__=='__main__':
+    incremental_selftest()
+    if len(sys.argv)>1 and sys.argv[1]=='--incremental':
+        run_incremental(*map(Path,sys.argv[2:]))
+        sys.exit(0)
     result=plan(Path(sys.argv[1]),Path(sys.argv[2]))
     Path(sys.argv[3]).write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
     print(json.dumps({'current':result['currentCount'],'collected':result['collectedCount'],'candidates':len(result['candidates']),'kinds':dict(Counter(c['kind'] for c in result['candidates'])),'blocked':[(c['dexNo'],c['review']) for c in result['candidates'] if c['review']],'unknown':result['review'],'confirmedArt':sum(c['artOf'] is not None for c in result['candidates'])},ensure_ascii=False))
