@@ -1,0 +1,53 @@
+"""Apply conservative successor plan to a staged catalog; retain all old dex records."""
+import json,sys,copy
+from pathlib import Path
+from collections import defaultdict
+from terminal_detail import detail
+from sudachipy import dictionary,tokenizer
+import unicodedata
+def read(p):return json.loads(p.read_text(encoding='utf-8'))
+def write(p,v):
+    p.parent.mkdir(parents=True,exist_ok=True)
+    p.write_text(json.dumps(v,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
+def apply(candidate,full,plan,out):
+    m=read(candidate/'manifest.json'); master=read(candidate/'master.json')
+    rows={c['dexNo']:c for c in master['characters']}
+    details={c['dexNo']:c for p in (candidate/'details').glob('*.json') for c in read(p)['characters']}
+    active=set(m['activeDexNos']); historical=set(m['historicalDexNos'])
+    assert not active&historical and set(rows)==set(details)==active|historical
+    oldrows=copy.deepcopy(rows); olddetails=copy.deepcopy(details)
+    oldactive=set(active); oldhistorical=set(historical)
+    additions={a['dexNo']:a for a in m['additions']}
+    retired={int(k):v for k,v in m['retiredTo'].items()}
+    assert set(retired)==historical and set(retired.values())<=active
+    tok=dictionary.Dictionary().create()
+    def reading(s):
+        s=''.join(x.reading_form() if x.reading_form() not in ('','*') else x.surface() for x in tok.tokenize(s,tokenizer.Tokenizer.SplitMode.C))
+        return ''.join(chr(ord(c)-96) if 'ァ'<=c<='ヶ' else c for c in unicodedata.normalize('NFKC',s)).replace('α','あるふぁ')
+    for change in plan['replacements']:
+        old,n=change['from'],change['to']
+        assert old in active and n not in rows
+        c=read(full/'characters'/f'{n//100:04d}'/f'{n}.json')
+        a={'dexNo':n,'fullName':c['name'],'formation':c['formation'],'sourcePage':change['sourcePage'],'existingDexNos':[old],'kind':'higher_stage','artOf':None,'successorOf':[old],'review':None,'acquisition':c.get('pageMetadata',{}).get('入手方法',[]),'correction':None,'displayName':change['displayName'],'displayNameStatus':'automatic_successor','existingNames':[{'dexNo':old,'name':change['displayName'],'formation':rows[old]['formation']}]}
+        d=detail(a,full)
+        details[n]=d
+        rows[n]={**{k:d[k] for k in ('dexNo','fullName','element','formation','race','shot','battleType','rarity')},'fullNameReading':reading(d['fullName']),'fullNameReadingStatus':'automatic','displayName':a['displayName'],'displayNameReading':reading(a['displayName']),'displayNameStatus':a['displayNameStatus']}
+        additions[n]=a
+        active.remove(old);active.add(n);historical.add(old)
+        retired={k:n if v==old else v for k,v in retired.items()}
+        retired[old]=n
+    assert len(active)==len(oldactive)
+    assert len(historical)==len(oldhistorical)+len(plan['replacements'])
+    assert set(rows)==set(details)==active|historical
+    assert all(rows[n]==v for n,v in oldrows.items()) and all(details[n]==v for n,v in olddetails.items())
+    assert set(retired)==historical and set(retired.values())<=active
+    m.update(activeDexNos=sorted(active),historicalDexNos=sorted(historical),retiredTo={str(k):v for k,v in sorted(retired.items())},additions=[additions[n] for n in sorted(additions)])
+    shards=defaultdict(list)
+    for n,c in sorted(details.items()):shards[n//100].append(c)
+    for bucket,items in shards.items():write(out/'details'/f'{bucket:04d}.json',{'schema':1,'characters':items})
+    write(out/'master.json',{'schema':1,'characters':[rows[n] for n in sorted(rows)]})
+    write(out/'manifest.json',m)
+    print(json.dumps({'applied':len(plan['replacements']),'review':len(plan['review']),'active':len(active),'historical':len(historical)}))
+if __name__=='__main__':
+    candidate,full,plan,out=map(Path,sys.argv[1:])
+    apply(candidate,full,read(plan),out)
