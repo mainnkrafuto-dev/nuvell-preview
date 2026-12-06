@@ -3,6 +3,7 @@
 function stage(base,master,manifest){
  const fail=reason=>({ok:false,reason});
  if(!Array.isArray(base)||!master||master.schema!==1||!Array.isArray(master.characters)||manifest?.schema!==1||!Array.isArray(manifest.activeDexNos)||!Array.isArray(manifest.historicalDexNos)||!Array.isArray(manifest.additions))return fail('missing catalog');
+ if(base.some(c=>!c||!Number.isSafeInteger(Number(c.dexNo)))||master.characters.some(c=>!c||!Number.isSafeInteger(c.dexNo))||manifest.additions.some(c=>!c||!Number.isSafeInteger(c.dexNo)))return fail('invalid identity');
  const index=new Map(base.map(c=>[Number(c.dexNo),c]));
  const rows=new Map(master.characters.map(c=>[c.dexNo,c]));
  const active=new Set(manifest.activeDexNos),historical=new Set(manifest.historicalDexNos),additions=new Map(manifest.additions.map(c=>[c.dexNo,c]));
@@ -10,6 +11,7 @@ function stage(base,master,manifest){
  if([...active].some(n=>historical.has(n))||rows.size!==active.size+historical.size||[...active,...historical].some(n=>!rows.has(n))||[...index.keys()].some(n=>!rows.has(n)))return fail('inconsistent dex sets');
  if([...additions].some(([n,c])=>index.has(n)||!active.has(n)||!rows.has(n)||!c.displayName||!c.fullName||c.fullName!==rows.get(n).fullName))return fail('invalid addition');
  if(rows.size!==index.size+additions.size)return fail('unexpected dex');
+ if([...rows.keys()].some(n=>!index.has(n)&&!additions.has(n)))return fail('unexpected master record');
  const retired=manifest.retiredTo||{};
  if(Object.keys(retired).length!==historical.size||[...historical].some(n=>!index.has(n)||!active.has(retired[n])))return fail('invalid retirement');
  const result=base.map(c=>({...c,historical:historical.has(Number(c.dexNo))}));
