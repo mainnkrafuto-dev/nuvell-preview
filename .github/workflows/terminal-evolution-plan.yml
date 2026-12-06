@@ -50,6 +50,10 @@ jobs:
           node-version: '22'
       - run: node tests/terminal-catalog.test.cjs terminal-output
       - run: node tests/terminal-invalid.test.cjs
+      - name: Verify expanded snapshot supports incremental planning
+        run: |
+          python tools/plan-terminal-forms.py --incremental nuvell-base/catalog terminal-output collector-source/catalog/full incremental-plan.json
+          python -c "import json; p=json.load(open('incremental-plan.json')); assert not p['replacements'] and not p['review'], p"
       - name: Publish validated candidate bundle (not active catalog)
         if: github.ref == 'refs/heads/main'
         run: |
@@ -67,5 +71,6 @@ jobs:
           name: terminal-evolution-plan
           path: |
             terminal-plan.json
+            incremental-plan.json
             terminal-names.json
             terminal-output/
