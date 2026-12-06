@@ -20,7 +20,7 @@ function stage(base,master,manifest){
   if(!peer)return fail('missing source peer');
   const acquisition=a.acquisition||[];
   const gacha=acquisition.some(v=>typeof v==='string'&&v.startsWith('ガチャ'));
-  const subtype=acquisition.includes('ガチャ（恒常）')?'regular':acquisition.includes('ガチャ（限定）')?'limited':acquisition.includes('ガチャ（期間限定）')?'seasonal':null;
+  const subtype=acquisition.includes('ガチャ（恒常）')?'regular':acquisition.includes('ガチャ（限定）')?'limited':gacha?'seasonal':null;
   result.push({dexNo:n,name:a.displayName,originalName:a.displayName,reading:row.displayNameReading,element:row.element,formation:row.formation,race:row.race,shot:row.shot,battleType:row.battleType,rarity:row.rarity,image_source:'https://game.technophere.com/monst/wp-content/uploads/monst-lab/icon/'+n+'.webp',category:gacha?'gacha':'other',subtype:gacha?subtype:null,acquisition:gacha?(subtype==='regular'?'permanent':subtype==='limited'?'limited':subtype==='seasonal'?'seasonal':'gacha'):'other',historical:false});
  }
  for(const c of result){const row=rows.get(Number(c.dexNo));if(row.displayName)c.name=row.displayName;if(row.displayNameReading)c.reading=row.displayNameReading}

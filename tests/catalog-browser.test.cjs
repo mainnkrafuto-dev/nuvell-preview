@@ -8,12 +8,12 @@ const url='http://127.0.0.1:8765/';
 (async()=>{for(const engine of [chromium,webkit]){
  const browser=await engine.launch();
  try{
- const page=await browser.newPage({viewport:{width:440,height:956}});const errors=[],detailRequests=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().includes('/catalog/verified/details/'))detailRequests.push(r.url())});
+ const page=await browser.newPage({viewport:{width:440,height:956}});const errors=[],detailRequests=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(r.url().includes('/catalog/terminal-candidate/details/'))detailRequests.push(r.url())});
  await page.route('https://accounts.google.com/**',r=>r.abort());
  await page.route('https://game.technophere.com/**',r=>r.abort());
  await page.route('https://mainnkrafuto-dev.github.io/nuvell/catalog/**',r=>{const name=new URL(r.request().url()).pathname.split('/').pop();if(r.request().resourceType()==='image')return r.abort();const p=path.join(root,name);if(!name.endsWith('.json')||!fs.existsSync(p))return r.fulfill({status:404,body:'not found'});return r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:fs.readFileSync(p)})});
- await page.goto(url);await page.waitForFunction(()=>window.nuvellCatalogAudit?.().total===3987);
- const audit=await page.evaluate(()=>window.nuvellCatalogAudit());assert.deepEqual(audit.coverage,{race:3987,battleType:3987,shot:3987});
+ await page.goto(url);await page.waitForFunction(()=>window.nuvellCatalogAudit?.().total===4481);
+ const audit=await page.evaluate(()=>window.nuvellCatalogAudit());assert.deepEqual(audit.coverage,{race:4481,battleType:4481,shot:4481});
  assert.equal(detailRequests.length,0);
  await page.locator('#filters button').filter({hasText:'全キャラ'}).click();
  const q=page.locator('#q');const jecht=page.locator('.tile[data-dex="3157"]');
@@ -21,9 +21,10 @@ const url='http://127.0.0.1:8765/';
  await jecht.click();await page.locator('.detailtraits').filter({hasText:'亜人'}).waitFor({state:'visible'});assert.match(await page.locator('.detailtraits').textContent(),/亜人/);
  await q.fill('1267');await page.locator('.tile[data-dex="1267"]').waitFor({state:'visible'});await q.fill('1276');await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('0 /'));assert.equal(await page.locator('.tile[data-dex="1276"]').count(),0);await page.locator('#rarityToggle').uncheck();await page.locator('.tile[data-dex="1276"]').waitFor({state:'visible'});
  assert.equal(detailRequests.length,0);
+ await q.fill('9037');await page.locator('.tile[data-dex="9037"]').waitFor({state:'visible'});assert.equal(await page.locator('.tile[data-dex="9037"]').getAttribute('aria-label'),'桜（通常）');await q.fill('9591');await page.locator('.tile[data-dex="9591"]').waitFor({state:'visible'});await q.fill('5885');await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('0 / 4480'));assert.equal(await page.locator('.tile[data-dex="5885"]').count(),0);
  const detail=await page.evaluate(()=>NuvellDetails.get(3157));assert.equal(detail.statsWithTasu['Lv極'].attack,'24134');assert.equal(detailRequests.length,1);
  const detail2=await page.evaluate(()=>NuvellDetails.get(3157));assert.equal(detail2.dexNo,3157);assert.equal(detailRequests.length,1);
- assert.deepEqual(errors,[]);
- console.log(engine.name()+': full 3987 catalog, formal name search, rarity, traits, on-demand details PASS');
+ const old=await page.evaluate(()=>NuvellDetails.get(5885));assert.equal(old.dexNo,5885);assert.deepEqual(errors,[]);
+ console.log(engine.name()+': expanded 4480 active catalog, formal name search, rarity, traits, on-demand details PASS');
  }finally{await browser.close()}
 }})().catch(e=>{console.error(e);process.exitCode=1});

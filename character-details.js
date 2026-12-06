@@ -11,5 +11,5 @@ function create(fetcher,base='./catalog/verified/details/',limit=8){
  }
  return Object.freeze({async get(n){if(!valid(n))throw Error('Invalid dex number');const rows=await bucket(Math.floor(n/100));if(!rows.has(n))throw Error('Character details unavailable: '+n);return structuredClone(rows.get(n))}});
 }
-root.NuvellDetails=Object.freeze({create,get:create((...args)=>root.fetch(...args)).get});
+const fetcher=(...args)=>root.fetch(...args);let current=create(fetcher);root.NuvellDetails=Object.freeze({create,get:n=>current.get(n),useBase(base){if(!['./catalog/verified/details/','./catalog/terminal-candidate/details/'].includes(base))throw Error('Invalid detail base');current=create(fetcher,base)}});
 })(globalThis);

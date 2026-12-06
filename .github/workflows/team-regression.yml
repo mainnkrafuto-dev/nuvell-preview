@@ -1,6 +1,15 @@
 name: Team regression
 on:
   push:
+    paths:
+      - 'index.html'
+      - '*.js'
+      - '*.css'
+      - 'catalog/**'
+      - 'tests/team-*.cjs'
+      - 'tests/catalog-browser.test.cjs'
+      - 'tests/character-*.cjs'
+      - '.github/workflows/team-regression.yml'
   workflow_dispatch:
 permissions:
   contents: read
