@@ -12,3 +12,10 @@
 - 9591 is higher-stage successor of 5885. Do not overwrite registered ownership automatically.
 - 3357: no base abilities; 3358: same character, different performance. Keep independent detail records.
 - 5843: confirmed 12-turn SS; 9469 is a distinct character, never join by name. Exact SS description remains to be verified.
+
+## Classification decisions (2026-12-07, user approved)
+- Sailor Moon collaboration costumes are artwork variants of the original character.
+- Evolution and ascension on the same verified character lineage belong to the same family; retain their individual display names and dex IDs even when names differ.
+- Limited character lineage and actual acquisition are distinct properties. 9106 is Ebisu (12.5周年), limited lineage, mission acquisition; retain raw source page acquisition independently.
+- Independently released characters (including rarity 4/5 vs 6) are distinct even when a person or name matches. Never join by normalized name alone.
+- Group relationships do not modify ownership, fruit data, individual IDs or performance records.
