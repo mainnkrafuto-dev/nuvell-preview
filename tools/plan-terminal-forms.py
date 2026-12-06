@@ -56,7 +56,7 @@ def plan(base,full):
             candidates.append({'dexNo':n,'fullName':c['name'],'formation':c['formation'],'sourcePage':url,'existingDexNos':peers,'kind':kind,'artOf':confirmed,'successorOf':predecessors,'review':reason,'acquisition':c.get('pageMetadata',{}).get('入手方法',[]),'correction':fix or None})
     return {'schema':1,'currentCount':len(current),'collectedCount':len(byid),'candidates':sorted(candidates,key=lambda c:c['dexNo']),'review':review,'excluded':dict(excluded)}
 
-def incremental_plan(active, historical, collected):
+def incremental_plan(active, historical, collected, listing=None):
     """Plan safe higher-stage replacements from the *expanded* published catalog.
 
     Inputs are collected detail rows keyed by dex and display labels for active
@@ -79,10 +79,30 @@ def incremental_plan(active, historical, collected):
     for n,c in collected.items():
         if n!=c['dexNo']:raise ValueError(f'Mismatched source dex {n}')
         groups[source(c)].append(c)
-    replacements=[];review=[]
+    replacements=[];review=[];additions=[]
+    listing=listing or {}
     for url,forms in sorted(groups.items()):
         peers=[c for c in forms if c['dexNo'] in active]
-        if not peers:continue
+        if not peers:
+            # Only positively observed new listing identities, never bulk-promote
+            # older unselected source forms or revive a historical source group.
+            fresh=[c for c in forms if c['dexNo'] in listing and c['dexNo'] not in known]
+            if not fresh:continue
+            highest=max(RANK.get(c['formation'],-1) for c in forms)
+            for c in fresh:
+                n=c['dexNo']; l=listing[n]; label=l.get('name')
+                required=('stats','race','shot','battleType','rarity','element','abilityRows','image_source')
+                reason=None
+                if any(x['dexNo'] in known for x in forms):reason='historical source requires review'
+                elif RANK.get(c['formation'],-1)!=highest or highest<0:reason='not a terminal form'
+                elif c.get('issues') or any(not c.get(k) for k in required):reason='incomplete detail'
+                elif l.get('source_url')!=c['source_url'] or l.get('element')!=c['element'] or l.get('formation')!=c['formation']:reason='listing identity mismatch'
+                elif not isinstance(label,str) or not norm(label) or not norm(c['name']).endswith(norm(label)):reason='unverified display label'
+                elif not c.get('pageMetadata',{}).get('入手方法'):reason='missing acquisition'
+                elif len([x for x in forms if RANK.get(x['formation'],-1)==highest])!=1:reason='new branch or artwork requires review'
+                if reason:review.append({'dexNo':n,'sourcePage':url,'activeDexNos':[],'reason':reason})
+                else:additions.append({'to':n,'sourcePage':url,'displayName':label,'formation':c['formation']})
+            continue
         ranks=[RANK.get(c['formation'],-1) for c in peers]
         if min(ranks)<0:raise ValueError(f'Unknown active formation {url}')
         highest=max(ranks)
@@ -102,7 +122,7 @@ def incremental_plan(active, historical, collected):
                 else:
                     replacements.append({'from':old_n,'to':n,'sourcePage':url,'displayName':label,'previousFormation':old['formation'],'formation':c['formation']})
             if reason:review.append({'dexNo':n,'sourcePage':url,'activeDexNos':[x['dexNo'] for x in peers],'reason':reason})
-    return {'schema':1,'replacements':replacements,'review':review}
+    return {'schema':1,'replacements':replacements,'additions':additions,'review':review}
 
 def incremental_selftest():
     # Synthetic data, no network or storage access. Exercise one safe upgrade
@@ -126,7 +146,12 @@ def incremental_selftest():
     try:incremental_plan(active,[],{2:new})
     except ValueError:pass
     else:raise AssertionError('Missing historical or active source accepted')
-    print('Incremental successor safety tests PASS',file=sys.stderr)
+    independent={**row(4,'獣神化',name='試験新キャラ'),'source_url':'https://game.technophere.com/monst/char/400/#f4'}
+    listed={4:{'dexNo':4,'name':'新キャラ','formation':'獣神化','element':'水','source_url':independent['source_url']}}
+    assert not incremental_plan(active,[],{1:old,4:independent})['additions']
+    assert incremental_plan(active,[],{1:old,4:independent},listed)['additions'][0]['to']==4
+    assert not incremental_plan(active,[],{1:old,4:independent},{4:{**listed[4],'name':'不一致'}})['additions']
+    print('Incremental successor and new character safety tests PASS',file=sys.stderr)
 
 def run_incremental(base, candidate, full, out):
     manifest=read(candidate/'manifest.json')
@@ -154,7 +179,12 @@ def run_incremental(base, candidate, full, out):
         newer=collected.get(n)
         if not newer or c['source_url']!=newer['source_url'] or RANK.get(c['formation'])!=RANK.get(newer['formation']):
             raise ValueError(f'Published source identity changed {n}')
-    result=incremental_plan(active,historical,collected)
+    listing={}
+    for p in sorted((full.parent/'latest-state'/'characters').glob('*/*.json')):
+        l=read(p);n=l['dexNo']
+        if n in listing:raise ValueError(f'Duplicate latest listing {n}')
+        listing[n]=l
+    result=incremental_plan(active,historical,collected,listing)
     out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(json.dumps({'automaticCandidates':len(result['replacements']),'review':len(result['review'])},ensure_ascii=False))
 
