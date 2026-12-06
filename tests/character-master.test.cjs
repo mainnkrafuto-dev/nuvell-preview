@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict');require('../search.js');const {normalize,matches,applyMaster}=globalThis.NuvellSearch;
+const c={dexNo:3157,name:'ジェクト',originalName:'ジェクト',reading:'じぇくと',rarity:5,category:'other',icon:'existing.webp'};
+const row={dexNo:3157,fullName:'ティーダの父親 ジェクト',fullNameReading:'てぃーだのちちおやじぇくと',fullNameReadingStatus:'automatic',rarity:6,race:'亜人',element:'水',formation:'進化',shot:'反射',battleType:'バランス'};
+assert.equal(matches(c,normalize('父親')),false);
+assert.equal(applyMaster([c],{schema:1,characters:[row]}).ok,true);
+for(const q of ['ジェクト','じぇくと','ティーダ','父親','ちちおや','3157'])assert.ok(matches(c,normalize(q)),q);
+assert.equal(c.name,'ジェクト');assert.equal(c.rarity,6);assert.equal(c.category,'other');assert.equal(c.icon,'existing.webp');
+assert.equal(applyMaster([c],{schema:1,characters:[{...row,rarity:0}]}).ok,false);
+assert.equal(applyMaster([c],{schema:1,characters:[]}).ok,false);
+assert.equal(c.rarity,6);
+const master=require('../catalog/verified/master.json');assert.equal(master.characters.length,3987);const expected=new Map([[1267,6],[1276,5],[6654,6],[8901,6],[8902,6]]);for(const [n,r] of expected)assert.equal(master.characters.find(c=>c.dexNo===n).rarity,r);const data=master.characters.map(c=>({dexNo:c.dexNo,name:'既存'}));assert.equal(applyMaster(data,master).count,3987);assert.ok(data.every(c=>c.name==='既存'));console.log('Verified master and search PASS');

@@ -14,6 +14,7 @@ jobs:
         with:
           node-version: '22'
       - run: |
+          node tests/character-master.test.cjs
           node tests/team-model.test.cjs
           node tests/team-persistence.test.cjs
       - run: |
