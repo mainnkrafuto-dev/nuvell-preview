@@ -17,7 +17,8 @@ function stage(base,master,manifest){
  const result=base.map(c=>({...c,historical:historical.has(Number(c.dexNo))}));
  for(const [n,a] of additions){
   const row=rows.get(n),peer=a.existingDexNos?.some(p=>p!==n&&(index.has(p)||additions.has(p)));
-  if(!peer)return fail('missing source peer');
+  const fresh=a.kind==='new_character'&&a.displayNameStatus==='automatic_listing'&&Array.isArray(a.existingDexNos)&&a.existingDexNos.length===0&&Array.isArray(a.successorOf)&&a.successorOf.length===0&&typeof a.sourcePage==='string'&&/^https:\/\/game\.technophere\.com\/monst\/char\/\d+\/$/.test(a.sourcePage);
+  if(!peer&&!fresh)return fail('missing source peer');
   const acquisition=a.acquisition||[];
   const gacha=acquisition.some(v=>typeof v==='string'&&v.startsWith('ガチャ'));
   const subtype=acquisition.includes('ガチャ（恒常）')?'regular':acquisition.includes('ガチャ（限定）')?'limited':gacha?'seasonal':null;
