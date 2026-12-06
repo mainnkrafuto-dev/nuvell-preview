@@ -24,6 +24,18 @@ def detail(row):
     n=row['dexNo']
     c=read(full/'characters'/f'{n//100:04d}'/f'{n}.json')
     assert c['dexNo']==n and c['name']==row['fullName']
+    # Older collected records may lack derived metadata. Derive only from explicit source rows.
+    stats=c['stats']
+    for level,values in stats.items():
+        assert set(values)=={'hp','attack','speed'},(n,level)
+        assert all(Decimal(str(v)).is_finite() and Decimal(str(v))>=0 for v in values.values()),(n,level)
+    c.setdefault('statAvailability',{})
+    for level in ('Lv極','Lv120','タス最大値'):
+        if level in stats:c['statAvailability'].setdefault(level,'present')
+        elif level=='タス最大値':c['statAvailability'].setdefault(level,'required_missing' if 'missing stat: タス最大値' in c.get('issues',[]) else 'not_listed')
+        else:c['statAvailability'].setdefault(level,'not_listed')
+    c.setdefault('statsWithTasu',{})
+    c.setdefault('pageMetadata',{})
     fix=row.get('correction') or {}
     issues=list(c.get('issues') or [])
     if fix.get('removeIssue'):
@@ -42,7 +54,16 @@ def detail(row):
             c['abilityRows']['ストライクショット']=[{'label':'ストライクショット','text':fix['ssDescription']+' '+turns,'abilities':[],'subtexts':[turns],'lines':[]}]
         issues.remove(fix['removeIssue'])
     assert not issues,(n,issues)
-    rarity=int(str(c['rarity']).replace('★',''))
+    if 'タス最大値' in stats:
+        for level in ('Lv極','Lv120'):
+            if level not in stats:continue
+            values={k:format(Decimal(str(v))+Decimal(str(stats['タス最大値'][k])),'f') for k,v in stats[level].items()}
+            if level in c['statsWithTasu']:
+                assert all(Decimal(str(c['statsWithTasu'][level][k]))==Decimal(v) for k,v in values.items()),(n,level)
+            else:c['statsWithTasu'][level]=values
+    else:
+        assert not c['statsWithTasu'],n
+    rarity=int(str(c['rarity']).replace('★','').replace('☆',''))
     assert 1<=rarity<=6
     abilities={v:[a for x in c['abilityRows'].get(k,[]) for a in x.get('abilities',[])] for k,v in keys.items()}
     return {'dexNo':n,'fullName':c['name'],**{k:c[k] for k in ('element','formation','race','shot','battleType','stats','statsWithTasu','statAvailability','abilityRows','pageMetadata','source_url','image_source')},'rarity':rarity,'abilities':abilities,'provenance':{'observedAt':c.get('observedAt'),'correction':fix or None}}
