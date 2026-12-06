@@ -18,7 +18,7 @@ const url='http://127.0.0.1:8765/';
  await page.locator('#filters button').filter({hasText:'全キャラ'}).click();
  const q=page.locator('#q');const jecht=page.locator('.tile[data-dex="3157"]');
  for(const query of ['ティーダの父親','ちちおや','3157']){await q.fill(query);await jecht.waitFor({state:'visible'});assert.equal(await jecht.getAttribute('aria-label'),'ジェクト')}
- await jecht.click();await page.locator('.detailtraits').waitFor();assert.match(await page.locator('.detailtraits').innerText(),/亜人/);
+ await jecht.click();await page.locator('.detailtraits').filter({hasText:'亜人'}).waitFor({state:'visible'});assert.match(await page.locator('.detailtraits').textContent(),/亜人/);
  await q.fill('1267');await page.locator('.tile[data-dex="1267"]').waitFor({state:'visible'});await q.fill('1276');await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('0 /'));assert.equal(await page.locator('.tile[data-dex="1276"]').count(),0);await page.locator('#rarityToggle').uncheck();await page.locator('.tile[data-dex="1276"]').waitFor({state:'visible'});
  assert.equal(detailRequests.length,0);
  const detail=await page.evaluate(()=>NuvellDetails.get(3157));assert.equal(detail.statsWithTasu['Lv極'].attack,'24134');assert.equal(detailRequests.length,1);
