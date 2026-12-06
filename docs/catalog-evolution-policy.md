@@ -1,0 +1,12 @@
+# Catalog evolution policy (user approved)
+- Include all terminal alternative evolution forms, including legacy non-gacha forms.
+- Retain independent dex numbers and data for illustration variants, even with gameplay differences.
+- Automatically propose and apply unambiguous higher-stage replacements to the active catalog. Preserve historical records and images, and never silently change the actual evolution state of an owned individual.
+- Existing individual IDs, fruits, goals, tags, accounts and team references must be preserved. A retired dex remains resolvable for existing owned records.
+- Branch ambiguity, artwork identity, or incomplete data blocks automatic replacement and requires review.
+- No same-name matching alone; use verified source-page relationship and explicit dex mapping.
+- 9037/9038: 桜(通常)/桜(描き下ろし).
+- 5908/7119: same-character illustration variants; SS wording difference in source retained, not evidence of a mechanical difference.
+- 5331/5332: same-character illustration variants, separate friendship and luck skill data.
+- All 13 modern same-stage candidates are independently retained; their display labels require source-backed verification.
+- 9591 is higher-stage successor of 5885. Do not overwrite registered ownership automatically.
