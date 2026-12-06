@@ -21,6 +21,10 @@ ART += [[4119,4120]]
 # Keep separate gameplay identities, never mark these as artwork.
 COLLAB_FORM_PAIRS = [[2785,6833],[2829,8706],[2902,2903],[3553,3554],[4054,4055],[4061,5777],[4065,5782],[4280,4281],[4611,4612],[4991,4992],[5322,6107],[5405,5406],[5491,7534],[5640,5665],[6898,6907],[7360,7365],[7990,7998],[8519,8522],[8804,8805],[9120,9124]]
 FAMILIES += COLLAB_FORM_PAIRS
+# Remaining ten relationships explicitly approved by the user.
+APPROVED_FINAL_BRANCHES = [[2079,2080],[2905,5199],[2963,4921],[3239,3240],[5722,5723],[6162,6174],[6522,6529],[6584,6600],[8906,8923]]
+FAMILIES += APPROVED_FINAL_BRANCHES
+ART += [[8410,8413]]
 class Groups:
     def __init__(self,ids):self.parent={n:n for n in ids}
     def root(self,n):
@@ -112,9 +116,10 @@ def build(candidate,base):
     assert art.root(397)!=art.root(398)
     assert family.root(3357)==family.root(3358)
     assert family.root(5843)!=family.root(9469)
-    for a,b in REVIEWED_BRANCHES+COLLAB_FORM_PAIRS:
+    for a,b in REVIEWED_BRANCHES+COLLAB_FORM_PAIRS+APPROVED_FINAL_BRANCHES:
         assert family.root(a)==family.root(b) and art.root(a)!=art.root(b)
     assert art.root(4119)==art.root(4120)
+    assert art.root(8410)==art.root(8413)
     for g in [[3165,3166,3167],[5840,5841,5842,5843,5844],[6038,6039,6040],[2388,4481],[2627,2628,2629],[3168,3169,3170,3171,3172]]:
         assert len({family.root(n) for n in g})==1
         assert len({art.root(n) for n in g})==len(g)
