@@ -1,19 +1,85 @@
 {
   "schema": 1,
   "records": {
+    "2079": {
+      "tasu": {
+        "hp": "0",
+        "attack": "0",
+        "speed": "0"
+      },
+      "expectedLvMax": {
+        "hp": "13951",
+        "attack": "14765",
+        "speed": "218.2"
+      },
+      "removeIssue": "missing stat: タス最大値",
+      "provenance": "cross_source_equal_max_inferred_zero",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/34077"
+    },
+    "3095": {
+      "tasu": {
+        "hp": "0",
+        "attack": "0",
+        "speed": "0"
+      },
+      "expectedLvMax": {
+        "hp": "15128",
+        "attack": "14401",
+        "speed": "264.13"
+      },
+      "removeIssue": "missing stat: タス最大値",
+      "provenance": "cross_source_equal_max_inferred_zero",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/85387"
+    },
     "3357": {
       "baseAbilities": [],
       "removeIssue": "missing row: アビリティ",
       "sameCharacterAs": 3358,
       "provenance": "user_confirmed"
     },
+    "4611": {
+      "tasu": {
+        "hp": "0",
+        "attack": "0",
+        "speed": "0"
+      },
+      "expectedLvMax": {
+        "hp": "18834",
+        "attack": "15724",
+        "speed": "261.83"
+      },
+      "removeIssue": "missing stat: タス最大値",
+      "provenance": "cross_source_equal_max_inferred_zero",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/186231"
+    },
     "5843": {
       "ssTurns": 12,
-      "ssDescriptionStatus": "needs_exact_text_verification",
+      "ssDescriptionStatus": "cross_source_verified",
       "distinctFrom": [
         9469
       ],
-      "provenance": "user_confirmed"
+      "provenance": "user_confirmed",
+      "ssDescription": "スピードとパワーがアップ＆味方がふれるとスピードがアップする状態になる",
+      "removeIssue": "missing row: ストライクショット",
+      "sources": [
+        "https://game8.jp/monst/405646",
+        "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/296698"
+      ]
+    },
+    "8804": {
+      "tasu": {
+        "hp": "0",
+        "attack": "0",
+        "speed": "0"
+      },
+      "expectedLvMax": {
+        "hp": "16552",
+        "attack": "21216",
+        "speed": "393.27"
+      },
+      "removeIssue": "missing stat: タス最大値",
+      "provenance": "cross_source_equal_max_inferred_zero",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/525914"
     }
   },
   "constraints": {

@@ -39,7 +39,13 @@ def plan(base,full):
             reason=None
             issues=list(c.get('issues') or [])
             fix=corrections.get(str(n),{})
-            if fix.get('removeIssue') in issues:issues.remove(fix['removeIssue'])
+            if fix.get('removeIssue') in issues:
+                if 'tasu' in fix:
+                    from decimal import Decimal
+                    actual=c.get('stats',{}).get('Lv極',{})
+                    if not all(k in actual and Decimal(actual[k])==Decimal(v) for k,v in fix['expectedLvMax'].items()):
+                        raise ValueError(f'Correction base mismatch {n}')
+                issues.remove(fix['removeIssue'])
             if issues or not c.get('stats') or not c.get('race') or not c.get('shot') or not c.get('battleType'):reason='incomplete detail'
             kind='higher_stage' if rank>highest else 'same_stage'
             confirmed=ART_PAIRS.get(n)
