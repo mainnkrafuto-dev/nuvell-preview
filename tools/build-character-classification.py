@@ -12,6 +12,11 @@ LABELS={3740:'蓬莱（セーラームーン）',3744:'黄泉（セーラーム�
 # Explicitly approved common-base branches and performance variants.
 FAMILIES += [[3165,3166,3167],[5840,5841,5842,5843,5844],[6038,6039,6040],[2388,4481],[2627,2628,2629],[3168,3169,3170,3171,3172]]
 ART += [[357,2930],[1065,2931],[2714,2715,2716]]
+# Reviewed cursed/ released weapon and magic-card forms: distinct performance, same family.
+REVIEWED_BRANCHES = [[6116,6117],[6220,6221],[6353,6354],[6499,6500],[6631,6632],[6721,6722],[6849,6850],[6956,6957],[7088,7089],[7224,7225]]
+FAMILIES += REVIEWED_BRANCHES
+# Explicit costume title on the same source and acquisition event.
+ART += [[4119,4120]]
 class Groups:
     def __init__(self,ids):self.parent={n:n for n in ids}
     def root(self,n):
@@ -103,6 +108,9 @@ def build(candidate,base):
     assert art.root(397)!=art.root(398)
     assert family.root(3357)==family.root(3358)
     assert family.root(5843)!=family.root(9469)
+    for a,b in REVIEWED_BRANCHES:
+        assert family.root(a)==family.root(b) and art.root(a)!=art.root(b)
+    assert art.root(4119)==art.root(4120)
     for g in [[3165,3166,3167],[5840,5841,5842,5843,5844],[6038,6039,6040],[2388,4481],[2627,2628,2629],[3168,3169,3170,3171,3172]]:
         assert len({family.root(n) for n in g})==1
         assert len({art.root(n) for n in g})==len(g)
