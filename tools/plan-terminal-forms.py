@@ -10,6 +10,7 @@ ART_PAIRS={9037:9038,7689:7690,6989:6990,3463:5596,5265:8556,5391:6382,5605:7850
 SUCCESSORS={5885:9591}
 def read(p):return json.loads(p.read_text(encoding='utf-8'))
 def plan(base,full):
+    corrections=read(Path(__file__).with_name('terminal-corrections.json'))['records']
     current={}
     for f in ('rebuilt-listing.json','branch-additions.json'):
         for c in read(base/f)['characters']:
@@ -36,14 +37,17 @@ def plan(base,full):
                 excluded['earlier_stage']+=1;continue
             peers=[x['dexNo'] for x in active]
             reason=None
-            if c.get('issues') or not c.get('stats') or not c.get('race') or not c.get('shot') or not c.get('battleType'):reason='incomplete detail'
+            issues=list(c.get('issues') or [])
+            fix=corrections.get(str(n),{})
+            if fix.get('removeIssue') in issues:issues.remove(fix['removeIssue'])
+            if issues or not c.get('stats') or not c.get('race') or not c.get('shot') or not c.get('battleType'):reason='incomplete detail'
             kind='higher_stage' if rank>highest else 'same_stage'
             confirmed=ART_PAIRS.get(n)
             if confirmed is not None and confirmed not in peers:raise ValueError(f'Art relationship mismatch {n}')
             predecessors=[old for old,new in SUCCESSORS.items() if new==n]
             if any(old not in peers for old in predecessors):raise ValueError(f'Successor relationship mismatch {n}')
             if kind=='higher_stage' and not predecessors:reason=reason or 'unconfirmed successor'
-            candidates.append({'dexNo':n,'fullName':c['name'],'formation':c['formation'],'sourcePage':url,'existingDexNos':peers,'kind':kind,'artOf':confirmed,'successorOf':predecessors,'review':reason,'acquisition':c.get('pageMetadata',{}).get('入手方法',[])})
+            candidates.append({'dexNo':n,'fullName':c['name'],'formation':c['formation'],'sourcePage':url,'existingDexNos':peers,'kind':kind,'artOf':confirmed,'successorOf':predecessors,'review':reason,'acquisition':c.get('pageMetadata',{}).get('入手方法',[]),'correction':fix or None})
     return {'schema':1,'currentCount':len(current),'collectedCount':len(byid),'candidates':sorted(candidates,key=lambda c:c['dexNo']),'review':review,'excluded':dict(excluded)}
 if __name__=='__main__':
     result=plan(Path(sys.argv[1]),Path(sys.argv[2]))

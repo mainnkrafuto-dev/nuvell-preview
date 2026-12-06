@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "records": {
+    "3357": {
+      "baseAbilities": [],
+      "removeIssue": "missing row: アビリティ",
+      "sameCharacterAs": 3358,
+      "provenance": "user_confirmed"
+    },
+    "5843": {
+      "ssTurns": 12,
+      "ssDescriptionStatus": "needs_exact_text_verification",
+      "distinctFrom": [
+        9469
+      ],
+      "provenance": "user_confirmed"
+    }
+  },
+  "constraints": {
+    "distinctCharacters": [
+      [
+        5843,
+        9469
+      ]
+    ],
+    "sameCharacterDifferentPerformance": [
+      [
+        3357,
+        3358
+      ]
+    ]
+  }
+}

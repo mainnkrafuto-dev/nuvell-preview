@@ -10,3 +10,5 @@
 - 5331/5332: same-character illustration variants, separate friendship and luck skill data.
 - All 13 modern same-stage candidates are independently retained; their display labels require source-backed verification.
 - 9591 is higher-stage successor of 5885. Do not overwrite registered ownership automatically.
+- 3357: no base abilities; 3358: same character, different performance. Keep independent detail records.
+- 5843: confirmed 12-turn SS; 9469 is a distinct character, never join by name. Exact SS description remains to be verified.
