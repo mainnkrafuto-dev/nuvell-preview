@@ -24,19 +24,21 @@ def apply(candidate,full,plan,out):
     def reading(s):
         s=''.join(x.reading_form() if x.reading_form() not in ('','*') else x.surface() for x in tok.tokenize(s,tokenizer.Tokenizer.SplitMode.C))
         return ''.join(chr(ord(c)-96) if 'ァ'<=c<='ヶ' else c for c in unicodedata.normalize('NFKC',s)).replace('α','あるふぁ')
-    for change in plan['replacements']:
-        old,n=change['from'],change['to']
-        assert old in active and n not in rows
+    for change in plan['replacements']+plan.get('additions',[]):
+        old,n=change.get('from'),change['to']
+        assert (old is None or old in active) and n not in rows
         c=read(full/'characters'/f'{n//100:04d}'/f'{n}.json')
-        a={'dexNo':n,'fullName':c['name'],'formation':c['formation'],'sourcePage':change['sourcePage'],'existingDexNos':[old],'kind':'higher_stage','artOf':None,'successorOf':[old],'review':None,'acquisition':c.get('pageMetadata',{}).get('入手方法',[]),'correction':None,'displayName':change['displayName'],'displayNameStatus':'automatic_successor','existingNames':[{'dexNo':old,'name':change['displayName'],'formation':rows[old]['formation']}]}
+        a={'dexNo':n,'fullName':c['name'],'formation':c['formation'],'sourcePage':change['sourcePage'],'existingDexNos':[old] if old is not None else [],'kind':'higher_stage' if old is not None else 'new_character','artOf':None,'successorOf':[old] if old is not None else [],'review':None,'acquisition':c.get('pageMetadata',{}).get('入手方法',[]),'correction':None,'displayName':change['displayName'],'displayNameStatus':'automatic_successor' if old is not None else 'automatic_listing','existingNames':[{'dexNo':old,'name':change['displayName'],'formation':rows[old]['formation']}] if old is not None else []}
         d=detail(a,full)
         details[n]=d
         rows[n]={**{k:d[k] for k in ('dexNo','fullName','element','formation','race','shot','battleType','rarity')},'fullNameReading':reading(d['fullName']),'fullNameReadingStatus':'automatic','displayName':a['displayName'],'displayNameReading':reading(a['displayName']),'displayNameStatus':a['displayNameStatus']}
         additions[n]=a
-        active.remove(old);active.add(n);historical.add(old)
-        retired={k:n if v==old else v for k,v in retired.items()}
-        retired[old]=n
-    assert len(active)==len(oldactive)
+        active.add(n)
+        if old is not None:
+            active.remove(old);historical.add(old)
+            retired={k:n if v==old else v for k,v in retired.items()}
+            retired[old]=n
+    assert len(active)==len(oldactive)+len(plan.get('additions',[]))
     assert len(historical)==len(oldhistorical)+len(plan['replacements'])
     assert set(rows)==set(details)==active|historical
     assert all(rows[n]==v for n,v in oldrows.items()) and all(details[n]==v for n,v in olddetails.items())
