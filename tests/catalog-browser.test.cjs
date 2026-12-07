@@ -19,7 +19,7 @@ const url='http://127.0.0.1:8765/';
  await page.locator('#filters button').filter({hasText:'全キャラ'}).click();
  const q=page.locator('#q');const jecht=page.locator('.tile[data-dex="3157"]');
  for(const query of ['ティーダの父親','ちちおや','3157']){await q.fill(query);await jecht.waitFor({state:'visible'});assert.equal(await jecht.getAttribute('aria-label'),'ジェクト')}
- await jecht.click();await page.locator('.nvDetailTraits').filter({hasText:'亜人'}).waitFor({state:'visible'});assert.match(await page.locator('.nvDetailTraits').textContent(),/亜人/);
+ await jecht.click();await page.locator('.detailtraits').filter({hasText:'亜人'}).waitFor({state:'visible'});assert.match(await page.locator('.detailtraits').textContent(),/亜人/);
  await q.fill('1267');await page.locator('.tile[data-dex="1267"]').waitFor({state:'visible'});await q.fill('1276');await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('0 /'));assert.equal(await page.locator('.tile[data-dex="1276"]').count(),0);await page.locator('#rarityToggle').uncheck();await page.locator('.tile[data-dex="1276"]').waitFor({state:'visible'});
  assert.equal(detailRequests.length,0);
  await q.fill('9037');await page.locator('.tile[data-dex="9037"]').waitFor({state:'visible'});assert.equal(await page.locator('.tile[data-dex="9037"]').getAttribute('aria-label'),'桜');await q.fill(String(manifest.retiredTo['5885']));await page.locator('.tile[data-dex="'+manifest.retiredTo['5885']+'"]').waitFor({state:'visible'});await q.fill('5885');await page.waitForFunction(n=>document.querySelector('#status').textContent.startsWith('0 / '+n),manifest.activeDexNos.length);assert.equal(await page.locator('.tile[data-dex="5885"]').count(),0);
