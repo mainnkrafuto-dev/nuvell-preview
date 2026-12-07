@@ -24,5 +24,9 @@ for n,label in manifest['existingNameOverrides'].items():
 assert set(rows)==set(details)==set(manifest['activeDexNos'])|set(manifest['historicalDexNos'])
 assert all(all(row.get(k) for k in ('fullName','fullNameReading','race','shot','battleType')) for row in rows.values())
 assert all(all(rows[n][k]==v for k,v in c.items()) for n,c in old.items())
+for n,c in rows.items():
+    label=c.get('displayName') or ''
+    clean=re.sub(r'[（(]通常[）)]','',label)
+    if clean!=label:c.update(displayName=clean,displayNameReading=reading(clean))
 write(out/'master.json',{'schema':1,'characters':[rows[n] for n in sorted(rows)]})
 print(json.dumps({'searchRecords':len(rows),'active':len(manifest['activeDexNos']),'historical':len(manifest['historicalDexNos']),'nameStatus':dict(Counter(c['displayNameStatus'] for c in manifest['additions']))},ensure_ascii=False))
