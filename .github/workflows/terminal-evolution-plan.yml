@@ -14,6 +14,7 @@ on:
       - 'tools/stage-terminal-images.py'
       - 'tools/build-character-classification.py'
       - 'terminal-catalog.js'
+      - 'tests/classification.test.cjs'
       - 'tests/terminal-catalog.test.cjs'
       - 'tests/terminal-invalid.test.cjs'
   workflow_dispatch:
@@ -101,6 +102,7 @@ jobs:
           python tools/build-character-classification.py terminal-output nuvell-base/catalog classification-audit.json
           python -c "import json; p=json.load(open('classification-audit.json')); assert p['counts']['reviewPairs']==0, p['review']; assert p['counts']['records']==len(p['characters'])"
           cp classification-audit.json terminal-output/classification.json
+          node tests/classification.test.cjs terminal-output
       - name: Publish classification against current preview snapshot
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         run: |
