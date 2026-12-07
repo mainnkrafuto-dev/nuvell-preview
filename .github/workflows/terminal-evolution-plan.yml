@@ -14,6 +14,14 @@ on:
       - 'tools/stage-terminal-images.py'
       - 'tools/build-character-classification.py'
       - 'terminal-catalog.js'
+      - 'tests/approved-review.test.cjs'
+      - 'team-attack.js'
+      - 'team-attack-worker.js'
+      - 'team-model.js'
+      - 'team-press.js'
+      - 'nuvell-ui.js'
+      - 'fruit-workspace-c9.js'
+      - 'index.html'
       - 'tests/classification.test.cjs'
       - 'tests/terminal-catalog.test.cjs'
       - 'tests/terminal-invalid.test.cjs'
@@ -77,6 +85,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Validate approved review integration
+        run: |
+          node --check fruit-workspace-c9.js
+          node --check team-attack.js
+          node --check team-attack-worker.js
+          node --check nuvell-ui.js
+          node --check team-press.js
+          node --check team-model.js
+          python - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          class Scripts(HTMLParser):
+              def __init__(self): super().__init__(); self.inside=False; self.parts=[]
+              def handle_starttag(self,tag,attrs):
+                  if tag=='script' and 'src' not in dict(attrs): self.inside=True
+              def handle_endtag(self,tag):
+                  if tag=='script': self.inside=False
+              def handle_data(self,d):
+                  if self.inside:self.parts.append(d)
+          p=Scripts();p.feed(Path('index.html').read_text());Path('/tmp/nuvell-inline.js').write_text('\n'.join(p.parts))
+          PY
+          node --check /tmp/nuvell-inline.js
+          node tests/team-model.test.cjs
+          node tests/approved-review.test.cjs
       - run: node tests/terminal-invalid.test.cjs
       - name: Verify expanded snapshot supports incremental planning
         if: ${{ !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]')) }}
