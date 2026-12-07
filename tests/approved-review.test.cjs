@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');const fs=require('node:fs');require('../team-attack.js');require('../team-model.js');const A=NuvellTeamAttack,T=NuvellTeams,master=JSON.parse(fs.readFileSync('catalog/fruits.json','utf8'));
+const group=k=>['atk','hp_atk','atk_spd'].map(v=>({fruitId:k+'_'+v,grade:'L'}));
+const team=[{id:1,race:'神',shot:'反射',battleType:'パワー',formation:'進化',capacity:0,fruits:[],fixed:true},{id:2,race:'亜人',shot:'貫通',battleType:'バランス',formation:'獣神化',capacity:3,fruits:group('shoot')},{id:3,race:'妖精',shot:'貫通',battleType:'スピード',formation:'獣神化・改',capacity:3,fruits:group('same')},{id:4,race:'聖騎士',shot:'反射',battleType:'スピード',formation:'獣神化',capacity:3,fruits:group('war')}];
+const targets=[0,0,16517,0],extras=[0,0,2000,0],options={upperBounds:[null,null,17679,null]};
+const before=JSON.stringify(team);
+const r=A.optimize(team,master,targets,extras,options);assert.equal(r.status,'ok');assert.equal(r.score[2],3);assert.equal(r.values[2].total+2000,16700);assert.deepEqual(r.changes.map(x=>[x.i,x.from.grade,x.to.grade]),[[2,'L','EL'],[2,'L','EL'],[2,'L','EL']]);assert.equal(JSON.stringify(team),before);
+const three=team[2],four=[...three.fruits,{fruitId:'war_atk',grade:'L'}],up=three.fruits.map(f=>({...f,grade:'EL'}));
+assert(A.compareAppearance(A.scoreLayout([three],[{...three,fruits:up}]),A.scoreLayout([three],[{...three,fruits:four}]))<0);
+assert.equal(A.scoreLayout([{...three,capacity:4}],[{...three,fruits:four}])[1],0);
+assert.equal(A.formMax({formation:'進化'}),3);assert.equal(A.formMax({formation:'神化'}),3);assert.equal(A.formMax({formation:'獣神化・改'}),4);
+const noEL=A.scoreLayout([{...three,fruits:up}],[{...three,fruits:up}]);assert.equal(noEL[2],0);
+const lonely=[{fruitId:'lonely_atk',grade:'L'}];assert(A.compareAppearance(A.scoreLayout([three],[{...three,fruits:up}]),A.scoreLayout([three],[{...three,fruits:lonely}]))<0);
+const empty=team.map((x,i)=>({...x,capacity:0,fruits:[],fixed:i!==2}));const p=A.propose(empty,master,[0,0,3000,0],[0,0,0,0],{timeLimit:3000,limit:200000});assert.equal(p.status,'ok');assert(p.layout[2].filter(Boolean).length<=3);assert(p.values[2].total>=3000);assert.equal(empty[2].fruits.length,0);
+const member={type:'owned',individualId:'a',hypothetical:{capacity:3,fruits:up}};assert(T.validMember(member));const individual={id:'a',dexNo:1,slotCount:3,fruits:three.fruits};const resolved=T.resolve([member,null,null,null],{owned:()=>individual,character:()=>three});assert.deepEqual(resolved[0].row.fruits,up);assert.deepEqual(individual.fruits,three.fruits);
+assert(!T.validMember({...member,hypothetical:{capacity:4,fruits:up}}));
+console.log('Approved optimization regression: 16700, 3 EL, no new fourth, no lonely, safe virtual layouts PASS');
