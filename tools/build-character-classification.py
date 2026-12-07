@@ -104,6 +104,10 @@ def build(candidate,base):
     variants=read(base/'variant-provisional.json')['characters']
     labels={c['dexNo']:c['displayName'].replace('(','（').replace(')','）') for c in variants if c['dexNo'] in ids}
     labels.update({n:s for n,s in LABELS.items() if n in ids})
+    for n,c in master.items():
+        label=labels.get(n,c.get('displayName') or '')
+        if re.search(r'[（(]通常[）)]',label):labels[n]=re.sub(r'[（(]通常[）)]','',label)
+    assert not any(re.search(r'[（(]通常[）)]',v) for v in labels.values())
     oldacq={c['dexNo']:c['acquisition'] for c in read(base/'acquisition-provisional.json')['characters']}
     rows=[]
     for n,c in sorted(details.items()):
