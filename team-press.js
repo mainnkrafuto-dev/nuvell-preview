@@ -10,5 +10,17 @@ function bind(button,detail,{delay=450,tolerance=10}={}){
  button.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();detail();}});
  return cancel;
 }
-root.NuvellTeamPress=Object.freeze({bind});
+function bindReorder(button,{detail,move,preview,finish,delay=450,tolerance=9}){
+ let p=null,timer=null,suppress=0;
+ const clear=()=>{clearTimeout(timer);timer=null;p=null;finish?.()};
+ button.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0)return;clear();p={id:e.pointerId,x:e.clientX,y:e.clientY,held:false,moved:false};timer=setTimeout(()=>{if(!p||!button.isConnected)return;p.held=true;button.setPointerCapture(p.id);preview?.(p.x,p.y)},delay)});
+ button.addEventListener('pointermove',e=>{if(p?.id!==e.pointerId)return;const d=Math.hypot(e.clientX-p.x,e.clientY-p.y);if(!p.held){if(d>tolerance)clear();return}if(d>tolerance)p.moved=true;if(p.moved)preview?.(e.clientX,e.clientY)});
+ button.addEventListener('pointerup',e=>{if(p?.id!==e.pointerId)return;const old=p;clear();if(!old.held)return;suppress=Date.now()+800;if(old.moved)move(e.clientX,e.clientY);else detail()});
+ for(const t of ['pointercancel','lostpointercapture'])button.addEventListener(t,e=>{if(p?.id===e.pointerId)clear()});
+ button.addEventListener('click',e=>{if(suppress>Date.now()){e.preventDefault();e.stopImmediatePropagation()}},true);
+ button.addEventListener('contextmenu',e=>e.preventDefault());
+ button.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();detail()}});
+ return clear;
+}
+root.NuvellTeamPress=Object.freeze({bind,bindReorder});
 })(globalThis);
