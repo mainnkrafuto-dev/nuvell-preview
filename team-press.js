@@ -1,5 +1,5 @@
 (function(root){'use strict';
-function bind(button,detail,{delay=450,tolerance=10}={}){
+function bind(button,detail,{delay=300,tolerance=10}={}){
  let active=null,timer=null,suppressUntil=0;
  function cancel(){if(timer!==null)clearTimeout(timer);timer=null;active=null;}
  button.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0)return;cancel();suppressUntil=0;active={id:e.pointerId,x:e.clientX,y:e.clientY};timer=setTimeout(()=>{if(!active||!button.isConnected)return;timer=null;suppressUntil=Date.now()+1000;active=null;detail();},delay);});
@@ -10,7 +10,7 @@ function bind(button,detail,{delay=450,tolerance=10}={}){
  button.addEventListener('keydown',e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();detail();}});
  return cancel;
 }
-function bindReorder(button,{detail,move,preview,finish,delay=450,tolerance=9}){
+function bindReorder(button,{detail,move,preview,finish,delay=300,tolerance=9}){
  let p=null,timer=null,suppress=0;
  const clear=()=>{clearTimeout(timer);timer=null;p=null;finish?.()};
  button.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.button!==0)return;clear();p={id:e.pointerId,x:e.clientX,y:e.clientY,held:false,moved:false};timer=setTimeout(()=>{if(!p||!button.isConnected)return;p.held=true;button.setPointerCapture(p.id);preview?.(p.x,p.y)},delay)});
