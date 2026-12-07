@@ -39,7 +39,7 @@ function classify(base,classification){
  if(rows.size!==classification.characters.length||rows.size!==ids.size||base.length!==ids.size)return fail('classification coverage');
  for(const n of ids){const r=rows.get(n);if(!r||!ids.has(r.familyId)||!ids.has(r.artworkId)||!Number.isInteger(r.rarity)||r.rarity<1||r.rarity>6||!Array.isArray(r.sourceAcquisition)||r.sourceAcquisition.some(x=>typeof x!=='string')||(r.displayNameOverride!==null&&typeof r.displayNameOverride!=='string'))return fail('invalid classification '+n);if(rows.get(r.familyId)?.familyId!==r.familyId||rows.get(r.artworkId)?.artworkId!==r.artworkId||rows.get(r.artworkId)?.familyId!==r.familyId)return fail('inconsistent group '+n)}
  const family=new Map(),artwork=new Map();
- const characters=base.map(c=>{const r=rows.get(Number(c.dexNo));family.set(c.dexNo,r.familyId);artwork.set(c.dexNo,r.artworkId);return {...c,name:r.displayNameOverride||c.name,rarity:r.rarity,familyId:r.familyId,artworkId:r.artworkId,sourceAcquisition:r.sourceAcquisition.slice(),actualAcquisition:r.actualAcquisition,series:r.series||c.subtype||null,...(r.series?{subtype:r.series}:{})}});
+ const characters=base.map(c=>{const r=rows.get(Number(c.dexNo));family.set(c.dexNo,r.familyId);artwork.set(c.dexNo,r.artworkId);return {...c,name:String(r.displayNameOverride||c.name).replace(/[（(]通常[）)]/g,''),rarity:r.rarity,familyId:r.familyId,artworkId:r.artworkId,sourceAcquisition:r.sourceAcquisition.slice(),actualAcquisition:r.actualAcquisition,series:r.series||c.subtype||null,...(r.series?{subtype:r.series}:{})}});
  return {ok:true,characters,family,artwork};
 }
 root.NuvellTerminalCatalog=Object.freeze({stage,classify});
