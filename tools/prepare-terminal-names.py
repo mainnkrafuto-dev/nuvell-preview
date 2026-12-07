@@ -7,10 +7,11 @@ base,plan,out=map(Path,sys.argv[1:])
 old={c['dexNo']:c for f in ('rebuilt-listing.json','branch-additions.json') for c in read(base/f)['characters']}
 p=read(plan)
 if p['review'] or any(c['review'] for c in p['candidates']):raise ValueError('Unresolved detail issues')
-labels={9037:'桜（通常）',9038:'桜（描き下ろし）',7689:'ナイチンゲール（通常）',6989:'ワルプルギス（通常）',3463:'シュリンガーラ（通常）',5265:'ディヴィジョン（通常）',5391:'イグノー（通常）',5605:'アンフェア（通常）',5908:'カウシーディヤ（通常）',6744:'ハービセル（通常）',5331:'アテナ（通常）',9591:'オーディン'}
-labels.update({3357:'高杉晋助',5843:'エミリア＆スバル',9407:'音ノ木坂2年（通常）',9410:'音ノ木坂1年（通常）',9417:'音ノ木坂3年（通常）'})
+labels={9037:'桜',9038:'桜（描き下ろし）',7689:'ナイチンゲール',6989:'ワルプルギス',3463:'シュリンガーラ',5265:'ディヴィジョン',5391:'イグノー',5605:'アンフェア',5908:'カウシーディヤ',6744:'ハービセル',5331:'アテナ',9591:'オーディン'}
+labels.update({3357:'高杉晋助',5843:'エミリア＆スバル',9407:'音ノ木坂2年',9410:'音ノ木坂1年',9417:'音ノ木坂3年'})
 reviewed_labels={int(k):v for k,v in read(Path(__file__).with_name('terminal-name-labels.json')).items()}
 labels.update(reviewed_labels)
+labels={n:re.sub(r'[（(]通常[）)]','',s) for n,s in labels.items()}
 def norm(s):
     return re.sub(r'[\s・]', '', unicodedata.normalize('NFKC',s))
 rows=[];review=[]
