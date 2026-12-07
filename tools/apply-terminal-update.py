@@ -50,6 +50,7 @@ def apply(candidate,full,plan,out):
     assert set(rows)==set(details)==active|historical
     assert all(rows[n]==v for n,v in oldrows.items()) and all(details[n]==v for n,v in olddetails.items())
     assert set(retired)==historical and set(retired.values())<=active
+    if 'localIcons' in m and set(m['localIcons'])!=active|historical:m.pop('localIcons')
     m.update(activeDexNos=sorted(active),historicalDexNos=sorted(historical),retiredTo={str(k):v for k,v in sorted(retired.items())},additions=[additions[n] for n in sorted(additions)])
     shards=defaultdict(list)
     for n,c in sorted(details.items()):shards[n//100].append(c)
