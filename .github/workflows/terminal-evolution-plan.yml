@@ -6,6 +6,7 @@ on:
       - 'tools/plan-terminal-forms.py'
       - 'tools/terminal-corrections.json'
       - 'tools/terminal-name-labels.json'
+      - 'tools/normalize-display-names.py'
       - 'tools/prepare-terminal-names.py'
       - 'tools/build-terminal-details.py'
       - 'tools/terminal_detail.py'
@@ -138,11 +139,14 @@ jobs:
       - name: Publish classification against current preview snapshot
         if: github.ref == 'refs/heads/main' && github.event_name == 'push' && !contains(github.event.head_commit.message || '', '[publish catalog]')
         run: |
+          python tools/normalize-display-names.py catalog/terminal-candidate
           python tools/build-character-classification.py catalog/terminal-candidate nuvell-base/catalog catalog/terminal-candidate/classification.json
           python -c "import json; p=json.load(open('catalog/terminal-candidate/classification.json')); assert not p['review'], p['review']"
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
-          git add catalog/terminal-candidate/classification.json
+          node tests/terminal-catalog.test.cjs catalog/terminal-candidate
+          node tests/classification.test.cjs catalog/terminal-candidate
+          git add catalog/terminal-candidate/classification.json catalog/terminal-candidate/master.json catalog/terminal-candidate/manifest.json
           if ! git diff --cached --quiet; then
             git commit -m "Publish reviewed character classification"
             git push origin HEAD:main
