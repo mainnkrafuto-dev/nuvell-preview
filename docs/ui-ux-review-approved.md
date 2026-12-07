@@ -36,3 +36,7 @@ Status: user approved all proposed changes and prototype directions; implementat
 - Implement only in preview; no premature production catalog or UI release. Keep image bundle and UI changes together at approval.
 - Regression tests for data normalization, common interactions, unchanged dimensions, single-line fruit text, 4/5-column horizontal containment, sheet drag, native image callout prevention, numeric inputs, algorithm priorities, saved teams/goals/ownership and cloud isolation. Browser checks at mobile widths and actual iPhone review before final promotion.
 - Full performance detail display remains explicitly deferred. Do not expand scope into full stats/SS/abilities.
+
+
+## Mandatory precedence (2026-12-08)
+[Approved UI invariants](approved-ui-invariants.md) takes precedence. BOX/図鑑 detail is the immutable source design, not a target for shared UI redesign. Any extraction must preserve its markup and behavior.
