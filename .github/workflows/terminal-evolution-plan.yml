@@ -62,24 +62,24 @@ jobs:
             catalog/branches
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - if: !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]'))
+      - if: ${{ !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]')) }}
         run: python tools/plan-terminal-forms.py nuvell-base/catalog collector-source/catalog/full terminal-plan.json
-      - if: !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]'))
+      - if: ${{ !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]')) }}
         run: python tools/prepare-terminal-names.py nuvell-base/catalog terminal-plan.json terminal-names.json
-      - if: !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]'))
+      - if: ${{ !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]')) }}
         run: python tools/build-terminal-details.py nuvell-base/catalog collector-source/catalog/full terminal-names.json catalog/verified terminal-output
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install sudachipy==0.6.10 sudachidict_core==20250129 pillow
-      - if: !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]'))
+      - if: ${{ !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]')) }}
         run: python tools/build-terminal-search.py catalog/verified terminal-output
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: node tests/terminal-invalid.test.cjs
       - name: Verify expanded snapshot supports incremental planning
-        if: !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]'))
+        if: ${{ !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]')) }}
         run: |
           python tools/plan-terminal-forms.py --incremental nuvell-base/catalog terminal-output collector-source/catalog/full incremental-plan.json
           python -c "import json; p=json.load(open('incremental-plan.json')); assert not p['replacements'] and not p['review'] and not p.get('additions'), p"
@@ -93,7 +93,7 @@ jobs:
           node tests/terminal-catalog.test.cjs terminal-output
           python tools/apply-terminal-update.py terminal-output collector-source/catalog/full incremental-plan.json /tmp/repeat-check
           diff -r terminal-output /tmp/repeat-check
-        if: !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]'))
+        if: ${{ !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]')) }}
       - name: Validate incremental staged update against runtime
         if: github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]')
         run: node tests/terminal-catalog.test.cjs terminal-output
