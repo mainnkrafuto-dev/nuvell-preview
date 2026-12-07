@@ -1,0 +1,383 @@
+{
+  "schema": 1,
+  "guardians": [
+    {
+      "id": "97311e06ba3fcc0a0bcd",
+      "name": "たい吉",
+      "icon": "./catalog/guardians/97311e06ba3fcc0a0bcd.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_51.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "bb8a5f4e7479989816c1",
+      "name": "ぽるたん",
+      "icon": "./catalog/guardians/bb8a5f4e7479989816c1.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_34.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "16c867d69cc9d59869ab",
+      "name": "アンデッドバニー",
+      "icon": "./catalog/guardians/16c867d69cc9d59869ab.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_29.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "17ba6a23d4f6775d0be6",
+      "name": "ウィルオウィスプ",
+      "icon": "./catalog/guardians/17ba6a23d4f6775d0be6.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_22.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "e558b408db2f37644e2c",
+      "name": "オルトロス",
+      "icon": "./catalog/guardians/e558b408db2f37644e2c.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_43.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "83d4931ff0add5fa5a2f",
+      "name": "ガマゾウ",
+      "icon": "./catalog/guardians/83d4931ff0add5fa5a2f.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_24.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "da64ac23a0cab5a665b4",
+      "name": "キュゥべえ",
+      "icon": "./catalog/guardians/da64ac23a0cab5a665b4.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_19.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "126ed670b7ffe835ef19",
+      "name": "キングクロッチ",
+      "icon": "./catalog/guardians/126ed670b7ffe835ef19.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_3.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "77e9df01b1afd4afcee8",
+      "name": "クシティ",
+      "icon": "./catalog/guardians/77e9df01b1afd4afcee8.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_11.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "75ec7243a5d0b2221901",
+      "name": "クリスティーヌ",
+      "icon": "./catalog/guardians/75ec7243a5d0b2221901.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_38.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "cb69cef4ea3db5947b14",
+      "name": "グリフォン",
+      "icon": "./catalog/guardians/cb69cef4ea3db5947b14.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_20.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "4b45d8f50f3081d38c76",
+      "name": "ケツァルコアトル",
+      "icon": "./catalog/guardians/4b45d8f50f3081d38c76.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_45.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "e812648d5a2f57b946b3",
+      "name": "ケリュネイア",
+      "icon": "./catalog/guardians/e812648d5a2f57b946b3.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_13.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "5be629c3493b67106c21",
+      "name": "ゴメちゃん",
+      "icon": "./catalog/guardians/5be629c3493b67106c21.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_7.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "081baf6e170011918570",
+      "name": "ゴリアテ",
+      "icon": "./catalog/guardians/081baf6e170011918570.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_37.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "1fdb19ec7759aefb572c",
+      "name": "ゴールドエクスペリエンス",
+      "icon": "./catalog/guardians/1fdb19ec7759aefb572c.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_39.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "4e171889d397b55ba4e5",
+      "name": "サムロスワ",
+      "icon": "./catalog/guardians/4e171889d397b55ba4e5.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_10.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "94987e4a85275bfe9e89",
+      "name": "ザントマン",
+      "icon": "./catalog/guardians/94987e4a85275bfe9e89.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_26.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "9ea4148336c961fe89b6",
+      "name": "ジョルキオーズ",
+      "icon": "./catalog/guardians/9ea4148336c961fe89b6.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_50.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "1f8a3dcddb8952cbb51a",
+      "name": "スタープラチナ",
+      "icon": "./catalog/guardians/1f8a3dcddb8952cbb51a.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_28.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "d5e34952020bb5fa58ad",
+      "name": "ストーンフリー",
+      "icon": "./catalog/guardians/d5e34952020bb5fa58ad.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_16.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "d268574a37b1e93ceb4d",
+      "name": "スレイプニル",
+      "icon": "./catalog/guardians/d268574a37b1e93ceb4d.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_6.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "35d712cc662d8a07cbd7",
+      "name": "チョッパー",
+      "icon": "./catalog/guardians/35d712cc662d8a07cbd7.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_17.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "755569b493a3be9a2c08",
+      "name": "ドンドンシーサーズ",
+      "icon": "./catalog/guardians/755569b493a3be9a2c08.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_15.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "795ea4682715f83fac47",
+      "name": "ナビ",
+      "icon": "./catalog/guardians/795ea4682715f83fac47.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_46.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "b0a3e24ac0e34035f05c",
+      "name": "ハムシル",
+      "icon": "./catalog/guardians/b0a3e24ac0e34035f05c.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_47.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "1977866dde16cca01ec0",
+      "name": "ハロ",
+      "icon": "./catalog/guardians/1977866dde16cca01ec0.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_44.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "d50de5bda71161d8378b",
+      "name": "ハンサ",
+      "icon": "./catalog/guardians/d50de5bda71161d8378b.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_30.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "9b9c525a7190a92f1034",
+      "name": "バンシー",
+      "icon": "./catalog/guardians/9b9c525a7190a92f1034.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_36.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "a9ff5f9cbc54d8b5dd68",
+      "name": "パック",
+      "icon": "./catalog/guardians/a9ff5f9cbc54d8b5dd68.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_9.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "ced9a2dd923c4e83acf7",
+      "name": "パトラッシュ",
+      "icon": "./catalog/guardians/ced9a2dd923c4e83acf7.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_53.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "5034215182b5bedc7ce1",
+      "name": "ヒョーたん",
+      "icon": "./catalog/guardians/5034215182b5bedc7ce1.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_52.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "cf15c95630041f93a92f",
+      "name": "フォンフォン",
+      "icon": "./catalog/guardians/cf15c95630041f93a92f.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_21.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "ee5973fda46a02aab479",
+      "name": "ブラウニー",
+      "icon": "./catalog/guardians/ee5973fda46a02aab479.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_5.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "bc635a09f680a47223b8",
+      "name": "プリシーパー",
+      "icon": "./catalog/guardians/bc635a09f680a47223b8.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_14.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "774d21d69882357e733b",
+      "name": "ボンド",
+      "icon": "./catalog/guardians/774d21d69882357e733b.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_31.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "0538246d5d4d1dc828ab",
+      "name": "マロファ",
+      "icon": "./catalog/guardians/0538246d5d4d1dc828ab.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_35.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "a4b7fa5fc860dd524ff1",
+      "name": "ムシカ",
+      "icon": "./catalog/guardians/a4b7fa5fc860dd524ff1.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_40.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "1dd2ffd8b404140e42fc",
+      "name": "ムシュフシュ",
+      "icon": "./catalog/guardians/1dd2ffd8b404140e42fc.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_33.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "3b5af6ac910b7bc63a41",
+      "name": "ユイ",
+      "icon": "./catalog/guardians/3b5af6ac910b7bc63a41.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_27.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "d2c320600f30539e75e4",
+      "name": "ラクーニ",
+      "icon": "./catalog/guardians/d2c320600f30539e75e4.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_18.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "fc709fc44566c5a6a452",
+      "name": "ラパパタ",
+      "icon": "./catalog/guardians/fc709fc44566c5a6a452.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_42.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "237b212b3bd6f13dc2b5",
+      "name": "レプリカ",
+      "icon": "./catalog/guardians/237b212b3bd6f13dc2b5.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_4.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "86b00d939dd5e290de80",
+      "name": "ワイバーン",
+      "icon": "./catalog/guardians/86b00d939dd5e290de80.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_1.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "bf9c44e88b583dfb6059",
+      "name": "ヴィヴィアン",
+      "icon": "./catalog/guardians/bf9c44e88b583dfb6059.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_2.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "a1d070924bcd8dc819a1",
+      "name": "五色神牛",
+      "icon": "./catalog/guardians/a1d070924bcd8dc819a1.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_32.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "71993c9cf8f4d1e6e446",
+      "name": "叫喚",
+      "icon": "./catalog/guardians/71993c9cf8f4d1e6e446.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_54.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "af6796a2329fc0c802aa",
+      "name": "大賢者",
+      "icon": "./catalog/guardians/af6796a2329fc0c802aa.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_23.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "c7a53038ea546c8be731",
+      "name": "智慧之王",
+      "icon": "./catalog/guardians/c7a53038ea546c8be731.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_41.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "e2087261882e6488366e",
+      "name": "烈火鮫",
+      "icon": "./catalog/guardians/e2087261882e6488366e.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_25.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "b96935ce74ff09aaef0e",
+      "name": "白沢",
+      "icon": "./catalog/guardians/b96935ce74ff09aaef0e.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_49.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "fc2c0594763a059d913b",
+      "name": "花果山猿",
+      "icon": "./catalog/guardians/fc2c0594763a059d913b.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_8.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "39d9766fd2f3955842b0",
+      "name": "鉢かづき姫",
+      "icon": "./catalog/guardians/39d9766fd2f3955842b0.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_48.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    },
+    {
+      "id": "41b435a967c0aa4ffba9",
+      "name": "雷神丸",
+      "icon": "./catalog/guardians/41b435a967c0aa4ffba9.webp",
+      "imageSource": "https://img.gamewith.jp/article_tools/monst/gacha/shugo_12.jpg",
+      "source": "https://xn--eckwa2aa3a9c8j8bve9d.gamewith.jp/article/show/466397"
+    }
+  ]
+}
