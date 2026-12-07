@@ -1,1 +1,3 @@
-'use strict';importScripts('./team-attack.js');self.onmessage=e=>{try{const {team,master,targets,extras,options,kind='propose'}=e.data;if(!['propose','optimize','rearrange'].includes(kind))throw Error('Unknown calculation');self.postMessage({result:kind==='propose'?NuvellTeamAttack.propose(team,master,targets,extras,options):NuvellTeamAttack[kind](team,master,targets,extras)});}catch(error){self.postMessage({error:String(error.message||error)});}};
+'use strict';
+importScripts('./team-attack.js?v=3');
+self.onmessage=e=>{try{const {task,basis,master,targets,extras,options}=e.data;const api=self.NuvellTeamAttack;const result=task==='optimize'?api.optimize(basis,master,targets,extras,options):task==='rearrange'?api.rearrange(basis,master,targets,extras,Math.min(options.limit,300000),options):api.propose(basis,master,targets,extras,options);self.postMessage({result})}catch(e){self.postMessage({error:String(e.message||e)})}};
