@@ -1,5 +1,5 @@
 """Apply conservative successor plan to a staged catalog; retain all old dex records."""
-import json,sys,copy
+import json,sys,copy,re
 from pathlib import Path
 from collections import defaultdict
 from terminal_detail import detail
@@ -24,11 +24,18 @@ def apply(candidate,full,plan,out):
     def reading(s):
         s=''.join(x.reading_form() if x.reading_form() not in ('','*') else x.surface() for x in tok.tokenize(s,tokenizer.Tokenizer.SplitMode.C))
         return ''.join(chr(ord(c)-96) if 'ァ'<=c<='ヶ' else c for c in unicodedata.normalize('NFKC',s)).replace('α','あるふぁ')
+    for c in rows.values():
+        label=c.get('displayName') or ''
+        clean=re.sub(r'[（(]通常[）)]','',label)
+        if clean!=label:c.update(displayName=clean,displayNameReading=reading(clean))
+    oldrows=copy.deepcopy(rows)
+    for a in additions.values():
+        a['displayName']=re.sub(r'[（(]通常[）)]','',a['displayName'])
     for change in plan['replacements']+plan.get('additions',[]):
         old,n=change.get('from'),change['to']
         assert (old is None or old in active) and n not in rows
         c=read(full/'characters'/f'{n//100:04d}'/f'{n}.json')
-        a={'dexNo':n,'fullName':c['name'],'formation':c['formation'],'sourcePage':change['sourcePage'],'existingDexNos':[old] if old is not None else [],'kind':'higher_stage' if old is not None else 'new_character','artOf':None,'successorOf':[old] if old is not None else [],'review':None,'acquisition':c.get('pageMetadata',{}).get('入手方法',[]),'correction':None,'displayName':change['displayName'],'displayNameStatus':'automatic_successor' if old is not None else 'automatic_listing','existingNames':[{'dexNo':old,'name':change['displayName'],'formation':rows[old]['formation']}] if old is not None else []}
+        a={'dexNo':n,'fullName':c['name'],'formation':c['formation'],'sourcePage':change['sourcePage'],'existingDexNos':[old] if old is not None else [],'kind':'higher_stage' if old is not None else 'new_character','artOf':None,'successorOf':[old] if old is not None else [],'review':None,'acquisition':c.get('pageMetadata',{}).get('入手方法',[]),'correction':None,'displayName':re.sub(r'[（(]通常[）)]','',change['displayName']),'displayNameStatus':'automatic_successor' if old is not None else 'automatic_listing','existingNames':[{'dexNo':old,'name':change['displayName'],'formation':rows[old]['formation']}] if old is not None else []}
         d=detail(a,full)
         details[n]=d
         rows[n]={**{k:d[k] for k in ('dexNo','fullName','element','formation','race','shot','battleType','rarity')},'fullNameReading':reading(d['fullName']),'fullNameReadingStatus':'automatic','displayName':a['displayName'],'displayNameReading':reading(a['displayName']),'displayNameStatus':a['displayNameStatus']}
