@@ -7,7 +7,7 @@ def stage(out,collector,base):
     manifest=read(out/'manifest.json')
     expected=set(manifest['activeDexNos'])|set(manifest['historicalDexNos'])
     candidates={}
-    for root in (base/'icons',base/'branches',collector/'images',base/'manual'/'icons'):
+    for root in (base/'icons',base/'branches',collector/'images',Path(__file__).resolve().parents[1]/'catalog'/'manual'/'icons'):
         for p in sorted(root.rglob('*.webp')):
             if p.stem.isdecimal() and int(p.stem) in expected:
                 n=int(p.stem)

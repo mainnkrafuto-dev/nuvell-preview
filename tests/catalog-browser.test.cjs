@@ -24,7 +24,7 @@ const url='http://127.0.0.1:8765/';
  assert.equal(detailRequests.length,0);
  await q.fill('9037');await page.locator('.tile[data-dex="9037"]').waitFor({state:'visible'});assert.equal(await page.locator('.tile[data-dex="9037"]').getAttribute('aria-label'),'桜');await q.fill(String(manifest.retiredTo['5885']));await page.locator('.tile[data-dex="'+manifest.retiredTo['5885']+'"]').waitFor({state:'visible'});await q.fill('5885');await page.waitForFunction(n=>document.querySelector('#status').textContent.startsWith('0 / '+n),manifest.activeDexNos.length);assert.equal(await page.locator('.tile[data-dex="5885"]').count(),0);
  // The published candidate's reviewed labels must reach the actual catalog UI.
- for(const [dex,label] of [[204,'オリガ'],[687,'クシナダ'],[758,'ヤマトタケル'],[973,'ツクヨミ'],[3357,'高杉晋助'],[5843,'エミリア＆スバル'],[5331,'アテナ'],[5908,'カウシーディヤ'],[9038,'桜（描き下ろし）']]){
+ for(const [dex,label] of [[204,'オリガ'],[687,'クシナダ'],[758,'ヤマトタケル'],[973,'ツクヨミ'],[3357,'高杉晋助'],[5843,'エミリア＆スバル'],[5331,'アテナ'],[5908,'カウシーディヤ'],[9038,'桜（描き下ろし）'],[4143,'那由他']]){
   await q.fill(String(dex));const tile=page.locator('.tile[data-dex="'+dex+'"]');await tile.waitFor({state:'visible'});assert.equal(await tile.getAttribute('aria-label'),label);
  }
  // Names and art relationships must never collapse independent dex identities.
@@ -35,6 +35,8 @@ const url='http://127.0.0.1:8765/';
  assert.equal(detailRequests.length,0);
  const detail=await page.evaluate(()=>NuvellDetails.get(3157));assert.equal(detail.statsWithTasu['Lv極'].attack,'24134');assert.equal(detailRequests.length,1);
  const detail2=await page.evaluate(()=>NuvellDetails.get(3157));assert.equal(detail2.dexNo,3157);assert.equal(detailRequests.length,1);
+ const nayuta=await page.evaluate(()=>NuvellDetails.get(4143));assert.equal(nayuta.fullName,'禁忌ノ狂鬼 那由他');assert.equal(nayuta.statsWithTasu['Lv極'].speed,'429.43');
+ await page.locator('#nav [data-page=team]').click();await page.getByRole('button',{name:'＋ 新規作成',exact:true}).click();await page.getByRole('button',{name:'クエストを選択',exact:true}).click();await page.getByRole('button',{name:'禁忌の獄・深淵',exact:true}).click();const abyss=page.locator('.nvQuestChoice');assert.equal(await abyss.count(),5);for(const [name,id] of [['火獄の無量大数',6177],['水獄の阿頼耶',5462],['木獄の涅槃寂静',6280],['光獄の刹那',3412],['闇獄の那由他',4143]]){const row=abyss.filter({hasText:name});assert.equal(await row.count(),1);const image=row.locator('img');assert((await image.getAttribute('src')).endsWith('/'+id+'.webp'));await image.evaluate(el=>el.decode());}await abyss.filter({hasText:'闇獄の那由他'}).click();await page.getByRole('button',{name:'クエスト：闇獄の那由他',exact:true}).waitFor();
  const old=await page.evaluate(()=>NuvellDetails.get(5885));assert.equal(old.dexNo,5885);assert.deepEqual(errors,[]);
  console.log(engine.name()+': expanded active catalog, formal name search, rarity, traits, on-demand details PASS');
  }finally{await browser.close()}

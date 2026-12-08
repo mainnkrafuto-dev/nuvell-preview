@@ -175,7 +175,17 @@ def run_incremental(base, candidate, full, out):
             previous[n]=c
     if set(previous)!=set(active)|set(historical):
         raise ValueError('Published detail coverage mismatch')
+    manual={a['dexNo']:a for a in manifest['additions'] if a.get('kind')=='manual_character'}
+    # Screenshot-verified records are deliberately absent from the crawler.
+    # Preserve them without inventing an external page or treating them as a successor.
+    for n,a in manual.items():
+        c=previous[n]
+        if a.get('provenance')!='user_confirmed_game_screenshot' or c.get('provenance',{}).get('type')!='user_confirmed_game_screenshot' or c.get('source_url') is not None or n not in active:
+            raise ValueError(f'Invalid manual identity {n}')
+        if n in collected:
+            raise ValueError(f'Manual identity {n} now collected; explicit source reconciliation required')
     for n,c in previous.items():
+        if n in manual:continue
         newer=collected.get(n)
         if not newer or c['source_url']!=newer['source_url'] or RANK.get(c['formation'])!=RANK.get(newer['formation']):
             raise ValueError(f'Published source identity changed {n}')
@@ -184,7 +194,7 @@ def run_incremental(base, candidate, full, out):
         l=read(p);n=l['dexNo']
         if n in listing:raise ValueError(f'Duplicate latest listing {n}')
         listing[n]=l
-    result=incremental_plan(active,historical,collected,listing)
+    result=incremental_plan({n:label for n,label in active.items() if n not in manual},historical,collected,listing)
     out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(json.dumps({'automaticCandidates':len(result['replacements']),'review':len(result['review'])},ensure_ascii=False))
 

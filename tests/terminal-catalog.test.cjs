@@ -20,3 +20,5 @@ const resolved=T.resolve(members,{owned:id=>saved.individuals[id],character:n=>c
 assert.equal(resolved[0].row.dexNo,5885);assert.equal(resolved[1].row.dexNo,5885);
 assert.equal(JSON.stringify(saved),savedBefore);I.assertState(saved);
 console.log('Owned historical dex, multiple accounts, fruits, goals, tags and team references preserved PASS');
+
+if(manifest.activeDexNos.includes(4143)){const nayuta=by.get(4143);assert.equal(nayuta.name,'那由他');assert.equal(nayuta.race,'魔王');assert.equal(nayuta.shot,'反射');assert.equal(nayuta.battleType,'スピード');assert.equal(nayuta.rarity,6);assert(NuvellSearch.matches(nayuta,NuvellSearch.normalize('なゆた')));assert(nayuta.icon.endsWith('/0041/4143.webp'));const detail=read(out+'/details/0041.json').characters.find(c=>c.dexNo===4143);assert.equal(detail.statsWithTasu['Lv極'].attack,'31303');assert.equal(detail.abilities.gauge[0],'超アンチ重力バリア');assert.match(detail.abilityRows['友情コンボ'][0].text,/友情アップ/);assert.equal(detail.provenance.type,'user_confirmed_game_screenshot');}

@@ -25,3 +25,6 @@
 - 357/2930 and 1065/2931: Seibu artwork variants; 2714–2716: Jack Sparrow gold/silver artwork variants.
 - 2388/4481: Akasha and Kai, same family with independent performance, not artwork.
 - Keep every dex and owned individual distinct. Do not merge separately released characters without shared base or explicit evidence.
+
+## Manually verified missing source entries
+- No.4143 那由他 is backed by a user-provided game screenshot and local icon. It is not expected to exist in the crawler. Preserve the record across scheduled publication; if an upstream record later appears, require explicit source reconciliation. Do not fabricate a source URL.

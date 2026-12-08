@@ -21,3 +21,10 @@ const localResult=stage(base,{schema:1,characters:rows},{...freshManifest,localI
 assert.equal(localResult.ok,true,localResult.reason);assert(localResult.characters[1].icon.endsWith('/catalog/terminal-candidate/icons/0000/2.webp'));
 for(const localIcons of [null,{},[1],[1,2,2],[1,3]])assert.equal(stage(base,{schema:1,characters:rows},{...freshManifest,localIcons}).ok,false);
 console.log('Complete local icon coverage and malformed manifest rejection PASS');
+
+const manual={...addition,kind:'manual_character',sourcePage:null,displayNameStatus:'user_confirmed',provenance:'user_confirmed_game_screenshot'};
+const manualManifest={...freshManifest,additions:[manual],localIcons:[1,2]};
+const manualResult=stage(base,{schema:1,characters:rows},manualManifest);assert.equal(manualResult.ok,true,manualResult.reason);assert(manualResult.characters[1].image_source.endsWith('/icons/0000/2.webp'));
+for(const change of [{provenance:'unverified'},{sourcePage:'https://example.com/'},{displayNameStatus:'provisional'},{existingDexNos:[3]}])assert.equal(stage(base,{schema:1,characters:rows},{...manualManifest,additions:[{...manual,...change}]}).ok,false);
+assert.equal(stage(base,{schema:1,characters:rows},{...manualManifest,localIcons:undefined}).ok,false);
+console.log('Manual screenshot identity and local icon requirement PASS');

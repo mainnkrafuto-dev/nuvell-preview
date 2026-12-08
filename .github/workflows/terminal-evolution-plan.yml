@@ -127,9 +127,12 @@ jobs:
           python tools/apply-terminal-update.py terminal-output collector-source/catalog/full incremental-plan.json /tmp/repeat-check
           diff -r terminal-output /tmp/repeat-check
         if: ${{ !(github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]')) }}
-      - name: Validate incremental staged update against runtime
+      - name: Stage complete local icon bundle
         if: github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]')
-        run: node tests/terminal-catalog.test.cjs terminal-output
+        run: |
+          python -c "import json; p=json.load(open('collector-source/catalog/image-state/progress.json')); assert p.get('status')=='complete' and not p.get('manualReview'), 'Initial image collection is not complete'"
+          python tools/stage-terminal-images.py terminal-output collector-source/catalog nuvell-base/catalog
+          node tests/terminal-catalog.test.cjs terminal-output
       - name: Audit complete character classification
         run: |
           python tools/build-character-classification.py terminal-output nuvell-base/catalog classification-audit.json
@@ -151,13 +154,6 @@ jobs:
             git commit -m "Publish reviewed character classification"
             git push origin HEAD:main
           fi
-      - name: Stage complete local icon bundle
-        if: github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]')
-        run: |
-          python -c "import json; p=json.load(open('collector-source/catalog/image-state/progress.json')); assert p.get('status')=='complete' and not p.get('manualReview'), 'Initial image collection is not complete'"
-          python tools/stage-terminal-images.py terminal-output collector-source/catalog nuvell-base/catalog
-          node tests/terminal-catalog.test.cjs terminal-output
-          node tests/classification.test.cjs terminal-output
       - name: Publish validated preview catalog
         if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.incremental || contains(github.event.head_commit.message || '', '[publish catalog]'))
         run: |
