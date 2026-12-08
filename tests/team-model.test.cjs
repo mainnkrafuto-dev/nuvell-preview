@@ -20,3 +20,29 @@ eq(T.externalAttack({extras:[100,200,300,400],spot:0,spotConfig:{spotOn:true,hos
 const attrSpot={extras:[0,100,200,300],spot:0,spotConfig:{spotOn:true,hostMain:'火＋',commonSub:'水',advancedSpot:false}};eq(['火','水','木','闇'].map((a,i)=>T.externalAttack(attrSpot,a,i)),[2000,600,200,300]);eq(T.spotValue({...attrSpot,spotConfig:{...attrSpot.spotConfig,advancedSpot:true,subSpots:['なし','木＋','水','なし']}},'木'),1500);console.log('Attribute and individual sub spot totals PASS');
 
 const initialSpot=T.normalizeSpotConfig(null);eq(initialSpot.spotOn,true);eq(initialSpot.hostMain,'王者');const previousSpot=T.normalizeSpotConfig({spotOn:false,hostMain:'闇',commonSub:'火',advancedSpot:true,subSpots:['火','水','木','なし']});eq(previousSpot.spotOn,false);eq(previousSpot.hostMain,'闇');eq(T.normalizeSpotConfig({...previousSpot,spotOn:true}).hostMain,'闇');eq(T.normalizeSpotConfig(null,false).spotOn,false);eq(T.normalizeSpotConfig({hostMain:'なし'}).hostMain,'王者');console.log('Spot preference normalization and off/on retention PASS');
+
+{
+ const realMaster=JSON.parse(require('node:fs').readFileSync('catalog/fruits.json','utf8'));
+ const fruit=(fruitId,grade='L')=>({fruitId,grade});
+ const members=[
+  {race:'幻妖',shot:'反射',battleType:'超バランス',fruits:[fruit('ss_add','EL'),fruit('soldier_reduce'),fruit('same_atk')]},
+  {race:'亜人',shot:'反射',battleType:'パワー',fruits:[fruit('general_reduce','EL'),fruit('same_atk'),fruit('same_hp_atk'),fruit('same_atk_spd')]},
+  {race:'妖精',shot:'貫通',battleType:'超スピード',fruits:[fruit('same_atk'),fruit('same_hp_atk'),fruit('same_atk_spd'),fruit('same_spd')]},
+  {race:'亜人',shot:'反射',battleType:'超スピード',fruits:[fruit('ss_add'),fruit('war_atk'),fruit('war_hp_atk'),fruit('war_atk_spd')]}
+ ].map((x,i)=>({...x,id:i,formation:'獣神化・改',capacity:x.fruits.length,originalCapacity:x.fruits.length,originalFruits:x.fruits}));
+ const before=JSON.stringify(members),extras=[2000,2000,2000,2000],targets=[0,0,14000,0],opts={lonely:true,limit:1500000,timeLimit:10000};
+ eq(A.calculate(members,realMaster).map(x=>x.total+2000),[5000,9000,12500,12500]);
+ for(const preserveOther of [true,false]){
+  const v=A.propose(members,realMaster,targets,extras,{...opts,preserveOther});
+  eq(v.status,'ok');eq(v.limited,false);eq(v.values.map(x=>x.total+2000),[5000,9000,preserveOther?14100:14000,12500]);
+  eq(v.changes.length,preserveOther?2:1);eq(v.changes.every(x=>x.i===2&&x.to),true);
+  for(const i of [0,1,3])eq(v.layout[i].filter(Boolean),members[i].fruits);
+  if(!preserveOther){eq(v.changes[0],{i:2,slot:3,from:fruit('same_spd'),to:fruit('shoot_atk')});eq(v.score[0],0);eq(v.score[2],0)}
+  else{eq(v.layout[2][3].fruitId,'same_spd');eq(v.score[0],1);eq(v.score[2],2)}
+  eq(JSON.stringify(members),before);
+ }
+ const bounded=members.map((x,i)=>({...x,fixed:i!==0,fruits:i===0?[fruit('same_atk'),fruit('ss_add','EL')]:[],capacity:i===0?2:0}));
+ const b=A.propose(bounded,realMaster,[0,0,0,0],[0,0,0,0],{...opts,preserveOther:false,upperBounds:[1000,null,null,null]});
+ eq(b.status,'ok');eq(b.values[0].total,0);eq(b.layout[0].some(x=>x?.fruitId==='ss_add'&&x.grade==='EL'),true);eq(b.layout[0].some(x=>x?.fruitId==='same_atk'),false);
+ console.log('Existing-fruit preservation ON/OFF and hard upper bound PASS');
+}
