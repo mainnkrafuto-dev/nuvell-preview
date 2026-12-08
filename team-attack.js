@@ -25,4 +25,87 @@ const before=totals(vec);const candidates=groups[k];const rows=candidates.filter
 for(const {row,next} of rows){if(Date.now()>=deadline){limited=true;return;}if(used+row.n+existingLonely>1&&row.n)continue;const sum=score.map((v,i)=>v+row.score[i]);if(best&&compareAppearance(sum.slice(0,5),best.score.slice(0,5))>0){pruned++;continue;}if(!below(next)||!reaches(merge(next,suffix[k+1]))){pruned++;continue;}visit(k+1,next,sum,[...chosen,row],used+row.n);if(limited)return;}}
 visit(0,zero,zeroScore,[],0);if(best||limited)break;}
 return best?{...best,limited,steps,pruned}:{status:limited?'limit':'impossible',steps,pruned};}
-root.NuvellTeamAttack=Object.freeze({calculate,optimize,rearrange,appearance,compareAppearance,propose,scoreLayout,formMax,diffLayout});})(globalThis);
+
+/* Exact single-target maximum: one contributing copy per fruit type, finite
+   capacity/cost DP. Existing noncontributing fruits are restored if compatible.
+   Primary maximum is exact; ties are ranked among retained DP representatives. */
+function maximize(team,master,extras,{player=0,preserveOther=true}={}){
+ if(!Number.isInteger(player)||player<0||player>3||extras.length!==4||extras.some(v=>!Number.isFinite(v)||v<0))throw Error('最大加撃の条件が不正です');
+ const base=calculate(team,master);
+ if(base.some(x=>x.warnings.length)||team.some(x=>!norm(x.race,'race')||!norm(x.shot,'shot')||!norm(x.battleType,'battleType')))return {status:'unknown'};
+ const metas=new Map(master.fruits.map(m=>[m.id,m])),ids=master.fruits.filter(m=>/^(same|war|shoot)_(atk|hp_atk|atk_spd)$/.test(m.id)||m.id==='lonely_atk').map(m=>m.id),attack=f=>!!f&&ids.includes(f.fruitId),keys={same:'race',war:'battleType',shoot:'shot'};
+ const applies=(i,id)=>id==='lonely_atk'?i===player&&!team.some((x,k)=>k!==player&&norm(x.race,'race')===norm(team[player].race,'race')):norm(team[i][keys[metas.get(id).category]],keys[metas.get(id).category])===norm(team[player][keys[metas.get(id).category]],keys[metas.get(id).category]);
+ const value=f=>metas.get(f.fruitId)?.effects?.[f.grade]?.atk||0;
+ const newEL=(i,f)=>Number(!team[i].fixed&&f?.grade==='EL'&&!(team[i].originalFruits||team[i].fruits||[]).some(x=>x?.fruitId===f.fruitId&&x.grade==='EL'));
+ const old=team.map(x=>Array.from({length:Math.max(x.capacity||0,x.fruits?.length||0)},(_,j)=>x.fruits?.[j]||null)),budgetMax=16,radix=17,powers=[1,5,25,125];
+ const scenarios=[{lonely:false,fourth:false},{lonely:true,fourth:false},{lonely:false,fourth:true},{lonely:true,fourth:true}];
+ function solve(s,onlyL=false){
+  const cap=team.map((x,i)=>x.fixed?old[i].length:Math.min(formMax(x),s.fourth||((x.originalCapacity??x.capacity??old[i].length)>=4)?4:3));
+  if(team.some((x,i)=>old[i].filter(Boolean).length>formMax(x)&&!x.fixed))throw Error('実の枠数が不正です');
+  const locked=old.map((fs,i)=>Array.from({length:cap[i]},(_,j)=>team[i].fixed?fs[j]||null:preserveOther&&fs[j]&&!attack(fs[j])?fs[j]:null));
+  if(old.some((fs,i)=>!team[i].fixed&&preserveOther&&fs.slice(cap[i]).some(f=>f&&!attack(f))))return Array(budgetMax+1).fill(null);
+  const room=cap.map((n,i)=>n-locked[i].filter(Boolean).length);
+  const requiredCost=locked.reduce((n,fs,i)=>n+fs.reduce((sum,f)=>sum+newEL(i,f),0),0);
+  const fixedValues=ids.map(id=>Math.max(0,...locked.flatMap((fs,i)=>applies(i,id)?fs.filter(f=>f?.fruitId===id).map(value):[])));
+  if(onlyL&&locked.some((fs,i)=>fs.some(f=>attack(f)&&applies(i,f.fruitId)&&f.grade==='EL')))return Array(budgetMax+1).fill(null);
+  const baseValue=fixedValues.reduce((a,b)=>a+b,0);
+  let dp=new Map([[requiredCost,{gain:0,kept:0,lonely:0,owners:0,prev:null}]]);
+  for(let k=0;k<ids.length;k++){
+   const id=ids[k],m=metas.get(id),options=[];
+   for(let i=0;i<4;i++){
+    if(team[i].fixed||!room[i]||!applies(i,id))continue;
+    const existing=old[i].some(f=>f?.fruitId===id);
+    if(id==='lonely_atk'&&!s.lonely&&!existing)continue;
+    for(const grade of ['L',...(onlyL?[]:['EL'])]){
+     const fruit={fruitId:id,grade},v=value(fruit),gain=v-fixedValues[k];
+     if(gain<=0)continue;
+     options.push({i,fruit,gain,cost:newEL(i,fruit),keep:old[i].some(f=>f?.fruitId===id&&f.grade===grade)?2:existing?1:0,lonely:Number(id==='lonely_atk'&&!existing)});
+    }
+   }
+   const next=new Map(dp);
+   for(const [key,prev] of dp)for(const op of options){
+    const count=Math.floor(key/radix/powers[op.i])%5,cost=key%radix;
+    if(count>=room[op.i]||cost+op.cost>budgetMax)continue;
+    const nk=key+powers[op.i]*radix+op.cost,gain=prev.gain+op.gain,kept=prev.kept+op.keep,lonely=prev.lonely+op.lonely,owners=prev.owners|(op.cost?1<<op.i:0),prior=next.get(nk);
+    const better=!prior||gain>prior.gain||gain===prior.gain&&(lonely<prior.lonely||lonely===prior.lonely&&kept>prior.kept);
+    if(better)next.set(nk,{gain,kept,lonely,owners,prev,op});
+   }
+   dp=next;
+  }
+  const exact=Array(budgetMax+1).fill(null);
+  // Materialize only best-value states per exact budget, with a small stable
+  // tie preference from the existing scoring policy.
+  const peaks=Array(budgetMax+1).fill(-1);
+  for(const [key,node] of dp){const cost=key%radix;peaks[cost]=Math.max(peaks[cost],node.gain)}
+  for(const [key,node] of dp){
+   const cost=key%radix;if(node.gain!==peaks[cost])continue;
+   const selected=Array.from({length:4},()=>[]),targetValues=fixedValues.slice();
+   for(let n=node;n?.op;n=n.prev){selected[n.op.i].push(n.op.fruit);targetValues[ids.indexOf(n.op.fruit.fruitId)]=value(n.op.fruit)}
+   let spent=cost;
+   const layout=locked.map((fs,i)=>{
+    if(team[i].fixed)return fs.slice();
+    const out=fs.slice(),pending=selected[i].slice();
+    for(let j=0;j<out.length;j++)if(!out[j]){const n=pending.findIndex(f=>f.fruitId===old[i][j]?.fruitId);if(n>=0)out[j]=pending.splice(n,1)[0]}
+    const free=out.map((f,j)=>j).filter(j=>!out[j]).sort((a,b)=>Number(!!old[i][a])-Number(!!old[i][b])||Number(!!old[i][a]&&!attack(old[i][a]))-Number(!!old[i][b]&&!attack(old[i][b])));
+    for(const j of free)if(pending.length)out[j]=pending.shift();
+    for(let j=0;j<out.length;j++){
+     const f=old[i][j];if(out[j]||!f||out.some(g=>g?.fruitId===f.fruitId)||newEL(i,f))continue;
+     if(attack(f)&&applies(i,f.fruitId)&&(onlyL&&f.grade==='EL'||value(f)>targetValues[ids.indexOf(f.fruitId)]))continue;
+     out[j]=f;
+    }
+    // Keep unlocked capacity, but do not treat unused new slots as unlocks.
+    while(out.length>old[i].length&&!out.at(-1))out.pop();
+    return out;
+   });
+   const draft=team.map((x,i)=>({...x,fruits:layout[i]})),values=calculate(draft,master),score=scoreLayout(team,draft);
+   if(values.some(x=>x.warnings.length)||values[player].total!==baseValue+node.gain||score[2]!==spent)continue;
+   const result={status:'ok',maximum:values[player].total+extras[player],values,score,layout,changes:diffLayout(team,draft),limited:false};
+   const prev=exact[cost];if(!prev||result.maximum>prev.maximum||result.maximum===prev.maximum&&compareAppearance(result.score,prev.score)<0)exact[cost]=result;
+  }
+  let best=null;return exact.map(r=>{if(r&&(!best||r.maximum>best.maximum||r.maximum===best.maximum&&compareAppearance(r.score,best.score)<0))best=r;return best});
+ }
+ const columns=scenarios.map(s=>({...s,results:solve(s),onlyL:solve(s,true)[budgetMax]}));
+ return {status:'ok',player,columns,budgetMax};
+}
+
+root.NuvellTeamAttack=Object.freeze({maximize,calculate,optimize,rearrange,appearance,compareAppearance,propose,scoreLayout,formMax,diffLayout});})(globalThis);
