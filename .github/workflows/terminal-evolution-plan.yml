@@ -39,6 +39,7 @@ concurrency:
   cancel-in-progress: false
 permissions:
   contents: write
+  pages: write
 jobs:
   audit:
     runs-on: ubuntu-latest
@@ -166,6 +167,19 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "Publish validated terminal candidate"
             git push origin HEAD:main
+          fi
+      - name: Request Pages build if published catalog is not live
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          local_hash=$(sha256sum catalog/terminal-candidate/manifest.json | cut -d' ' -f1)
+          live_hash=$(curl --fail --silent --show-error --max-time 30 "https://mainnkrafuto-dev.github.io/nuvell-preview/catalog/terminal-candidate/manifest.json?v=$(git rev-parse HEAD)" | sha256sum | cut -d' ' -f1) || live_hash=unavailable
+          if [ "$local_hash" != "$live_hash" ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
+          else
+            echo "Published catalog is already live"
           fi
       - uses: actions/upload-artifact@v4
         with:
