@@ -60,3 +60,16 @@ const initialSpot=T.normalizeSpotConfig(null);eq(initialSpot.spotOn,true);eq(ini
  const locked=single.map((x,i)=>({...x,fixed:true,fruits:i===2?[{fruitId:'same_atk',grade:'EL'},null,null]:[null,null,null]}));const a=A.maximize(locked,realMaster,extra,{player:2});eq(a.columns[0].onlyL,null);eq(a.columns[0].results[0].maximum,5300);
  console.log('Maximum attack: target, EL budgets, lonely, fourth, fixed friends, immutable input PASS');
 }
+
+{
+ const master=JSON.parse(require('node:fs').readFileSync('catalog/fruits.json','utf8'));
+ const t=[0,1,2,3].map(i=>({id:i,race:['妖精','亜人','神','幻妖'][i],shot:i===2?'貫通':'反射',battleType:i===2?'パワー':'スピード',formation:i===2?'進化':'獣神化',capacity:0,fruits:[],fixed:true,...(i===2?{member:{type:'friend'}}:{})}));
+ for(const include of [false,true]){
+  const basis=A.searchMembers(t,include),v=A.maximize(basis,master,[0,0,0,0],{single:true,player:2,greatHero:true,maxEL:0});
+  eq(v.maximum,include?7000:0);eq(v.layout[2].length,include?3:0);eq(t[2].capacity,0);eq(t[2].fixed,true);
+  eq(A.propose(basis,master,[0,0,3000,0],[0,0,0,0],{greatHero:false,maxEL:0,timeLimit:10000}).status,include?'ok':'impossible');
+ }
+ const b=A.searchMembers(t.map((x,i)=>i===2?{...x,formation:'獣神化'}:x),true);
+ for(const greatHero of [false,true]){const v=A.maximize(b,master,[0,0,0,0],{single:true,player:2,lonely:true,greatHero,maxEL:0});eq(v.maximum,greatHero?10000:8000);eq(v.layout[2].length,greatHero?4:3);eq(v.score[2],0)}
+ console.log('Selected settings: friend switch, automatic slots, hero permission, EL limit PASS');
+}
