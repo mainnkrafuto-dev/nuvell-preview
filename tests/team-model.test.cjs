@@ -16,3 +16,5 @@ const tests=[
 ['rearrange does not move fixed fruits',()=>{const team=[0,1,2,3].map(i=>({...char,id:i,fixed:i===3,capacity:1,fruits:[i===3?f('EL'):null]}));const v=A.rearrange(team,master,[3300,3300,3300,3300],[0,0,0,0]);eq(v.status,'ok');eq(v.changes,[]);}]
 ];for(const [name,fn] of tests){fn();}console.log(tests.length+' team tests passed');
 eq(T.externalAttack({extras:[100,200,300,400],spot:0,spotConfig:{spotOn:true,hostMain:'王者',commonSub:'なし'}},'火',2),2300);eq(T.externalAttack({extras:[100,200,300,400],spot:0,spotConfig:{spotOn:false,hostMain:'王者'}},'火',2),300);eq(T.externalAttack({extras:[100,200,300,400],spot:2000},'火',2),2300);console.log('Saved memo external attack totals PASS');
+
+const attrSpot={extras:[0,100,200,300],spot:0,spotConfig:{spotOn:true,hostMain:'火＋',commonSub:'水',advancedSpot:false}};eq(['火','水','木','闇'].map((a,i)=>T.externalAttack(attrSpot,a,i)),[2000,600,200,300]);eq(T.spotValue({...attrSpot,spotConfig:{...attrSpot.spotConfig,advancedSpot:true,subSpots:['なし','木＋','水','なし']}},'木'),1500);console.log('Attribute and individual sub spot totals PASS');

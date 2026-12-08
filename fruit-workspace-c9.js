@@ -85,7 +85,7 @@ function render(){ $('nav').innerHTML=tabs([['list','登録済み'],['register',
 
 const fruitFeedbackLifecycle=NuvellFeedback.create();
 function toast(t,fn){let d=document.createElement('div');d.className='toast';d.setAttribute('role','status');let span=document.createElement('span');span.textContent=t;d.append(span);const ticket=fruitFeedbackLifecycle.show({remove:()=>d.remove(),leave:()=>d.classList.add('leaving')});if(fn){let b=document.createElement('button');b.textContent='元に戻す';b.style.cssText='min-height:30px;padding:3px 8px;white-space:nowrap';b.onclick=()=>ticket.act(fn);d.append(b)}document.body.append(d)}
-function partyPower(attr,main,subs){return Math.max(antennaValue(main,attr,true),...subs.map(v=>antennaValue(v,attr,false)),0)}
+function partyPower(attr,main,subs){return NuvellTeams.spotValue({spotConfig:{spotOn:true,hostMain:main,advancedSpot:true,subSpots:subs}},attr)}
 function teamExtras(xs){return xs.map((x,i)=>(spotOn?partyPower(x.attr,hostMain,activeSubs()):0)+Number(bridge?.ui?.teamExternal?.[i]||0))}
 
 function setTeamAccount(v){teamPickAccount=v;fillTeam(Number($('teamAccounts').dataset.position),$('teamq').value)}
