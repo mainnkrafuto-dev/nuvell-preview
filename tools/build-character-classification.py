@@ -62,6 +62,7 @@ def build(candidate,base):
         for old in a.get('successorOf',[]):join(n,old,'confirmed successor')
     groups=defaultdict(list)
     for n,c in details.items():
+        if c.get('provenance',{}).get('type')=='user_confirmed_game_screenshot' and c.get('source_url') is None:continue
         url=c['source_url'].split('#')[0]
         if not re.fullmatch(r'https://game\.technophere\.com/monst/char/\d+/',url):raise ValueError('invalid source '+str(n))
         groups[url].append(n)
