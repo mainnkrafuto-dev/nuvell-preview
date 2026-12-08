@@ -46,3 +46,17 @@ const initialSpot=T.normalizeSpotConfig(null);eq(initialSpot.spotOn,true);eq(ini
  eq(b.status,'ok');eq(b.values[0].total,0);eq(b.layout[0].some(x=>x?.fruitId==='ss_add'&&x.grade==='EL'),true);eq(b.layout[0].some(x=>x?.fruitId==='same_atk'),false);
  console.log('Existing-fruit preservation ON/OFF and hard upper bound PASS');
 }
+
+{
+ const realMaster=JSON.parse(require('node:fs').readFileSync('catalog/fruits.json','utf8')),extra=[2000,2000,2000,2000];
+ const rows=[0,1,2,3].map(i=>({id:i,race:'妖精',shot:'反射',battleType:'スピード',formation:'獣神化',capacity:3,fruits:[null,null,null]}));
+ const before=JSON.stringify(rows),v=A.maximize(rows,realMaster,extra,{player:2});
+ eq(v.status,'ok');eq(v.columns.map(c=>c.results[0].maximum),[16000,16000,16000,16000]);eq(v.columns.map(c=>c.results[16].maximum),[17400,17400,17400,17400]);
+ eq(v.columns[0].results.slice(0,4).map(r=>r.maximum),[16000,16300,16500,16700]);
+ for(const c of v.columns)for(let n=0;n<=16;n++){const r=c.results[n];eq(r.score[2]<=n,true);eq(r.maximum,r.values[2].total+2000);eq(r.limited,false)}
+ eq(JSON.stringify(rows),before);
+ const single=rows.map((x,i)=>({...x,race:['妖精','亜人','神','幻妖'][i],shot:i===2?'貫通':'反射',battleType:i===2?'パワー':'スピード',fixed:i!==2}));
+ const w=A.maximize(single,realMaster,extra,{player:2});eq(w.columns.map(c=>c.results[0].maximum),[9000,10000,10500,12000]);eq(w.columns.map(c=>c.results[16].maximum),[9700,10800,11350,13000]);
+ const locked=single.map((x,i)=>({...x,fixed:true,fruits:i===2?[{fruitId:'same_atk',grade:'EL'},null,null]:[null,null,null]}));const a=A.maximize(locked,realMaster,extra,{player:2});eq(a.columns[0].onlyL,null);eq(a.columns[0].results[0].maximum,5300);
+ console.log('Maximum attack: target, EL budgets, lonely, fourth, fixed friends, immutable input PASS');
+}
