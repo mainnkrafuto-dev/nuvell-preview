@@ -102,7 +102,7 @@ main{width:100%;box-sizing:border-box}
 <script src="./storage-fruit-delta.js"></script>
 <script src="./storage-undo-delta.js"></script>
 <script src="./storage-recovery.js"></script>
-<script src="./nuvell-ui.js?v=3"></script><script>NuvellUI.install(document);const sharedFruitStyle=document.createElement('style');sharedFruitStyle.textContent=NuvellUI.fruitCSS;document.head.append(sharedFruitStyle)</script><script src="./team-model.js?v=5"></script><script src="./team-press.js?v=3"></script><script src="./team-attack.js?v=7"></script><script src="./fruit-workspace-c9.js?v=54"></script>
+<script src="./nuvell-ui.js?v=3"></script><script>NuvellUI.install(document);const sharedFruitStyle=document.createElement('style');sharedFruitStyle.textContent=NuvellUI.fruitCSS;document.head.append(sharedFruitStyle)</script><script src="./team-model.js?v=5"></script><script src="./team-press.js?v=3"></script><script src="./team-attack.js?v=7"></script><script src="./fruit-workspace-c9.js?v=55"></script>
 <script>
 (async()=>{
 window.nuvellCatalogAudit=()=>{const fields=['race','battleType','shot'];const missing=Object.fromEntries(fields.map(k=>[k,data.filter(c=>!c[k]||c[k]==='不明').map(c=>c.dexNo)]));return {total:data.length,missing,coverage:Object.fromEntries(fields.map(k=>[k,data.length-missing[k].length])),abilityFields:Object.fromEntries(['abilities','ability','gaugeAbilities','gaugeAbility','gimmicks','gimmickKeys'].map(k=>[k,data.filter(c=>Array.isArray(c[k])?c[k].length>0:!!c[k]).length]))}};
