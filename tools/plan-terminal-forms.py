@@ -200,6 +200,12 @@ def run_incremental(base, candidate, full, out):
         if n not in previous:collected.pop(n,None)
         listing.pop(n,None)
     result=incremental_plan({n:label for n,label in active.items() if n not in manual},historical,collected,listing)
+    # New identities need their real local icon before initial publication.
+    # Already-published provisional identities are retained and enriched in place.
+    for kind in ('replacements','additions'):
+        waiting=[change for change in result[kind] if not (full.parent/'images'/f"{change['to']//100:04d}"/f"{change['to']}.webp").is_file()]
+        result[kind]=[change for change in result[kind] if change not in waiting]
+        result['review'].extend({'dexNo':change['to'],'reason':'waiting for verified icon'} for change in waiting)
     result['refresh']=[n for n in sorted(previous) if n not in manual and n not in blocked and previous[n].get('missingFields') and n in collected]
     out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(json.dumps({'automaticCandidates':len(result['replacements']),'review':len(result['review'])},ensure_ascii=False))
