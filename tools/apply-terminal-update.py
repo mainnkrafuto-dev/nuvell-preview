@@ -36,7 +36,7 @@ def apply(candidate,full,plan,out):
         assert (old is None or old in active) and n not in rows
         c=read(full/'characters'/f'{n//100:04d}'/f'{n}.json')
         a={'dexNo':n,'fullName':c['name'],'formation':c['formation'],'sourcePage':change['sourcePage'],'existingDexNos':[old] if old is not None else [],'kind':'higher_stage' if old is not None else 'new_character','artOf':None,'successorOf':[old] if old is not None else [],'review':None,'acquisition':c.get('pageMetadata',{}).get('入手方法',[]),'correction':None,'displayName':re.sub(r'[（(]通常[）)]','',change['displayName']),'displayNameStatus':'automatic_successor' if old is not None else 'automatic_listing','existingNames':[{'dexNo':old,'name':change['displayName'],'formation':rows[old]['formation']}] if old is not None else []}
-        d=detail(a,full)
+        d=detail(a,full,partial=True)
         details[n]=d
         rows[n]={**{k:d[k] for k in ('dexNo','fullName','element','formation','race','shot','battleType','rarity')},'fullNameReading':reading(d['fullName']),'fullNameReadingStatus':'automatic','displayName':a['displayName'],'displayNameReading':reading(a['displayName']),'displayNameStatus':a['displayNameStatus']}
         additions[n]=a
@@ -45,12 +45,34 @@ def apply(candidate,full,plan,out):
             active.remove(old);historical.add(old)
             retired={k:n if v==old else v for k,v in retired.items()}
             retired[old]=n
+    refreshed=set()
+    for n in plan.get('refresh',[]):
+        if n not in details or not details[n].get('missingFields'):continue
+        old=details[n]
+        a=additions[n]
+        newer=detail(a,full,partial=True)
+        assert all(newer[k]==old[k] for k in ('dexNo','fullName','formation','element','source_url')),n
+        for key in ('race','shot','battleType','rarity'):
+            if old.get(key) not in (None,'','不明'):assert newer.get(key) not in (None,'','不明'),(n,key)
+        for key in ('stats','abilityRows','pageMetadata'):
+            assert set(old.get(key,{}))<=set(newer.get(key,{})),(n,key)
+        details[n]=newer
+        rows[n].update({k:newer[k] for k in ('race','shot','battleType','rarity')})
+        a['acquisition']=newer.get('pageMetadata',{}).get('入手方法',[])
+        refreshed.add(n)
     assert len(active)==len(oldactive)+len(plan.get('additions',[]))
     assert len(historical)==len(oldhistorical)+len(plan['replacements'])
     assert set(rows)==set(details)==active|historical
-    assert all(rows[n]==v for n,v in oldrows.items()) and all(details[n]==v for n,v in olddetails.items())
+    assert all(rows[n]==v for n,v in oldrows.items() if n not in refreshed) and all(details[n]==v for n,v in olddetails.items() if n not in refreshed)
     assert set(retired)==historical and set(retired.values())<=active
+    provisional={n for n,d in details.items() if d.get('missingFields')}
+    if provisional:m['provisionalDexNos']=sorted(provisional)
+    else:m.pop('provisionalDexNos',None)
+    for n,row in rows.items():
+        if n in provisional:row['provisional']=True
+        else:row.pop('provisional',None)
     if 'localIcons' in m and set(m['localIcons'])!=active|historical:m.pop('localIcons')
+    m.pop('missingIcons',None)
     m.update(activeDexNos=sorted(active),historicalDexNos=sorted(historical),retiredTo={str(k):v for k,v in sorted(retired.items())},additions=[additions[n] for n in sorted(additions)])
     shards=defaultdict(list)
     for n,c in sorted(details.items()):shards[n//100].append(c)

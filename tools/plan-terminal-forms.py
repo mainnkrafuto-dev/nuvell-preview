@@ -95,10 +95,9 @@ def incremental_plan(active, historical, collected, listing=None):
                 reason=None
                 if any(x['dexNo'] in known for x in forms):reason='historical source requires review'
                 elif RANK.get(c['formation'],-1)!=highest or highest<0:reason='not a terminal form'
-                elif c.get('issues') or any(not c.get(k) for k in required):reason='incomplete detail'
+                elif not c.get('name') or not c.get('element') or 'missing identity field' in c.get('issues',[]):reason='incomplete identity'
                 elif l.get('source_url')!=c['source_url'] or l.get('element')!=c['element'] or l.get('formation')!=c['formation']:reason='listing identity mismatch'
                 elif not isinstance(label,str) or not norm(label) or not norm(c['name']).endswith(norm(label)):reason='unverified display label'
-                elif not c.get('pageMetadata',{}).get('入手方法'):reason='missing acquisition'
                 elif len([x for x in forms if RANK.get(x['formation'],-1)==highest])!=1:reason='new branch or artwork requires review'
                 if reason:review.append({'dexNo':n,'sourcePage':url,'activeDexNos':[],'reason':reason})
                 else:additions.append({'to':n,'sourcePage':url,'displayName':label,'formation':c['formation']})
@@ -116,7 +115,7 @@ def incremental_plan(active, historical, collected, listing=None):
                 old=peers[0]; old_n=old['dexNo'];label=active[old_n]
                 acquisition=lambda row:row.get('pageMetadata',{}).get('入手方法',[])
                 required=('stats','race','shot','battleType','rarity','element','abilityRows','image_source')
-                if c.get('issues') or any(not c.get(k) for k in required):reason='incomplete detail'
+                if not c.get('race') or c.get('race')=='不明' or not c.get('element') or not c.get('name'):reason='incomplete identity'
                 elif c['element']!=old.get('element') or c['race']!=old.get('race') or not acquisition(c) or acquisition(c)!=acquisition(old):reason='identity metadata differs'
                 elif not isinstance(label,str) or re.search(r'[()（）]',label) or len(norm(label))<2 or not norm(c['name']).endswith(norm(label)) or not norm(old['name']).endswith(norm(label)):reason='display name or artwork requires review'
                 else:
@@ -134,7 +133,8 @@ def incremental_selftest():
     before=json.dumps(snapshot,sort_keys=True,ensure_ascii=False)
     assert incremental_plan(active,[],snapshot)['replacements'][0]['to']==2
     assert json.dumps(snapshot,sort_keys=True,ensure_ascii=False)==before
-    for altered in (row(2,'獣神化・改'),row(2,'真獣神化',issues=['missing stat']),row(2,'真獣神化',name='別キャラ'),row(2,'真獣神化',race='魔王')):
+    assert incremental_plan(active,[],{1:old,2:row(2,'真獣神化',issues=['missing stat: Lv120'])})['replacements'][0]['to']==2
+    for altered in (row(2,'獣神化・改'),row(2,'真獣神化',name='別キャラ'),row(2,'真獣神化',race='魔王')):
         result=incremental_plan(active,[],{1:old,2:altered})
         assert not result['replacements'] and result['review']
     result=incremental_plan(active,[],{**snapshot,3:row(3,'真獣神化')})
@@ -150,6 +150,7 @@ def incremental_selftest():
     listed={4:{'dexNo':4,'name':'新キャラ','formation':'獣神化','element':'水','source_url':independent['source_url']}}
     assert not incremental_plan(active,[],{1:old,4:independent})['additions']
     assert incremental_plan(active,[],{1:old,4:independent},listed)['additions'][0]['to']==4
+    assert incremental_plan(active,[],{1:old,4:{**independent,'issues':['missing stat: Lv120'],'stats':{},'pageMetadata':{}}},listed)['additions'][0]['to']==4
     assert not incremental_plan(active,[],{1:old,4:independent},{4:{**listed[4],'name':'不一致'}})['additions']
     print('Incremental successor and new character safety tests PASS',file=sys.stderr)
 
@@ -195,6 +196,7 @@ def run_incremental(base, candidate, full, out):
         if n in listing:raise ValueError(f'Duplicate latest listing {n}')
         listing[n]=l
     result=incremental_plan({n:label for n,label in active.items() if n not in manual},historical,collected,listing)
+    result['refresh']=[n for n in sorted(previous) if n not in manual and previous[n].get('missingFields') and n in collected]
     out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(json.dumps({'automaticCandidates':len(result['replacements']),'review':len(result['review'])},ensure_ascii=False))
 

@@ -18,12 +18,14 @@ def stage(out,collector,base):
                     im.load()
                 candidates[n]=p
     missing=expected-set(candidates)
-    if missing:raise ValueError(f'Missing {len(missing)} published icons: {sorted(missing)[:30]}')
+    if not missing<=set(manifest.get('provisionalDexNos',[])):raise ValueError(f'Missing verified published icons: {sorted(missing)[:30]}')
     for n,p in candidates.items():
         dest=out/'icons'/f'{n//100:04d}'/f'{n}.webp'
         dest.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(p,dest)
-    manifest['localIcons']=sorted(expected)
+    manifest['localIcons']=sorted(expected-missing)
+    if missing:manifest['missingIcons']=sorted(missing)
+    else:manifest.pop('missingIcons',None)
     (out/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
     print(f'Validated and staged {len(expected)} icons, including historical dex')
 if __name__=='__main__':stage(*map(Path,sys.argv[1:]))
