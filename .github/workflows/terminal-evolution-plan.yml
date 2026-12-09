@@ -16,6 +16,7 @@ on:
       - 'tools/test-provisional-catalog.py'
       - 'tools/build-character-classification.py'
       - 'terminal-catalog.js'
+      - 'search.js'
       - 'tests/approved-review.test.cjs'
       - 'team-attack.js'
       - 'team-attack-worker.js'
