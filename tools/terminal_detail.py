@@ -51,4 +51,4 @@ def detail(row, full, partial=False):
     rarity=None if partial and c.get('rarity') in (None,'','不明') else int(str(c['rarity']).replace('★','').replace('☆',''))
     assert (rarity is None and partial) or 1<=rarity<=6
     abilities={v:[a for x in c['abilityRows'].get(k,[]) for a in x.get('abilities',[])] for k,v in keys.items()}
-    return {**({'missingFields':issues} if partial and issues else {}),'dexNo':n,'fullName':c['name'],**{k:c[k] for k in ('element','formation','race','shot','battleType','stats','statsWithTasu','statAvailability','abilityRows','pageMetadata','source_url','image_source')},'rarity':rarity,'abilities':abilities,'provenance':{'observedAt':c.get('observedAt'),'correction':fix or None}}
+    return {**({'listingOnly':True} if partial and c.get('listingOnly') else {}),**({'missingFields':issues} if partial and issues else {}),'dexNo':n,'fullName':c['name'],**{k:c[k] for k in ('element','formation','race','shot','battleType','stats','statsWithTasu','statAvailability','abilityRows','pageMetadata','source_url','image_source')},'rarity':rarity,'abilities':abilities,'provenance':{'observedAt':c.get('observedAt'),'correction':fix or None}}

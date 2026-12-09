@@ -195,8 +195,12 @@ def run_incremental(base, candidate, full, out):
         l=read(p);n=l['dexNo']
         if n in listing:raise ValueError(f'Duplicate latest listing {n}')
         listing[n]=l
+    blocked={n for n,l in listing.items() if l.get('identityBlocked')}
+    for n in blocked:
+        if n not in previous:collected.pop(n,None)
+        listing.pop(n,None)
     result=incremental_plan({n:label for n,label in active.items() if n not in manual},historical,collected,listing)
-    result['refresh']=[n for n in sorted(previous) if n not in manual and previous[n].get('missingFields') and n in collected]
+    result['refresh']=[n for n in sorted(previous) if n not in manual and n not in blocked and previous[n].get('missingFields') and n in collected]
     out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print(json.dumps({'automaticCandidates':len(result['replacements']),'review':len(result['review'])},ensure_ascii=False))
 

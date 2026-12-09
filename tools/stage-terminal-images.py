@@ -1,5 +1,5 @@
 """Stage verified local icons for the entire published dex set; no network."""
-import json,shutil,sys
+import json,shutil,sys,hashlib
 from pathlib import Path
 from PIL import Image
 def read(p):return json.loads(p.read_text(encoding='utf-8'))
@@ -26,6 +26,10 @@ def stage(out,collector,base):
     manifest['localIcons']=sorted(expected-missing)
     if missing:manifest['missingIcons']=sorted(missing)
     else:manifest.pop('missingIcons',None)
+    revision=hashlib.sha256()
+    for f in [out/'master.json',*sorted((out/'details').glob('*.json'))]:
+        revision.update(f.name.encode());revision.update(f.read_bytes())
+    manifest['contentRevision']=revision.hexdigest()
     (out/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,separators=(',',':'))+'\n',encoding='utf-8')
-    print(f'Validated and staged {len(expected)} icons, including historical dex')
+    print(f'Validated {len(candidates)} icons; {len(missing)} provisional icons pending')
 if __name__=='__main__':stage(*map(Path,sys.argv[1:]))

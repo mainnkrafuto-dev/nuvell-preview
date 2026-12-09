@@ -50,14 +50,23 @@ def apply(candidate,full,plan,out):
         if n not in details or not details[n].get('missingFields'):continue
         old=details[n]
         a=additions[n]
+        raw=read(full/'characters'/f'{n//100:04d}'/f'{n}.json')
+        if old.get('listingOnly') and raw['name']!=a['fullName']:
+            norm=lambda v:re.sub(r'[\s・]','',unicodedata.normalize('NFKC',v))
+            assert norm(raw['name']).endswith(norm(a['displayName'])),n
+            a['fullName']=raw['name']
         newer=detail(a,full,partial=True)
-        assert all(newer[k]==old[k] for k in ('dexNo','fullName','formation','element','source_url')),n
+        assert all(newer[k]==old[k] for k in ('dexNo','formation','element','source_url')),n
+        assert old.get('listingOnly') or newer['fullName']==old['fullName'],n
         for key in ('race','shot','battleType','rarity'):
             if old.get(key) not in (None,'','不明'):assert newer.get(key) not in (None,'','不明'),(n,key)
         for key in ('stats','abilityRows','pageMetadata'):
             assert set(old.get(key,{}))<=set(newer.get(key,{})),(n,key)
+        # Ignore timestamp-only retries to avoid republishing unchanged detail.
+        if {k:v for k,v in newer.items() if k!='provenance'}=={k:v for k,v in old.items() if k!='provenance'}:newer=old
         details[n]=newer
         rows[n].update({k:newer[k] for k in ('race','shot','battleType','rarity')})
+        if rows[n]['fullName']!=newer['fullName']:rows[n].update(fullName=newer['fullName'],fullNameReading=reading(newer['fullName']))
         a['acquisition']=newer.get('pageMetadata',{}).get('入手方法',[])
         refreshed.add(n)
     assert len(active)==len(oldactive)+len(plan.get('additions',[]))
