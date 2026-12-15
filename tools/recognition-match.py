@@ -12,6 +12,7 @@ import numpy as np
 import cv2
 from PIL import Image
 from recognition_rows import Geometry, select_box_crops
+from recognition_mapping import review_plan, audit_catalog
 from recognition_order import ELEMENT_ORDER, order_key, anchor_ranges, ordered_proposals, recheck_windows, recheck_result, may_retry_weak_image, apply_weak_image_retry, ranked, range_recovery, all_anchor_windows, range_evidence, directional_audit
 MASK=np.ones((12,12),bool)
 MASK[:2,:2]=MASK[-2:,:2]=MASK[:2,-2:]=False
@@ -328,7 +329,7 @@ class Index:
             item['stage1']=stage1
             item['headTail']=directions[i]
             checked.append(item)
-        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'expectedAcquisition':'gacha','gallerySize':len(gallery),'anchorOrderConsistent':consistent,'rangeSizes':expanded,'recognitionStages':{'candidateIdentified':sum(x is not None for x in candidates),'rangeWinnerAgrees':sum(x['rangeWinnerAgrees'] for x in evidence.values()),'rangeSeparated':sum(x['rangeSeparated'] for x in evidence.values()),'rangeSingletons':sum(x['singleCandidate'] for x in evidence.values()),'headTailConsistent':sum(x['head'] and x['tail'] for x in directions),'initialPasses':sum(not p['reasons'] for p in initial),'rangePasses':sum(not p['reasons'] for p in proposals),'rangeRecoveryAttempts':len(recovered),'rangeRecoveryPasses':sum(v['passed'] for v in recovered.values()),'finalPasses':sum(x['passesExperimentalDoubleCheck'] for x in checked)},'results':checked}
+        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'expectedAcquisition':'gacha','gallerySize':len(gallery),'anchorOrderConsistent':consistent,'rangeSizes':expanded,'registrationReview':review_plan(checked,self.rows),'recognitionStages':{'candidateIdentified':sum(x is not None for x in candidates),'rangeWinnerAgrees':sum(x['rangeWinnerAgrees'] for x in evidence.values()),'rangeSeparated':sum(x['rangeSeparated'] for x in evidence.values()),'rangeSingletons':sum(x['singleCandidate'] for x in evidence.values()),'headTailConsistent':sum(x['head'] and x['tail'] for x in directions),'initialPasses':sum(not p['reasons'] for p in initial),'rangePasses':sum(not p['reasons'] for p in proposals),'rangeRecoveryAttempts':len(recovered),'rangeRecoveryPasses':sum(v['passed'] for v in recovered.values()),'finalPasses':sum(x['passesExperimentalDoubleCheck'] for x in checked)},'results':checked}
     def known_reference_audit(self,omit_correct=False):
         """Deterministic known-label image trials, not real BOX screenshots.
         Check actual retrieval and both image scorers with degraded source icons.
@@ -388,6 +389,7 @@ if __name__=='__main__':
     parser.add_argument('index',type=Path);parser.add_argument('crops',nargs='*',type=Path)
     parser.add_argument('--missing-reference-audit',action='store_true')
     parser.add_argument('--risk-pairs',action='store_true')
+    parser.add_argument('--mapping-audit',action='store_true')
     parser.add_argument('--known-reference-audit',action='store_true')
     parser.add_argument('--unknown-reference-audit',action='store_true')
     parser.add_argument('--ordered',action='store_true')
@@ -402,6 +404,7 @@ if __name__=='__main__':
     try:
         if args.missing_reference_audit:print(json.dumps(index.missing_reference_audit(),ensure_ascii=False))
         if args.risk_pairs:print(json.dumps(index.risk_pairs(),ensure_ascii=False))
+        if args.mapping_audit:print(json.dumps(audit_catalog(index.rows),ensure_ascii=False))
         if args.known_reference_audit:print(json.dumps(index.known_reference_audit(),ensure_ascii=False))
         if args.unknown_reference_audit:print(json.dumps(index.known_reference_audit(omit_correct=True),ensure_ascii=False))
         if args.box_config:
