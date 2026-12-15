@@ -157,7 +157,11 @@ async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress,i
    // and candidate identities, and sorts with the original tie-break.
    return Array.from(cached.dexNos,(dexNo,j)=>({dexNo,coarse:cached.scores[j]}));
   },
-  scoreSlot:async(i,n,mode)=>mode==='tile'&&initialEvidence?.[i]?.scores?.has(n)?initialEvidence[i].scores.get(n):root.NuvellRecognitionPrecision.score(cv,crops[i],await getReference(n),mode)});
+  scoreSlot:async(i,n,mode)=>{
+   const prior=mode==='tile'?initialEvidence?.[i]?.scores:mode==='verify'?initialEvidence?.[i]?.verifyScores:null;
+   if(prior?.has(n))return prior.get(n);
+   return root.NuvellRecognitionPrecision.score(cv,crops[i],await getReference(n),mode)
+  }});
 }
 root.NuvellRecognitionOrdered=Object.freeze({run,runRGB,registration});
 })(globalThis);

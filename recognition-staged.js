@@ -91,6 +91,11 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
    // Unique attribute from trusted neighbors; character identity remains
    // subject to the unchanged attribute-specific recognition pipeline.
    s.element=possible[0];s.reason='order_supported_attribute';
+  }else if(initial[i]?.length>=2&&!badge[i].badgeConflict&&badge[i].badge===initial[i][0].element&&initial[i][0].score>=.75&&initial[i][0].score-initial[i][1].score>=.12&&inside(initial[i][0],bounds)&&[l,r].some(a=>a?.element===badge[i].badge)&&[l,r].every(a=>!a||a.element===badge[i].badge)){
+   // At a single-attribute edge there is no opposite-side anchor. A clear
+   // badge plus an independently separated same-attribute image leader
+   // supports routing only; the original full ordered identity checks still apply.
+   s.element=badge[i].badge;s.reason='badge_edge_supported_route';
   }else if(initial[i]&&strong(initial[i])&&!badge[i].badgeConflict&&badge[i].badge===initial[i][0].element&&inside(initial[i][0],bounds)){
    s.element=initial[i][0].element;s.reason='badge_image_agreement';
   }else{
@@ -131,7 +136,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
     if(!ids.has(r.dexNo))throw Error('boundary reference changed');
     const s=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(r.dexNo),'verify');
     if(!Number.isFinite(s))throw Error('invalid boundary verify score');
-    j.verified.set(r.dexNo,{...r,score:s});stats.boundaryVerify++;
+    j.verified.set(r.dexNo,{...r,score:s});const entry=memo.get(element+':'+i);if(entry)(entry.verifyScores??=new Map()).set(r.dexNo,s);stats.boundaryVerify++;
    }
    onProgress({phase:'boundary-verify',element,slot:i,done:++verifyDone,total:verifyTotal,overall:.50+.05*verifyDone/Math.max(1,verifyTotal)});
   }

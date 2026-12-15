@@ -41,7 +41,7 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  assert.equal(await page.locator('.pending-group .dex').first().textContent(),'No. 101');
  assert.equal(await page.locator('.pending-group .reference-thumb').first().evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[0]),101);
  assert.equal(await page.locator('#preview').isDisabled(),true);
- await page.getByRole('button',{name:'候補と一致している'}).click();await page.getByRole('button',{name:/進化先A/}).click();
+ await page.getByRole('button',{name:'候補と一致している'}).click();await page.getByRole('button',{name:'進化先A No. 102',exact:true}).click();
  assert.equal(await page.locator('.pending-group').count(),0);assert.equal(await page.locator('#preview').isDisabled(),false);
  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);await page.getByRole('button',{name:'1枚目を削除'}).click();await page.locator('#count').waitFor({state:'visible'});assert.equal(await page.locator('#frames img').count(),1);
  console.log(engine.name(),'capture file decode, worker contract and review passed');

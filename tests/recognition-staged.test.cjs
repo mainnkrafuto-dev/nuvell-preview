@@ -4,9 +4,9 @@ const order=NuvellRecognitionMixed.ORDER;
 const colors={'火':[245,15,8],'水':[10,130,240],'木':[10,245,15],'光':[240,160,10],'闇':[150,25,220]};
 function crop(e){const q=new Uint8Array(106*106*3);q.fill(60);if(e)for(let y=5;y<=31;y++)for(let x=4;x<=30;x++)if((x-17)**2+(y-18)**2<196)q.set(colors[e],(y*106+x)*3);return q}
 const rows=order.flatMap((element,k)=>[10,20,30,40].map(n=>{const dexNo=100*k+n;return {dexNo,element,acquisition:'gacha',terminalCandidates:[dexNo],mappingStatus:'active'}}));
-const target=new Map();let tile=0,verify=0,rankCalls=0;
+const target=new Map(),weak=new Set();let tile=0,verify=0,rankCalls=0;
 globalThis.NuvellRecognitionCoarse={rankRGB:(g,q,w,h,limit)=>{rankCalls++;return g.refs.map(r=>({dexNo:r.dexNo,coarse:r.dexNo===target.get(q)?.99:.25})).sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,limit)}};
-globalThis.NuvellRecognitionPrecision={score:(cv,q,r,mode)=>{if(mode==='tile')tile++;else if(mode==='verify')verify++;return r.dexNo===target.get(q)?.96:.25}};
+globalThis.NuvellRecognitionPrecision={score:(cv,q,r,mode)=>{if(mode==='tile')tile++;else if(mode==='verify')verify++;return r.dexNo===target.get(q)?(weak.has(q)?.81:.96):.25}};
 const loadGroup=async element=>({gallery:{element,revision:'r',refs:rows.filter(r=>r.element===element)},rows,neighbors:{},getReference:async n=>rows.find(r=>r.dexNo===n)});
 async function run(spec){
  const crops=spec.map(([e,n])=>{if(n===null)return null;const q=crop(e);target.set(q,n);return q});
@@ -34,6 +34,12 @@ async function run(spec){
  assert.deepEqual(ids(c.fast),ids(c.old));assert.equal(ids(c.fast)[1],140);
  assert.equal(c.fast.attributePlan.slots[1].boundaryEvidence.rangeSize,8);
  assert.equal(c.fast.results[4].reasons[0],'occluded_capture');
+ const q1=crop('火'),q2=crop('火');target.set(q1,40);target.set(q2,20);weak.add(q2);
+ const edge=await NuvellRecognitionStaged.runRGB({crops:[q1,q2],revision:'r',loadGroup,cv:{}});
+ assert.equal(edge.attributePlan.slots[1].reason,'badge_edge_supported_route');
+ assert.equal(edge.stagedStats.boundaryJobs,0);
+ assert.equal(edge.results[1].stage1.candidate.dexNo,20);
+ assert.equal(edge.results[1].passesExperimentalDoubleCheck,false);
  const d=await run([['水',140],['火',20]]);assert.equal(d.fast.recognitionStrategy,'exhaustive_fallback');assert.equal(d.fast.stagedStats.fallback,'badge_order_conflict');
  assert.equal(a.fast.autoRegister,false);
  console.log('Coarse ranking reuse: staged',a.fastRank,'vs exhaustive',a.oldRank,'; reused',a.fast.stagedStats.rankReused,'; cached bytes',a.fast.stagedStats.rankCachedBytes);
