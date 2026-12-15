@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js');
+importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js');
 const base=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null;
 async function opencv(){
@@ -32,6 +32,17 @@ self.onmessage=async({data:m})=>{
    current=null;self.postMessage({id,type:'progress',phase:'asset-load'});const data=await NuvellRecognitionAssets.load(base,m.element,m.revision);self.postMessage({id,type:'progress',phase:'wasm-init'});const {cv}=await opencv();
    if(!cv.Mat)throw Error('OpenCV initialization failed');
    current={...data,cv};self.postMessage({id,type:'loaded',count:data.gallery.refs.length,revision:data.gallery.revision});
+  }else if(m.type==='run-mixed'){
+   // Experimental path: normalized, deduplicated physical slots only.
+   // No public UI or automatic registration; performance is not yet qualified.
+   if(!m.revision||!Array.isArray(m.crops)||m.crops.length!==m.count||m.count<1||m.count>2000)throw Error('invalid mixed crop count');
+   current=null;const {cv}=await opencv();
+   const crops=m.crops.map(q=>q===null?null:new Uint8Array(q));
+   const observations=m.observations?.map(a=>a.map(q=>new Uint8Array(q)));
+   const report=await NuvellRecognitionMixed.runRGB({crops,observations,revision:m.revision,cv,
+    loadGroup:element=>NuvellRecognitionAssets.load(base,element,m.revision),
+    onProgress:p=>self.postMessage({id,type:'progress',...p})});
+   self.postMessage({id,type:'result',report});
   }else if(m.type==='run'){
    if(!current||m.revision!==current.gallery.revision||m.element!==current.gallery.element)throw Error('gallery not loaded or changed');
    if(!Array.isArray(m.crops)||m.crops.length!==m.count||m.count<1||m.count>2000)throw Error('invalid crop count');

@@ -12,7 +12,7 @@ function inspect(slot){
  const a=[...slot.images].sort((x,y)=>y.score-x.score||ORDER.indexOf(x.element)-ORDER.indexOf(y.element));
  const strong=a[0].score>=.85&&a[0].score-a[1].score>=.12;
  // A badge alone is not a trusted anchor; require independent image agreement.
- return {missing:false,badge,winner:a[0].element,strong,anchor:strong&&badge===a[0].element?a[0].element:null,images:a};
+ return {missing:false,badge,winner:a[0].element,strong,anchor:strong&&!slot.badgeConflict&&badge===a[0].element?a[0].element:null,images:a};
 }
 function plan(input){
  if(!Array.isArray(input)||!input.length)throw Error('empty mixed batch');
@@ -26,7 +26,7 @@ function plan(input){
   const possible=ORDER.slice(l,h+1);
   let element=null,reason='attribute_ambiguous';
   if(r.missing)reason='occluded_capture';
-  else if(!possible.includes(r.winner)||(r.badge!==null&&!possible.includes(r.badge))||(r.badge!==null&&r.badge!==r.winner))reason='attribute_evidence_conflict';
+  else if(input[i]?.badgeConflict||!possible.includes(r.winner)||(r.badge!==null&&!possible.includes(r.badge))||(r.badge!==null&&r.badge!==r.winner))reason='attribute_evidence_conflict';
   else if(r.anchor){element=r.anchor;reason='badge_image_agreement'}
   else if(possible.length===1){element=possible[0];reason='order_supported_image_winner'}
   // For an uncertain boundary, require strong image separation AND badge
@@ -63,5 +63,45 @@ async function recognize({evidence,runGroup,revision}){
  const counts={},mappingCounts={};for(const s of mapping){counts[s.decision]=(counts[s.decision]||0)+1;mappingCounts[s.mappingDecision]=(mappingCounts[s.mappingDecision]||0)+1}
  return {status:'experimental_review_only',autoRegister:false,expectedElement:'mixed',expectedAcquisition:'gacha',terminalRevision:revision,attributeOrder:ORDER.slice(),attributePlan:p,groups,results,registrationReview:{slots:mapping,counts,mappingCounts,autoRegister:false}};
 }
-root.NuvellRecognitionMixed=Object.freeze({ORDER,plan,recognize});
+// Experimental complete cross-attribute probe; sequential loading avoids
+// retaining all five decompressed reference galleries at once.
+async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{}}){
+ if(!Array.isArray(crops)||!crops.length||typeof loadGroup!=='function'||!revision)throw Error('invalid mixed inputs');
+ if(observations!==undefined&&(!Array.isArray(observations)||observations.length!==crops.length))throw Error('invalid badge observation count');
+ const evidence=crops.map((q,i)=>{
+  if(q===null)return null;
+  const b=root.NuvellRecognitionBadge.combine(observations?.[i]??[q]);
+  return {badge:b.element,badgeConflict:b.conflict,badgeEvidence:b.evidence,images:[]};
+ });
+ for(const element of ORDER){
+  const g=await loadGroup(element);
+  if(g.gallery.element!==element||g.gallery.revision!==revision)throw Error('mixed gallery revision mismatch');
+  const ids=new Set(g.gallery.refs.map(r=>r.dexNo));
+  for(let i=0;i<crops.length;i++){
+   if(crops[i]===null)continue;
+   const rough=root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,30);
+   const pool=new Set(rough.map(r=>r.dexNo));
+   for(const n of [...pool])for(const m of g.neighbors[n]||[])if(ids.has(m))pool.add(m);
+   let top=null;
+   for(const n of pool){
+    if(!ids.has(n))throw Error('cross attribute probe contamination');
+    const score=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),'tile');
+    if(!Number.isFinite(score))throw Error('invalid attribute image score');
+    if(!top||score>top.score||score===top.score&&n<top.dexNo)top={element,dexNo:n,score};
+   }
+   if(!top)throw Error('empty attribute image evidence');
+   evidence[i].images.push(top);
+   onProgress({phase:'attribute-probe',element,done:i+1,total:crops.length});
+  }
+ }
+ return evidence;
+}
+async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{}}){
+ const evidence=await probe({crops,observations,revision,loadGroup,cv,onProgress});
+ return recognize({evidence,revision,runGroup:async(element,indices)=>{
+  const g=await loadGroup(element);
+  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),onProgress:p=>onProgress({...p,element})});
+ }});
+}
+root.NuvellRecognitionMixed=Object.freeze({ORDER,plan,recognize,probe,runRGB});
 })(globalThis);
