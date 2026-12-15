@@ -75,4 +75,28 @@ class OrderTest(unittest.TestCase):
             with self.assertRaises(ValueError):apply_weak_image_retry(p[1],other,[r(90,.94),r(95,.4)],w)
         primary['reasons'].append('initial_anchor_conflict')
         self.assertFalse(may_retry_weak_image(primary))
+    def test_unknown_attribute_competitor_is_not_hidden(self):
+        c=[[r(100,.96),r(99,.2)],[r(90,.94),r(91,.99,None)],[r(80,.96),r(79,.2)]]
+        windows,consistent=anchor_ranges(c)
+        self.assertTrue(consistent)
+        self.assertIn(1,windows)
+        p=ordered_proposals(c)
+        self.assertEqual(p[1]['imageTop']['dexNo'],91)
+        self.assertIn('unknown_image_attribute',p[1]['reasons'])
+        self.assertFalse(recheck_result(p[1],[r(90,.98),r(89,.1)],recheck_windows(p)[1])['passesExperimentalDoubleCheck'])
+        good=ordered_proposals([[r(90,.96),r(89,.2)]])[0]
+        for competitor in (r(91,.99,None),r(91,.92,'不明')):
+            x=recheck_result(good,[r(90,.96),competitor],((-1,0),(5,0)))
+            self.assertFalse(x['passesExperimentalDoubleCheck'])
+            self.assertFalse(may_retry_weak_image(x))
+    def test_nonfinite_competitor_blocks_pass(self):
+        c=[[r(90,.96),r(89,.2),r(91,float('nan'))]]
+        self.assertIn(0,anchor_ranges(c)[0])
+        p=ordered_proposals(c)[0]
+        self.assertIn('invalid_image_score',p['reasons'])
+        good=ordered_proposals([[r(90,.96),r(89,.2)]])[0]
+        x=recheck_result(good,[r(90,.96),r(89,.2),r(91,float('inf'))],((-1,0),(5,0)))
+        self.assertIn('second_invalid_image_score',x['reasons'])
+        self.assertFalse(x['passesExperimentalDoubleCheck'])
+        self.assertFalse(may_retry_weak_image(x))
 if __name__=='__main__':unittest.main()

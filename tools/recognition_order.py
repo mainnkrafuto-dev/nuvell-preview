@@ -8,12 +8,18 @@ def order_key(row):
     return (ELEMENT_ORDER[row['element']],-row['dexNo'])
 
 def ranked(candidates):
-    return sorted((r for r in candidates if r.get('element') in ELEMENT_ORDER and isfinite(r['precise'])),key=lambda r:(-r['precise'],r['dexNo']))
+    return sorted((r for r in candidates if isfinite(r['precise'])),key=lambda r:(-r['precise'],r['dexNo']))
+
+def valid_order(row):
+    return row is not None and row.get('element') in ELEMENT_ORDER
+
+def invalid_scores(candidates):
+    return any(not isfinite(r['precise']) for r in candidates)
 
 def anchor_ranges(results, floor=.85, margin=.12):
     """Provisional two-sided retrieval windows. Never remove original candidates."""
     lists=[ranked(r) for r in results]
-    anchors=[(i,c[0]) for i,c in enumerate(lists) if len(c)>=2 and c[0]['precise']>=floor and c[0]['precise']-c[1]['precise']>=margin]
+    anchors=[(i,c[0]) for i,c in enumerate(lists) if len(c)>=2 and valid_order(c[0]) and not invalid_scores(results[i]) and c[0]['precise']>=floor and c[0]['precise']-c[1]['precise']>=margin]
     # A conflicting anchor makes the whole sequence untrustworthy for narrowing.
     if any(order_key(a)>order_key(b) for (_,a),(_,b) in zip(anchors,anchors[1:])):
         return {},False
@@ -32,7 +38,7 @@ def ordered_proposals(results, proposal_floor=.75, image_floor=.85, margin=.12):
     Low or conflicting image evidence stays review-only even if order agrees.
     """
     lists=[ranked(r) for r in results]
-    keys=sorted({order_key(r) for rs in lists for r in rs if r['precise']>proposal_floor})
+    keys=sorted({order_key(r) for rs in lists for r in rs if valid_order(r) and r['precise']>proposal_floor})
     positions={k:i+1 for i,k in enumerate(keys)}; tree=[(0.,-1)]*(len(keys)+1);nodes=[]
     def query(k):
         best=(0.,-1)
@@ -47,7 +53,7 @@ def ordered_proposals(results, proposal_floor=.75, image_floor=.85, margin=.12):
     for i,rs in enumerate(lists):
         updates=[]
         for r in rs:
-            if r['precise']<=proposal_floor:continue
+            if not valid_order(r) or r['precise']<=proposal_floor:continue
             k=positions[order_key(r)]; prior,parent=query(k);idx=len(nodes)
             nodes.append((i,r,parent));updates.append((k,(prior+r['precise']-proposal_floor,idx)))
         # Do not chain two candidates from the same physical slot.
@@ -59,6 +65,8 @@ def ordered_proposals(results, proposal_floor=.75, image_floor=.85, margin=.12):
     for i,rs in enumerate(lists):
         r=selected.get(i);top=rs[0] if rs else None
         reasons=[]
+        if invalid_scores(results[i]):reasons.append('invalid_image_score')
+        if top is not None and not valid_order(top):reasons.append('unknown_image_attribute')
         if r is None:reasons.append('sequence_gap')
         elif top['dexNo']!=r['dexNo']:reasons.append('order_conflicts_with_image')
         if not top or top['precise']<image_floor:reasons.append('weak_image')
@@ -89,7 +97,9 @@ def recheck_result(provisional, verified, bounds, expected_element=None, floor=.
     reasons=list(provisional['reasons'])
     lo,hi=bounds
     if not first or not top or first['dexNo']!=top['dexNo']:reasons.append('second_image_disagreement')
-    if not top or not lo<=order_key(top)<=hi:reasons.append('second_order_conflict')
+    if invalid_scores(verified):reasons.append('second_invalid_image_score')
+    if top is not None and not valid_order(top):reasons.append('second_unknown_image_attribute')
+    if not valid_order(top) or not lo<=order_key(top)<=hi:reasons.append('second_order_conflict')
     if expected_element is not None and (not top or top['element']!=expected_element):reasons.append('attribute_conflict')
     if not top or top['precise']<floor:reasons.append('second_weak_image')
     if len(scores)<2 or scores[0]['precise']-scores[1]['precise']<margin:reasons.append('second_ambiguous_image')
