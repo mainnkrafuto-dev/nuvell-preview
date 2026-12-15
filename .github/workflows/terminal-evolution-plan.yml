@@ -21,6 +21,10 @@ on:
       - 'tools/test-recognition-rows.py'
       - 'tools/recognition_mapping.py'
       - 'tools/test-recognition-mapping.py'
+      - 'recognition-coarse.js'
+      - 'recognition-coarse-worker.js'
+      - 'tools/build-browser-parity.py'
+      - 'tests/recognition-coarse.test.cjs'
       - 'tools/test-recognition-index.py'
       - 'tools/test-provisional-catalog.py'
       - 'tools/build-character-classification.py'
@@ -261,6 +265,15 @@ jobs:
           git rev-parse HEAD > recognition-output/preview-commit.txt
           git -C recognition-collector rev-parse HEAD > recognition-output/collector-commit.txt
           git -C recognition-base rev-parse HEAD > recognition-output/base-commit.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare browser coarse recognition with Python
+        env:
+          OPENBLAS_NUM_THREADS: '2'
+        run: |
+          python tools/build-browser-parity.py recognition-output
+          node tests/recognition-coarse.test.cjs recognition-output
       - name: Audit recognition-to-terminal mapping
         run: |
           python tools/recognition-match.py recognition-output --mapping-audit > recognition-output/mapping-audit.json

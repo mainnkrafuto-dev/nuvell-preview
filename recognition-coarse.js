@@ -1,0 +1,68 @@
+/* Experimental browser coarse recognition. Pure RGB math, no ownership or network. */
+(function(root){'use strict';
+const ELEMENTS={'火':'fire','水':'water','木':'wood','光':'light','闇':'dark'};
+const MASK=[],INNER=[];
+for(let y=0;y<12;y++)for(let x=0;x<12;x++){const i=(y*12+x)*3;if(!((y<2&&x<2)||(y>=10&&x<2)||(y<2&&x>=10)))for(let c=0;c<3;c++)MASK.push(i+c);if(x>=2&&x<10&&y>=2&&y<10)for(let c=0;c<3;c++)INNER.push(i+c)}
+const round=x=>{const f=Math.floor(x);return x-f===.5?f+(f%2):Math.round(x)};
+function variants(rect){
+ const out=[];
+ for(const scale of [.87,1,1.12,1.25,1.38,1.48])for(const dx of [-.10,-.05,0,.05,.10])for(const dy of [-.10,-.05,0,.05,.10]){
+  const cx=(rect[0]+rect[2])/2+dx,cy=(rect[1]+rect[3])/2+dy,hx=(rect[2]-rect[0])*scale/2,hy=(rect[3]-rect[1])*scale/2;
+  const v=[cx-hx,cy-hy,cx+hx,cy+hy];if(v.every(x=>x>=0&&x<=1))out.push(v);
+ }return out;
+}
+function weights(start,end,size){
+ const scale=(end-start)/size,support=Math.max(1,scale),out=[];
+ for(let i=0;i<size;i++){const center=start+(i+.5)*scale;let sum=0;const a=[];
+  for(let j=Math.max(start,Math.floor(center-support+.5));j<Math.min(end,Math.floor(center+support+.5));j++){const v=Math.max(0,1-Math.abs(j+.5-center)/support);if(v){a.push([j,v]);sum+=v}}
+  out.push(a.map(([j,v])=>[j,v/sum]));
+ }return out;
+}
+function resizeCrop(rgb,width,height,rect){
+ if(!(rgb instanceof Uint8Array)||rgb.length!==width*height*3||!Number.isInteger(width)||!Number.isInteger(height)||width<32||height<32)throw Error('invalid RGB crop');
+ const [x0,y0,x1,y1]=rect.map((x,i)=>round(x*(i%2?height:width)));
+ if(x1<=x0||y1<=y0)throw Error('empty feature crop');
+ const wx=weights(x0,x1,12),wy=weights(y0,y1,12),tmp=new Uint8Array((y1-y0)*36),out=new Uint8Array(432);
+ for(let y=y0;y<y1;y++)for(let x=0;x<12;x++)for(let c=0;c<3;c++){let v=0;for(const [j,a] of wx[x])v+=rgb[(y*width+j)*3+c]*a;tmp[(y-y0)*36+x*3+c]=Math.round(v)}
+ for(let y=0;y<12;y++)for(let x=0;x<36;x++){let v=0;for(const [j,a] of wy[y])v+=tmp[(j-y0)*36+x]*a;out[y*36+x]=Math.round(v)}
+ return out;
+}
+function vector(data,mask){
+ const raw=Float32Array.from(mask,i=>data[i]);let mean=0,sq=0;
+ for(const x of raw){mean+=x;sq+=x*x}mean/=raw.length;sq/=raw.length;
+ let ss=0;for(const x of raw)ss+=(x-mean)**2;
+ const d=Math.max(Math.sqrt(ss),1e-5);
+ return {raw,normalized:Float32Array.from(raw,x=>(x-mean)/d),sq};
+}
+function dot(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}
+function createGallery(manifest,element,rows,bytes){
+ if(manifest?.schema!==1||manifest.feature?.algorithm!=='central-rgb12-multicrop-v1'||manifest.feature.stride!==1296||!manifest.terminalRevision||!ELEMENTS[element])throw Error('invalid recognition manifest');
+ const shard=manifest.shards.find(x=>x.key===ELEMENTS[element]+'-gacha');
+ if(!shard||!Array.isArray(rows)||rows.length!==shard.count||!rows.length||!(bytes instanceof Uint8Array)||bytes.length!==rows.length*1296)throw Error('invalid gallery size');
+ const seen=new Set(),refs=rows.map((row,i)=>{
+  if(!Number.isSafeInteger(row.dexNo)||row.dexNo<=0||seen.has(row.dexNo)||row.element!==element||row.acquisition!=='gacha'||row.offset!==i*1296)throw Error('invalid gallery identity');seen.add(row.dexNo);
+  const a=bytes.subarray(i*1296+432,i*1296+864);return {dexNo:row.dexNo,main:vector(a,MASK),inner:vector(a,INNER)};
+ });
+ return {element,revision:manifest.terminalRevision,rect:manifest.feature.crops[1],refs};
+}
+async function verifiedGallery(manifest,element,rows,bytes){
+ const shard=manifest.shards?.find(x=>x.key===ELEMENTS[element]+'-gacha');
+ if(!shard||!root.crypto?.subtle)throw Error('gallery verification unavailable');
+ const digest=Array.from(new Uint8Array(await root.crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+ if(digest!==shard.sha256)throw Error('gallery checksum mismatch');
+ return createGallery(manifest,element,rows,bytes);
+}
+function rankFeatures(gallery,features,limit=30){
+ if(!Array.isArray(features)||!features.length||features.some(a=>a.length!==432)||!Number.isInteger(limit)||limit<1)throw Error('invalid feature query');
+ const qs=features.map(a=>({main:vector(a,MASK),inner:vector(a,INNER)}));
+ const out=gallery.refs.map(ref=>{
+  let best=-Infinity;for(const q of qs){
+   const c=dot(q.main.normalized,ref.main.normalized),c2=dot(q.inner.normalized,ref.inner.normalized);
+   const ms=Math.max(q.main.sq+ref.main.sq-2*dot(q.main.raw,ref.main.raw)/q.main.raw.length,0);
+   best=Math.max(best,.7*c+.3*c2-.15*Math.sqrt(ms)/75);
+  }return {dexNo:ref.dexNo,coarse:best}
+ });return out.sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,limit);
+}
+function rankRGB(gallery,rgb,w,h,limit=30){return rankFeatures(gallery,variants(gallery.rect).map(v=>resizeCrop(rgb,w,h,v)),limit)}
+root.NuvellRecognitionCoarse=Object.freeze({variants,resizeCrop,createGallery,verifiedGallery,rankFeatures,rankRGB});
+})(globalThis);
