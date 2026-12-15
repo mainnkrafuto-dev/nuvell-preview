@@ -10,6 +10,8 @@ on:
       - 'tests/recognition-review.test.cjs'
       - 'tests/recognition-review-browser.test.cjs'
       - 'recognition-review.html'
+      - 'recognition-capture.html'
+      - 'tests/recognition-capture-browser.test.cjs'
       - 'tests/catalog-browser.test.cjs'
       - 'tests/character-*.cjs'
       - '.github/workflows/team-regression.yml'
@@ -57,3 +59,4 @@ jobs:
           node tests/team-browser.test.cjs
           node tests/catalog-browser.test.cjs
           node tests/recognition-review-browser.test.cjs
+          node tests/recognition-capture-browser.test.cjs
