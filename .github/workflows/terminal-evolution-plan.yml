@@ -13,6 +13,8 @@ on:
       - 'tools/apply-terminal-update.py'
       - 'tools/build-terminal-search.py'
       - 'tools/stage-terminal-images.py'
+      - 'tools/build-recognition-index.py'
+      - 'tools/test-recognition-index.py'
       - 'tools/test-provisional-catalog.py'
       - 'tools/build-character-classification.py'
       - 'terminal-catalog.js'
@@ -194,3 +196,63 @@ jobs:
             terminal-names.json
             classification-audit.json
             terminal-output/
+
+  recognition-index:
+    # Experimental artifact only. Does not gate or write the app catalog.
+    needs: audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mainnkrafuto-dev/nuvell-collector
+          ref: main
+          path: recognition-collector
+          sparse-checkout: |
+            catalog/full/characters
+            catalog/latest-state/characters
+            catalog/images
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: mainnkrafuto-dev/nuvell
+          ref: main
+          path: recognition-base
+          sparse-checkout: |
+            catalog/icons
+            catalog/branches
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow
+      - run: python tools/test-recognition-index.py
+      - name: Build all-form recognition snapshot
+        run: |
+          python tools/build-recognition-index.py catalog/terminal-candidate recognition-collector/catalog recognition-base/catalog catalog/manual recognition-output
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('recognition-output/manifest.json')
+          m=json.loads(p.read_text())
+          assert m['counts']['indexed']==sum(x['count'] for x in m['shards'])
+          assert m['counts']['indexed']>0
+          print(json.dumps(m['counts'],ensure_ascii=False))
+          PY
+          git rev-parse HEAD > recognition-output/preview-commit.txt
+          git -C recognition-collector rev-parse HEAD > recognition-output/collector-commit.txt
+          git -C recognition-base rev-parse HEAD > recognition-output/base-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recognition-index
+          path: recognition-output/
+          if-no-files-found: error
+          retention-days: 30
