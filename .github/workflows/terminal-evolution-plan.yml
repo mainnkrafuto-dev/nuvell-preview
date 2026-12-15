@@ -28,6 +28,8 @@ on:
       - 'recognition-assets.js'
       - 'recognition-worker.js'
       - 'recognition-mixed.js'
+      - 'recognition-staged.js'
+      - 'tests/recognition-staged.test.cjs'
       - 'recognition-badge.js'
       - 'tests/recognition-badge.test.cjs'
       - 'tests/recognition-mixed.test.cjs'
@@ -299,6 +301,7 @@ jobs:
         run: |
           node tests/recognition-mixed.test.cjs
           node tests/recognition-badge.test.cjs
+          node tests/recognition-staged.test.cjs
       - name: Audit recognition-to-terminal mapping
         run: |
           python tools/recognition-match.py recognition-output --mapping-audit > recognition-output/mapping-audit.json

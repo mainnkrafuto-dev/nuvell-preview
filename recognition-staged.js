@@ -1,0 +1,148 @@
+/* Attribute-first experimental recognition. The exhaustive five-gallery
+ * path remains available for comparison. Never write ownership. */
+(function(root){'use strict';
+const order=root.NuvellRecognitionMixed.ORDER,valid=e=>order.includes(e);
+const key=r=>[order.indexOf(r.element),-r.dexNo],cmp=(a,b)=>a[0]-b[0]||a[1]-b[1];
+const inside=(r,b)=>cmp(b[0],key(r))<=0&&cmp(key(r),b[1])<=0;
+const rank=a=>[...a].sort((x,y)=>y.score-x.score||x.dexNo-y.dexNo);
+const strong=a=>a.length>=2&&a[0].score>=.85&&a[0].score-a[1].score>=.12;
+async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{}}){
+ if(!Array.isArray(crops)||!crops.length||!revision||typeof loadGroup!=='function')throw Error('invalid staged inputs');
+ if(observations!==undefined&&(!Array.isArray(observations)||observations.length!==crops.length))throw Error('invalid observations');
+ const badge=crops.map((q,i)=>{
+  if(q===null)return null;
+  if(!(q instanceof Uint8Array)||q.length!==106*106*3)throw Error('invalid normalized crop');
+  const b=root.NuvellRecognitionBadge.combine(observations?.[i]??[q]);
+  return {badge:b.element,badgeConflict:b.conflict,badgeEvidence:b.evidence};
+ });
+ const hints=root.NuvellRecognitionMixed.badgeBounds(badge),memo=new Map();
+ const stats={initialTile:0,boundaryTile:0,boundaryVerify:0,initialRank:0,boundaryRank:0,assignedBeforeBoundary:0,boundaryJobs:0,fallback:null};
+ const slots=badge.map((b,i)=>({slot:i,element:null,possible:hints[i].possible,reason:b?'attribute_ambiguous':'occluded_capture',evidence:b,badgeBounds:hints[i]}));
+ const guessed=badge.map((b,i)=>b&&!b.badgeConflict?(b.badge??hints[i].suggested):null);
+ const fallback=async reason=>{
+  stats.fallback=reason;
+  const r=await root.NuvellRecognitionMixed.runRGB({crops,observations,revision,loadGroup,cv,onProgress});
+  return {...r,recognitionStrategy:'exhaustive_fallback',stagedStats:stats};
+ };
+ const seen=badge.map(b=>b&&!b.badgeConflict?b.badge:null).filter(Boolean);
+ if(seen.some((e,i)=>i&&order.indexOf(seen[i-1])>order.indexOf(e)))return fallback('badge_order_conflict');
+ async function group(element){
+  const g=await loadGroup(element);
+  if(g.gallery.element!==element||g.gallery.revision!==revision)throw Error('staged gallery revision mismatch');
+  const ids=new Set(g.gallery.refs.map(r=>r.dexNo));
+  if(!ids.size||ids.size!==g.gallery.refs.length)throw Error('invalid staged gallery');
+  return {g,ids};
+ }
+ async function evaluate(g,ids,i,domain,phase){
+  const element=g.gallery.element,k=element+':'+i;
+  let entry=memo.get(k);
+  if(!entry){
+   const rough=root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,30);
+   if(!rough.length||rough.some(r=>!ids.has(r.dexNo)))throw Error('invalid staged ranking');
+   entry={scores:new Map(),prior:rough.map(r=>r.dexNo)};memo.set(k,entry);stats[phase+'Rank']++;
+  }
+  const pool=new Set([...entry.prior,...entry.scores.keys(),...domain]);
+  for(const n of [...pool])for(const m of g.neighbors[n]||[])if(ids.has(m))pool.add(m);
+  for(const n of pool){
+   if(!ids.has(n))throw Error('candidate outside gallery');
+   if(entry.scores.has(n))continue;
+   const s=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),'tile');
+   if(!Number.isFinite(s))throw Error('invalid staged tile score');
+   entry.scores.set(n,s);stats[phase+'Tile']++;
+  }
+  return rank([...entry.scores].map(([dexNo,score])=>({element,dexNo,score})));
+ }
+ const initial=Array(crops.length).fill(null);
+ for(const element of order){
+  const indices=guessed.flatMap((e,i)=>e===element?[i]:[]);
+  if(!indices.length)continue;
+  const {g,ids}=await group(element);
+  for(const i of indices){
+   initial[i]=await evaluate(g,ids,i,[],'initial');
+   onProgress({phase:'attribute-first',element,slot:i});
+  }
+ }
+ // Only strong image matches with independently observed badges anchor
+ // the frozen global original-dex sequence. Inferred badges cannot anchor.
+ const anchors=initial.flatMap((rs,i)=>rs&&strong(rs)&&badge[i].badge===rs[0].element?[{slot:i,...rs[0]}]:[]);
+ if(!anchors.length)return fallback('no_trusted_dex_anchors');
+ if(anchors.some((a,i)=>i&&cmp(key(anchors[i-1]),key(a))>0))return fallback('dex_anchor_conflict');
+ const anchorSlots=new Set(anchors.map(a=>a.slot)),jobs=new Map();
+ for(const s of slots){
+  const i=s.slot;if(!badge[i])continue;
+  const l=anchors.filter(a=>a.slot<i).at(-1),r=anchors.find(a=>a.slot>i);
+  const bounds=[l?key(l):[-1,0],r?key(r):[5,0]];
+  const possible=order.filter((e,k)=>k>=bounds[0][0]&&k<=bounds[1][0]);
+  s.possible=possible;s.originalDexBounds=bounds;
+  if(anchorSlots.has(i)){
+   s.element=initial[i][0].element;s.reason='badge_image_agreement';
+  }else if(possible.length===1&&!badge[i].badgeConflict&&(!badge[i].badge||badge[i].badge===possible[0])){
+   // Unique attribute from trusted neighbors; character identity remains
+   // subject to the unchanged attribute-specific recognition pipeline.
+   s.element=possible[0];s.reason='order_supported_attribute';
+  }else if(initial[i]&&strong(initial[i])&&!badge[i].badgeConflict&&badge[i].badge===initial[i][0].element&&inside(initial[i][0],bounds)){
+   s.element=initial[i][0].element;s.reason='badge_image_agreement';
+  }else{
+   jobs.set(i,{bounds,possible,all:new Map(),domain:new Set(),verified:new Map()});
+  }
+  if(s.element)stats.assignedBeforeBoundary++;
+ }
+ stats.boundaryJobs=jobs.size;
+ // Process only the deferred slots in their possible attribute ranges.
+ // Preserve all previously compared competitors, even outside the interval.
+ for(const element of order){
+  const active=[...jobs].filter(([i,j])=>j.possible.includes(element)||memo.has(element+':'+i));
+  if(!active.length)continue;
+  const {g,ids}=await group(element);
+  for(const [i,j] of active){
+   const domain=g.gallery.refs.filter(r=>inside({element,dexNo:r.dexNo},j.bounds)).map(r=>r.dexNo);
+   for(const n of domain)j.domain.add(n);
+   const rs=await evaluate(g,ids,i,domain,'boundary');
+   for(const r of rs){if(j.all.has(r.dexNo))throw Error('duplicate boundary identity');j.all.set(r.dexNo,r)}
+   onProgress({phase:'boundary-range',element,slot:i});
+  }
+ }
+ const eligible=new Map();
+ for(const [i,j] of jobs){
+  const all=rank(j.all.values()),within=all.filter(r=>j.domain.has(r.dexNo)),candidate=within[0]??null;
+  const d={bounds:j.bounds,rangeSize:j.domain.size,compared:all.length,candidate,rangeMargin:within.length>1?candidate.score-within[1].score:null,globalMargin:all.length>1?all[0].score-all[1].score:null,outsideTop:all.find(r=>!j.domain.has(r.dexNo))??null,passed:false,reason:'boundary_image_ambiguous'};
+  slots[i].boundaryEvidence=d;
+  if(candidate&&all[0].dexNo===candidate.dexNo&&strong(all)&&!badge[i].badgeConflict&&(!badge[i].badge||badge[i].badge===candidate.element))eligible.set(i,j);
+ }
+ for(const element of order){
+  const active=[...eligible].filter(([,j])=>[...j.all.values()].some(r=>r.element===element));
+  if(!active.length)continue;
+  const {g,ids}=await group(element);
+  for(const [i,j] of active){
+   for(const r of j.all.values())if(r.element===element){
+    if(!ids.has(r.dexNo))throw Error('boundary reference changed');
+    const s=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(r.dexNo),'verify');
+    if(!Number.isFinite(s))throw Error('invalid boundary verify score');
+    j.verified.set(r.dexNo,{...r,score:s});stats.boundaryVerify++;
+   }
+   onProgress({phase:'boundary-verify',element,slot:i});
+  }
+ }
+ for(const [i,j] of eligible){
+  if(j.verified.size!==j.all.size)throw Error('incomplete boundary verification');
+  const all=rank(j.verified.values()),d=slots[i].boundaryEvidence;
+  d.secondImageTop=all[0];d.secondMargin=all.length>1?all[0].score-all[1].score:null;
+  d.passed=strong(all)&&all[0].dexNo===d.candidate.dexNo&&inside(all[0],j.bounds);
+  d.reason=d.passed?'boundary_range_agreement':'boundary_final_disagreement';
+  if(d.passed){slots[i].element=all[0].element;slots[i].reason=d.reason}
+ }
+ // Guard against multiple deferred solutions whose order conflicts.
+ const assigned=slots.filter(s=>s.element);
+ if(assigned.some((s,i)=>i&&order.indexOf(assigned[i-1].element)>order.indexOf(s.element)))return fallback('staged_attribute_order_conflict');
+ const prepared={consistent:true,anchors,slots};
+ const report=await root.NuvellRecognitionMixed.recognize({evidence:badge,revision,prepared,runGroup:async(element,indices)=>{
+  const {g}=await group(element);
+  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence:indices.map(i=>memo.get(element+':'+i)),onProgress:p=>onProgress({...p,element})});
+ }});
+ // Any discovered sequence or identity contradiction must not be silently
+ // accepted. The exhaustive strategy remains the fail-closed comparison path.
+ if(report.results.some(r=>r.reasons?.includes('mixed_dex_order_conflict')||r.reasons?.includes('boundary_identity_conflict')))return fallback('staged_identity_order_conflict');
+ return {...report,recognitionStrategy:'attribute_first_experimental',stagedStats:stats};
+}
+root.NuvellRecognitionStaged=Object.freeze({runRGB});
+})(globalThis);

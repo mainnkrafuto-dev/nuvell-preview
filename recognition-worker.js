@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js');
+importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js','recognition-staged.js');
 const base=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null;
 async function opencv(){
@@ -39,7 +39,10 @@ self.onmessage=async({data:m})=>{
    current=null;const {cv}=await opencv();
    const crops=m.crops.map(q=>q===null?null:new Uint8Array(q));
    const observations=m.observations?.map(a=>a.map(q=>new Uint8Array(q)));
-   const report=await NuvellRecognitionMixed.runRGB({crops,observations,revision:m.revision,cv,
+   const strategy=m.strategy??'attribute-first';
+   if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
+   const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
+   const report=await engine.runRGB({crops,observations,revision:m.revision,cv,
     loadGroup:element=>NuvellRecognitionAssets.load(base,element,m.revision),
     onProgress:p=>self.postMessage({id,type:'progress',...p})});
    self.postMessage({id,type:'result',report});
