@@ -14,11 +14,23 @@ function inspect(slot){
  // A badge alone is not a trusted anchor; require independent image agreement.
  return {missing:false,badge,winner:a[0].element,strong,anchor:strong&&!slot.badgeConflict&&badge===a[0].element?a[0].element:null,images:a};
 }
+// Badge-only bounds are a provisional retrieval hint, not a trusted image anchor.
+function badgeBounds(input){
+ const anchors=input.map((x,i)=>x&&!x.badgeConflict&&valid(x.badge)?{i,e:x.badge}:null).filter(Boolean);
+ const consistent=!anchors.some((a,i)=>i&&ORDER.indexOf(anchors[i-1].e)>ORDER.indexOf(a.e));
+ return input.map((x,i)=>{
+  if(!consistent)return {possible:ORDER.slice(),suggested:null};
+  let l=0,h=4;
+  for(const a of anchors){if(a.i<i)l=ORDER.indexOf(a.e);else if(a.i>i){h=ORDER.indexOf(a.e);break}}
+  const possible=ORDER.slice(l,h+1);
+  return {possible,suggested:x&&!x.badgeConflict&&x.badge==null&&l===h?ORDER[l]:null};
+ });
+}
 function plan(input){
  if(!Array.isArray(input)||!input.length)throw Error('empty mixed batch');
- const ev=input.map(inspect),anchors=ev.map((r,i)=>r.anchor?{slot:i,element:r.anchor}:null).filter(Boolean);
+ const provisional=badgeBounds(input),ev=input.map(inspect),anchors=ev.map((r,i)=>r.anchor?{slot:i,element:r.anchor}:null).filter(Boolean);
  const consistent=!anchors.some((a,i)=>i&&ORDER.indexOf(anchors[i-1].element)>ORDER.indexOf(a.element));
- if(!consistent)return {consistent:false,anchors,slots:ev.map((r,slot)=>({slot,element:null,possible:ORDER.slice(),reason:r.missing?'occluded_capture':'attribute_anchor_conflict',evidence:r}))};
+ if(!consistent)return {consistent:false,anchors,slots:ev.map((r,slot)=>({slot,element:null,possible:ORDER.slice(),reason:r.missing?'occluded_capture':'attribute_anchor_conflict',evidence:r,badgeBounds:provisional[slot]}))};
  const slots=ev.map((r,i)=>{
   // Leave this slot out: it cannot use its own anchor to prove itself.
   let l=0,h=4;
@@ -32,7 +44,7 @@ function plan(input){
   // For an uncertain boundary, require strong image separation AND badge
   // agreement before assigning. Missing/covered badge may remain unresolved.
   // No requirement that all five elements occur, and same row may span them.
-  return {slot:i,element,possible,reason,evidence:r};
+  return {slot:i,element,possible,reason,evidence:r,badgeBounds:provisional[i]};
  });
  // Provisional non-anchor decisions must also respect the global hard order.
  // Reject conflicts, never repair them by silently changing an attribute.
@@ -65,7 +77,7 @@ async function recognize({evidence,runGroup,revision}){
 }
 // Experimental complete cross-attribute probe; sequential loading avoids
 // retaining all five decompressed reference galleries at once.
-async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{}}){
+async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{},memo=null}){
  if(!Array.isArray(crops)||!crops.length||typeof loadGroup!=='function'||!revision)throw Error('invalid mixed inputs');
  if(observations!==undefined&&(!Array.isArray(observations)||observations.length!==crops.length))throw Error('invalid badge observation count');
  const evidence=crops.map((q,i)=>{
@@ -79,29 +91,33 @@ async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{}
   const ids=new Set(g.gallery.refs.map(r=>r.dexNo));
   for(let i=0;i<crops.length;i++){
    if(crops[i]===null)continue;
-   const rough=root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,30);
-   const pool=new Set(rough.map(r=>r.dexNo));
+   const rough=root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,memo?ids.size:30);
+   const pool=new Set(rough.slice(0,30).map(r=>r.dexNo));
+   const cached={ranking:rough,scores:new Map()};
    for(const n of [...pool])for(const m of g.neighbors[n]||[])if(ids.has(m))pool.add(m);
    let top=null;
    for(const n of pool){
     if(!ids.has(n))throw Error('cross attribute probe contamination');
     const score=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),'tile');
     if(!Number.isFinite(score))throw Error('invalid attribute image score');
+    if(memo)cached.scores.set(n,score);
     if(!top||score>top.score||score===top.score&&n<top.dexNo)top={element,dexNo:n,score};
    }
    if(!top)throw Error('empty attribute image evidence');
    evidence[i].images.push(top);
+   if(memo)memo.set(element+':'+i,cached);
    onProgress({phase:'attribute-probe',element,done:i+1,total:crops.length});
   }
  }
  return evidence;
 }
 async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{}}){
- const evidence=await probe({crops,observations,revision,loadGroup,cv,onProgress});
+ const memo=new Map();
+ const evidence=await probe({crops,observations,revision,loadGroup,cv,onProgress,memo});
  return recognize({evidence,revision,runGroup:async(element,indices)=>{
   const g=await loadGroup(element);
-  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),onProgress:p=>onProgress({...p,element})});
+  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence:indices.map(i=>memo.get(element+':'+i)),onProgress:p=>onProgress({...p,element})});
  }});
 }
-root.NuvellRecognitionMixed=Object.freeze({ORDER,plan,recognize,probe,runRGB});
+root.NuvellRecognitionMixed=Object.freeze({ORDER,badgeBounds,plan,recognize,probe,runRGB});
 })(globalThis);

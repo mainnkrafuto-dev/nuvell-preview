@@ -142,14 +142,15 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
  }
  return {status:'experimental_review_only',autoRegister:false,expectedElement:element,expectedAcquisition:'gacha',gallerySize:gallery.length,anchorOrderConsistent:win.consistent,rangeSizes:expanded,terminalRevision:revision,registrationReview:registration(checked,byDex),recognitionStages:{candidateIdentified:candidates.filter(Boolean).length,rangeWinnerAgrees:Object.values(ev).filter(x=>x.rangeWinnerAgrees).length,rangeSeparated:Object.values(ev).filter(x=>x.rangeSeparated).length,rangeSingletons:Object.values(ev).filter(x=>x.singleCandidate).length,headTailConsistent:dir.filter(x=>x.head&&x.tail).length,initialPasses:initial.filter(x=>!x.reasons.length).length,rangePasses:ps.filter(x=>!x.reasons.length).length,rangeRecoveryAttempts:Object.keys(recovered).length,rangeRecoveryPasses:Object.values(recovered).filter(x=>x.passed).length,finalPasses:checked.filter(x=>x.passesExperimentalDoubleCheck).length},results:checked};
 }
-async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress}){
+async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress,initialEvidence=null}){
  if(!gallery||!Array.isArray(crops)||typeof getReference!=='function')throw Error('invalid pixel pipeline inputs');
  const count=crops.length,holds=[];
+ if(initialEvidence!==null&&(!Array.isArray(initialEvidence)||initialEvidence.length!==count))throw Error('invalid initial evidence count');
  crops.forEach((q,i)=>{if(q===null)holds.push(i);else if(!(q instanceof Uint8Array)||q.length!==106*106*3)throw Error('invalid normalized crop')});
  if(gallery.refs.length!==rows.filter(r=>r.element===gallery.element&&r.acquisition==='gacha').length)throw Error('gallery/catalog mismatch');
  return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,
-  rankSlot:i=>root.NuvellRecognitionCoarse.rankRGB(gallery,crops[i],106,106,gallery.refs.length),
-  scoreSlot:async(i,n,mode)=>root.NuvellRecognitionPrecision.score(cv,crops[i],await getReference(n),mode)});
+  rankSlot:i=>initialEvidence?.[i]?.ranking??root.NuvellRecognitionCoarse.rankRGB(gallery,crops[i],106,106,gallery.refs.length),
+  scoreSlot:async(i,n,mode)=>mode==='tile'&&initialEvidence?.[i]?.scores?.has(n)?initialEvidence[i].scores.get(n):root.NuvellRecognitionPrecision.score(cv,crops[i],await getReference(n),mode)});
 }
 root.NuvellRecognitionOrdered=Object.freeze({run,runRGB});
 })(globalThis);
