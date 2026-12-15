@@ -74,6 +74,21 @@ def ordered_proposals(results, proposal_floor=.75, image_floor=.85, margin=.12):
         output.append({'slot':i,'proposal':r,'imageTop':top,'reasons':reasons,'autoRegister':False})
     return output
 
+def range_recovery(primary, alternate, bounds, domain_ids, floor=.85, margin=.12):
+    """A stage-2 image recovery, not a final check. Frozen bounds only.
+    Require agreement with the original winner, complete interval coverage,
+    and preserve all prior/out-of-interval competitors in the retry pool.
+    """
+    p=ranked(primary);a=ranked(alternate);lo,hi=bounds
+    p_ids={r['dexNo'] for r in primary};a_ids={r['dexNo'] for r in alternate}
+    if not p_ids|set(domain_ids)<=a_ids:raise ValueError('incomplete range recovery pool')
+    if len(p)<2 or len(a)<2 or invalid_scores(primary) or invalid_scores(alternate):return False
+    top=p[0];new=a[0]
+    return (valid_order(top) and valid_order(new) and
+        top['precise']<floor and top['precise']-p[1]['precise']>=margin and
+        top['dexNo']==new['dexNo'] and new['dexNo'] in domain_ids and
+        lo<=order_key(new)<=hi and new['precise']>=floor and new['precise']-a[1]['precise']>=margin)
+
 def recheck_windows(proposals):
     """Freeze the provisional sequence, leaving the current slot OUT of its bounds.
     Gaps widen the interval; no in-place updates can cascade into later checks.

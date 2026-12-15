@@ -205,4 +205,46 @@ class AttributePipelineTest(unittest.TestCase):
         subset=np.array([1,3],dtype=np.intp)
         np.testing.assert_allclose(idx.rank(crop,subset),idx.rank(crop,np.arange(5))[subset],rtol=1e-5,atol=1e-5)
 
+class RangeRecoveryTest(unittest.TestCase):
+    def test_recovery_keeps_thresholds_and_all_rivals(self):
+        from recognition_order import range_recovery
+        p=[r(90,.81),r(85,.45),r(110,.40)]
+        a=[r(90,.91),r(85,.5),r(110,.4)]
+        b=((0,-100),(0,-80));domain={90,85}
+        self.assertTrue(range_recovery(p,a,b,domain))
+        for bad in ([r(90,.84),r(85,.5),r(110,.4)],
+                    [r(90,.91),r(85,.85),r(110,.4)],
+                    [r(90,.91),r(85,.5),r(110,.99)],
+                    [r(85,.95),r(90,.7),r(110,.4)]):
+            self.assertFalse(range_recovery(p,bad,b,domain))
+        with self.assertRaises(ValueError):range_recovery(p,a[:2],b,domain)
+        self.assertFalse(range_recovery(p,a,b,{85}))
+    def test_recovery_does_not_become_final_retry(self):
+        import importlib.util
+        from pathlib import Path
+        from unittest.mock import patch
+        import numpy as np
+        spec=importlib.util.spec_from_file_location('matcher',Path(__file__).with_name('recognition-match.py'))
+        m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+        idx=m.Index.__new__(m.Index)
+        idx.rows=[{**r(n,0),'acquisition':'gacha','terminalCandidates':[n],'mappingStatus':'active'} for n in (100,90,80)]
+        idx.by_dex={row['dexNo']:i for i,row in enumerate(idx.rows)}
+        idx.by_element={'火':np.arange(3)}
+        idx.risk_neighbors={}
+        idx.rank=lambda crop,indices:np.array([.95,.6,.4])
+        idx.reference=lambda row:row['dexNo']
+        crop=np.zeros((106,106,3),np.uint8)
+        def first(q,n):return .81 if n==90 else .3
+        def recovery(q,n):return .94 if n==90 else .3
+        def final(q,n):return .82 if n==90 else .3
+        with patch.object(m,'tile_score',first),patch.object(m,'verify_score',final),patch.object(m,'verify_weak_image',recovery):
+            result=idx.identify_ordered([crop],1,'火')
+        self.assertEqual(result['recognitionStages']['initialPasses'],0)
+        self.assertEqual(result['recognitionStages']['rangePasses'],1)
+        self.assertEqual(result['recognitionStages']['rangeRecoveryPasses'],1)
+        self.assertEqual(result['recognitionStages']['finalPasses'],0)
+        self.assertEqual(result['results'][0]['proposal']['dexNo'],90)
+        self.assertNotIn('weakImageRetry',result['results'][0])
+        self.assertIn('second_weak_image',result['results'][0]['reasons'])
+
 if __name__=='__main__':unittest.main()
