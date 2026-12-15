@@ -1,0 +1,32 @@
+const assert=require('node:assert/strict'),{chromium,webkit}=require('playwright'),fs=require('node:fs');
+const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
+(async()=>{
+ for(const engine of [chromium,webkit]){
+  const browser=await engine.launch({headless:true});
+  try{
+   const page=await browser.newPage();await page.goto('http://127.0.0.1:8765/recognition-review.html');
+   const writes=[];page.on('request',r=>{if(r.method()!=='GET')writes.push(r.url())});
+   const result=await page.evaluate(async f=>{
+    const w=new Worker('recognition-worker.js');let seq=0;
+    const send=(data)=>new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>reject(Error('worker timeout')),120000);
+     w.onerror=e=>{clearTimeout(timer);reject(Error(e.message))};
+     w.onmessage=({data:m})=>{if(m.id!==id||m.type==='progress')return;clearTimeout(timer);m.type==='error'?reject(Error(m.message)):resolve(m)};
+     w.postMessage({...data,id});
+    });
+    try{
+     let stale=false;try{await send({type:'load',element:'火',revision:'wrong'})}catch(e){stale=e.message.includes('revision')}
+     const loaded=await send({type:'load',element:'火',revision:f.revision});
+     const crop=Uint8Array.from(f.rgb);
+     const {report}=await send({type:'run',element:'火',revision:f.revision,count:3,crops:[crop,null,crop]});
+     return {stale,loaded,report};
+    }finally{w.terminate()}
+   },fixture);
+   assert.equal(result.stale,true);assert.equal(result.loaded.count,5);
+   assert.equal(result.report.autoRegister,false);assert.equal(result.report.results.length,3);
+   assert.deepEqual(result.report.results.map(x=>x.stage1.candidate?.dexNo??null),[fixture.dexNo,null,fixture.dexNo]);
+   assert.ok(result.report.results[1].reasons.includes('occluded_capture'));
+   assert.deepEqual(writes,[]);
+   console.log(engine.name(),'real RGB worker smoke passed');
+  }finally{await browser.close()}
+ }
+})().catch(e=>{console.error(e);process.exitCode=1});

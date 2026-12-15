@@ -25,6 +25,10 @@ on:
       - 'recognition-coarse-worker.js'
       - 'recognition-precision.js'
       - 'recognition-ordered.js'
+      - 'recognition-assets.js'
+      - 'recognition-worker.js'
+      - 'tools/build-recognition-browser.py'
+      - 'tests/recognition-worker-browser.test.cjs'
       - 'tools/build-ordered-parity.py'
       - 'tests/recognition-ordered.test.cjs'
       - 'tests/recognition-precision.test.cjs'
@@ -303,6 +307,16 @@ jobs:
         run: |
           python tools/recognition-match.py recognition-output --risk-pairs > recognition-output/lookalike-pairs.json
           python -c "import json; p=json.load(open('recognition-output/lookalike-pairs.json')); print('Compared pairs:',p['testedPairs'],'lookalikes:',len(p['pairs']),'same element:',sum(x['sameElement'] for x in p['pairs']))"
+      - name: Build browser assets and exercise real RGB worker
+        run: |
+          python tools/build-recognition-browser.py recognition-output recognition-output/browser-assets
+          python tools/build-recognition-browser.py recognition-output recognition-browser --fixture
+          node -e "const fs=require('fs'),p=require('path'),src=require.resolve('@techstark/opencv-js'); for(const dest of ['recognition-browser','recognition-output/browser-assets']){fs.copyFileSync(src,p.join(dest,'opencv.js'));for(const f of fs.readdirSync(p.dirname(src)))if(f.endsWith('.wasm'))fs.copyFileSync(p.join(p.dirname(src),f),p.join(dest,f))}"
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.56.1 @techstark/opencv-js@4.12.0-release.1
+          npx playwright install --with-deps chromium webkit
+          python -m http.server 8765 > /tmp/nuvell-recognition-http.log 2>&1 &
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/recognition-review.html > /dev/null && break; sleep 1; done
+          node tests/recognition-worker-browser.test.cjs
       - name: Audit known-label degraded gacha icons
         env:
           OPENBLAS_NUM_THREADS: '2'

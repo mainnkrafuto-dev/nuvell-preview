@@ -1,0 +1,66 @@
+/* Same-origin, revision-bound public reference assets. No player data requests. */
+(function(root){'use strict';
+const elements={'火':'fire','水':'water','木':'wood','光':'light','闇':'dark'};
+const validId=n=>Number.isSafeInteger(n)&&n>0;
+function url(base,name){
+ if(typeof name!=='string'||!/^[a-zA-Z0-9_.-]+$/.test(name)||name==='.'||name==='..')throw Error('invalid asset path');
+ return new URL(name,base);
+}
+async function verified(base,info){
+ if(!info||!Number.isSafeInteger(info.bytes)||info.bytes<1||info.bytes>64*1024*1024||!/^[0-9a-f]{64}$/.test(info.sha256))throw Error('invalid asset descriptor');
+ const response=await fetch(url(base,info.path),{credentials:'same-origin',redirect:'error'});
+ if(!response.ok)throw Error('asset HTTP '+response.status);
+ const bytes=new Uint8Array(await response.arrayBuffer());
+ if(bytes.length!==info.bytes)throw Error('asset size mismatch');
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+ if(hash!==info.sha256)throw Error('asset checksum mismatch');
+ return bytes;
+}
+const parse=b=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b));
+async function load(base,element,revision){
+ if(base.origin!==location.origin||!elements[element]||typeof revision!=='string'||!revision)throw Error('invalid asset request');
+ const res=await fetch(url(base,'manifest.json'),{cache:'no-store',credentials:'same-origin',redirect:'error'});
+ if(!res.ok)throw Error('manifest unavailable');
+ const m=await res.json(),key=elements[element]+'-gacha';
+ if(m.schema!==1||m.terminalRevision!==revision||m.index?.terminalRevision!==revision)throw Error('recognition revision mismatch');
+ const shard=m.shards?.find(s=>s.key===key),blocks=m.blocks?.[key];
+ if(!shard||!Array.isArray(blocks)||!blocks.length)throw Error('missing attribute pack');
+ const [rows,pairs,features]=await Promise.all([verified(base,m.metadata).then(parse),verified(base,m.risk).then(parse),verified(base,{path:shard.features,sha256:shard.sha256,bytes:shard.count*1296})]);
+ if(!Array.isArray(rows)||rows.some(r=>!validId(r.dexNo)))throw Error('invalid metadata');
+ const byDex=new Map(rows.map(r=>[r.dexNo,r]));
+ if(byDex.size!==rows.length)throw Error('duplicate catalog identity');
+ const eligible=rows.filter(r=>r.element===element&&r.acquisition==='gacha'),ids=new Set(eligible.map(r=>r.dexNo));
+ if(shard.rows.length!==ids.size||new Set(shard.rows.map(r=>r.dexNo)).size!==ids.size||shard.rows.some(r=>!ids.has(r.dexNo)))throw Error('gallery coverage mismatch');
+ // Use authenticated metadata, not duplicate manifest row fields.
+ const ordered=shard.rows.map((r,i)=>({...byDex.get(r.dexNo),offset:i*1296}));
+ const gallery=await root.NuvellRecognitionCoarse.verifiedGallery(m.index,element,ordered,features);
+ const lookup=new Map();
+ for(const b of blocks){
+  if(!Array.isArray(b.dexNos)||!b.dexNos.length||b.dexNos.length>64||b.rawBytes!==b.dexNos.length*43200)throw Error('invalid reference block');
+  b.dexNos.forEach((n,i)=>{if(!ids.has(n)||lookup.has(n))throw Error('invalid reference coverage');lookup.set(n,{block:b,index:i})});
+ }
+ if(lookup.size!==ids.size)throw Error('incomplete reference coverage');
+ if(!Array.isArray(pairs))throw Error('invalid risk graph');
+ const neighbors=Object.create(null);
+ for(const pair of pairs){if(!Array.isArray(pair)||pair.length!==2||pair[0]===pair[1]||pair.some(n=>!byDex.has(n)))throw Error('invalid risk pair');
+  if(pair.every(n=>ids.has(n))){for(const [a,b] of [pair,[pair[1],pair[0]]]){(neighbors[a]??=[]).push(b)}}}
+ // One attribute at a time; cache decompressed blocks for the current worker session.
+ const cache=new Map();
+ async function getReference(n){
+  const entry=lookup.get(n);if(!entry)throw Error('reference outside gallery');
+  const b=entry.block;
+  if(!cache.has(b.path)){
+   const pending=(async()=>{const packed=await verified(base,b);
+    const stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const reader=stream.getReader(),out=new Uint8Array(b.rawBytes);let offset=0;
+    try{for(;;){const r=await reader.read();if(r.done)break;if(offset+r.value.length>out.length)throw Error('reference block overflow');out.set(r.value,offset);offset+=r.value.length}}
+    finally{await reader.cancel().catch(()=>{})}
+    if(offset!==out.length)throw Error('reference block size mismatch');return out})();
+   cache.set(b.path,pending);pending.catch(()=>cache.delete(b.path));
+  }
+  const raw=await cache.get(b.path);return raw.subarray(entry.index*43200,(entry.index+1)*43200);
+ }
+ return {gallery,rows,neighbors,getReference};
+}
+root.NuvellRecognitionAssets=Object.freeze({load});
+})(globalThis);
