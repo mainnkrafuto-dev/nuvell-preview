@@ -3,7 +3,6 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const overlay=[450,1290,663,1337];
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null;
 function status(s){$('progress').textContent=s}
 function controls(){const count=Number($('count').value);$('run').disabled=busy||!frames.length||($('count').value!==''&&(!Number.isInteger(count)||count<1||count>2000));$('cancel').disabled=!busy;for(const id of ['files','count','strategy'])$(id).disabled=busy;for(const x of $('frames').querySelectorAll('button,input'))x.disabled=busy||x.dataset.edge==='true'}
@@ -70,7 +69,7 @@ $('run').onclick=async()=>{
    if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);report={...r.report,countEvidence:read};$('review').hidden=false;render();status('認識完了')}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
   };
   status('認識エンジン起動');
-  worker.postMessage({id:token,type:'run-screenshots',revision:m.contentRevision,count,strategy:$('strategy').value,geometry,occlusions:frames.map(f=>f.overlay?[overlay]:[]),images},images.map(im=>im.rgb.buffer));
+  worker.postMessage({id:token,type:'run-screenshots',revision:m.contentRevision,count,strategy:$('strategy').value,geometry,occlusions:frames.map((f,i)=>f.overlay?[NuvellRecognitionCount.occlusion(read.readings[i])]:[]),images},images.map(im=>im.rgb.buffer));
  }catch(e){if(token===generation){$('error').textContent=e.message;status('認識停止');finish()}}
 };
 $('pending').onchange=()=>{if(plan)render()};

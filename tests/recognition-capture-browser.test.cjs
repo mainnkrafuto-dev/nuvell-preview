@@ -24,7 +24,7 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  await page.locator('#count').fill('2');await page.getByRole('button',{name:'2枚目を前へ'}).click();await page.getByLabel('1枚目の右下重なり').uncheck();
  await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});
  const calls=await page.evaluate(()=>window.captureCalls);
- assert.equal(calls.length,1);assert.equal(calls[0].type,'run-screenshots');assert.equal(calls[0].transfer,2);assert.equal(calls[0].geometry.first_y,null);assert.deepEqual(calls[0].occlusions,[[],[[450,1290,663,1337]]]);assert.deepEqual(calls[0].images,[[707,1536,707*1536*3],[707,1536,707*1536*3]]);
+ assert.equal(calls.length,1);assert.equal(calls[0].type,'run-screenshots');assert.equal(calls[0].transfer,2);assert.equal(calls[0].geometry.first_y,null);assert.deepEqual(calls[0].occlusions,[[],[[332,1290,671,1337]]]);assert.deepEqual(calls[0].images,[[707,1536,707*1536*3],[707,1536,707*1536*3]]);
  assert.equal(await page.locator('#stats').textContent(),'全 2 体 / 確認済 2 / 未確認 0 / 除外 0');
  await page.locator('#preview').click();assert.equal(await page.locator('#output').textContent(),'No. 101 × 2');assert.deepEqual(writes,[]);
  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);

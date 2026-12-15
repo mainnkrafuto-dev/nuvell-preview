@@ -18,6 +18,10 @@ function fixture(value,ambiguous=false){const rgb=new Uint8Array(707*1536*3);let
 }
 const a=fixture('24/3757'),b=fixture('25/3757');
 assert.equal(reader.detect(a)?.count,24);assert.equal(reader.detect(b)?.count,25);
+const short=reader.detect(a),long=reader.detect(fixture('224/3757'));
+assert.ok(long&&long.occlusion[0]<short.occlusion[0]);
+assert.ok(long.occlusion[2]>=654);
+assert.deepEqual(reader.occlusion(null),[332,1290,671,1337]);
 assert.equal(reader.batch([a,a]).status,'agrees');assert.equal(reader.batch([a,b]).status,'conflict');
 const blank={...a,rgb:new Uint8Array(a.rgb.length)};
 assert.equal(reader.batch([a,blank]).status,'uncertain');

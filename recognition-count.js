@@ -42,12 +42,12 @@ function read(im,threshold){
  if(!/^[0-9]{1,4}\/[0-9]{1,5}$/.test(value))return null;
  const [count,total]=value.split('/').map(Number);
  if(!Number.isInteger(count)||count<1||count>2000||total<count)return null;
- return {count,total,error:Math.max(...glyphs.map(g=>g.error)),margin:Math.min(...glyphs.map(g=>g.gap)),unverified:/[18]/.test(value)};
+ return {count,total,error:Math.max(...glyphs.map(g=>g.error)),margin:Math.min(...glyphs.map(g=>g.gap)),unverified:/[18]/.test(value),left:glyphs[0].start+X,right:runs.at(-1)[1]+X};
 }
 function detect(im){
  const a=read(im,180),b=read(im,200);
  if(!a||!b||a.count!==b.count||a.total!==b.total||a.unverified||b.unverified||a.error>.15||a.margin<.045||b.error>.23)return null;
- return {count:a.count,total:a.total,error:a.error,margin:a.margin};
+ return {count:a.count,total:a.total,error:a.error,margin:a.margin,occlusion:[Math.max(0,Math.min(a.left,b.left)-18),1290,Math.min(707,Math.max(a.right,b.right)+14),1337]};
 }
 function batch(images){
  if(!Array.isArray(images)||!images.length)throw Error('empty count batch');
@@ -56,5 +56,8 @@ function batch(images){
  if(known.length!==images.length)return {status:'uncertain',count:null,readings};
  return {status:'agrees',count:known[0].count,total:known[0].total,readings};
 }
-root.NuvellRecognitionCount=Object.freeze({detect,batch});
+// Unreadable text does not prove the counter is absent. Preserve all
+// potentially obstructed slots until an unobstructed observation is available.
+function occlusion(reading){return reading?.occlusion?.slice()??[332,1290,671,1337]}
+root.NuvellRecognitionCount=Object.freeze({detect,batch,occlusion});
 })(globalThis);
