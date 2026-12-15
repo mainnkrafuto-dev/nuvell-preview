@@ -7,7 +7,7 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  const browser=await engine.launch();try{
  const page=await browser.newPage({viewport:{width:390,height:844}});
  const writes=[];page.on('request',r=>{if(r.method()!=='GET')writes.push(r.url())});
- await page.route('**/catalog/terminal-candidate/manifest.json',r=>r.fulfill({json:{schema:1,contentRevision:'r',activeDexNos:[101],retiredTo:{}}}));
+ await page.route('**/catalog/terminal-candidate/manifest.json',r=>r.fulfill({json:{schema:1,contentRevision:'r',activeDexNos:[101,102,103],retiredTo:{}}}));
  // Test UI/worker contract independently of real WASM (tested in recognition CI).
  await page.addInitScript(()=>{
   window.captureCalls=[];window.terminations=0;
@@ -15,7 +15,13 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
    postMessage(m,transfer){window.captureCalls.push({type:m.type,reviewImages:m.reviewImages,count:m.count,revision:m.revision,images:m.images.map(x=>[x.width,x.height,x.rgb.length]),occlusions:m.occlusions,strategy:m.strategy,transfer:transfer.length,geometry:m.geometry});
     const results=Array.from({length:m.count},(_,slot)=>({slot,proposal:{dexNo:101},stage1:{candidate:{dexNo:101}},passesExperimentalDoubleCheck:true,headTail:{head:true,tail:true}}));
     const slots=results.map(({slot})=>({slot,sourceDexNo:101,targetCandidates:[101],suggestedDexNo:101,mappingDecision:'exact_active',mappingReasons:[],decision:'registration_preview',autoRegister:false}));
-    setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'result',reviewImages:results.map(()=>new Uint8Array(106*106*3).fill(128)),report:{status:'experimental_review_only',autoRegister:false,terminalRevision:'r',results,registrationReview:{slots,autoRegister:false}}}})},10);
+    if(m.count===4){
+     results[2].passesExperimentalDoubleCheck=false;results[2].reasons=['second_weak_image'];slots[2].decision='recognition_review';
+     slots[3].targetCandidates=[102,103];slots[3].suggestedDexNo=null;slots[3].mappingDecision='choose_target';slots[3].decision='mapping_review';
+    }
+    const reviewReferences=Object.fromEntries([101,102,103].map(n=>[n,new Uint8Array(64*64*3).fill(n)]));
+    setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'progress',phase:'initial',overall:.6,done:1,total:2}})},5);
+    setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'result',reviewImages:results.map(()=>new Uint8Array(106*106*3).fill(128)),reviewReferences,report:{status:'experimental_review_only',autoRegister:false,terminalRevision:'r',results,reviewLabels:{101:{name:'テストキャラ'},102:{name:'進化先A'},103:{name:'進化先B'}},registrationReview:{slots,autoRegister:false}}}})},10);
    }}
  });
  await page.goto('http://127.0.0.1:8765/recognition-capture.html');
@@ -27,7 +33,16 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  assert.equal(calls.length,1);assert.equal(calls[0].type,'run-screenshots');assert.equal(calls[0].reviewImages,true);assert.equal(calls[0].transfer,2);assert.equal(calls[0].geometry.first_y,null);assert.equal(calls[0].strategy,'attribute-first');assert.deepEqual(calls[0].occlusions,[[[332,1290,671,1337]],[[332,1290,671,1337]]]);assert.deepEqual(calls[0].images,[[707,1536,707*1536*3],[707,1536,707*1536*3]]);
  assert.equal(await page.locator('#stats').textContent(),'全 2 体 / 確定 2 / 進化先選択 0 / 要認識確認 0');
  assert.equal(await page.locator('#pending').count(),0);await page.locator('.confirmed summary').click();assert.equal(await page.locator('#rows canvas.source-thumb').count(),2);assert.equal(await page.locator('#rows button').count(),0);assert.equal(await page.locator('#progress-percent').textContent(),'100%（目安）');assert.equal(await page.locator('#rows canvas.source-thumb').first().evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[0]),128);
- await page.locator('#preview').click();assert.equal(await page.locator('#output').textContent(),'No. 101 × 2');assert.deepEqual(writes,[]);
+ await page.locator('#preview').click();assert.equal(await page.locator('#output').textContent(),'テストキャラ × 2');assert.deepEqual(writes,[]);
+ await page.locator('#count').fill('4');await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});
+ assert.equal(await page.locator('#stats').textContent(),'全 4 体 / 確定 2 / 進化先選択 1 / 要認識確認 1');
+ assert.equal(await page.locator('.pending-group .result-card').count(),2);
+ assert.equal(await page.locator('.pending-group canvas.reference-thumb').count(),4);
+ assert.equal(await page.locator('.pending-group .dex').first().textContent(),'No. 101');
+ assert.equal(await page.locator('.pending-group .reference-thumb').first().evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[0]),101);
+ assert.equal(await page.locator('#preview').isDisabled(),true);
+ await page.getByRole('button',{name:'候補と一致している'}).click();await page.getByRole('button',{name:/進化先A/}).click();
+ assert.equal(await page.locator('.pending-group').count(),0);assert.equal(await page.locator('#preview').isDisabled(),false);
  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
  console.log(engine.name(),'capture file decode, worker contract and review passed');
  }finally{await browser.close()}

@@ -84,7 +84,7 @@ function beginProgress(){startedAt=performance.now();progressValue=null;$('progr
 function endProgress(ok=false){clearInterval(progressTimer);progressTimer=null;$('progress-panel').classList.remove('running');if(ok){progressValue=1;drawProgress()}else $('progress-panel').hidden=true}
 function progress(m){
  status((phases[m.phase]||'認識中')+(m.element?' / '+m.element+'属性':'')+(Number.isInteger(m.done)?' '+m.done+' / '+m.total:''));
- if(m.phase==='fallback'){startedAt=performance.now();progressValue=null}
+ if(m.phase==='fallback'){progressValue=null}
  else if(Number.isFinite(m.overall))progressValue=Math.max(progressValue??0,Math.min(.99,m.overall));
  else if(m.phase==='attribute-probe'&&Number.isFinite(m.done)&&m.total){const k=['火','水','木','光','闇'].indexOf(m.element);progressValue=.08+.34*(Math.max(0,k)+m.done/m.total)/5}
  else if(m.phase==='review-images'&&m.total)progressValue=.94+.05*m.done/m.total;
@@ -98,8 +98,8 @@ function thumbnail(q,size,cls,alt){
 }
 const sourceThumbnail=slot=>thumbnail(reviewImages[slot],106,'source-thumb','スクショのキャラクター');
 const referenceThumbnail=n=>thumbnail(reviewReferences[n],64,'reference-thumb','候補キャラクターの画像');
-const name=n=>report?.reviewLabels?.[n]?.name||'名称不明';
-function identity(n){const box=el('div');box.className='identity';box.append(el('strong',n===null?'候補なし':name(n)));if(n!==null){const no=el('small','No. '+n);no.className='dex';box.append(no)}return box}
+const name=n=>report?.reviewLabels?.[n]?.name||'No. '+n;
+function identity(n){const box=el('div');box.className='identity';box.append(el('strong',n===null?'候補なし':report?.reviewLabels?.[n]?.name||'名称不明'));if(n!==null){const no=el('small','No. '+n);no.className='dex';box.append(no)}return box}
 function reason(slot){
  const r=report.results[slot],rs=r?.reasons||[];
  if(rs.some(s=>s.includes('occluded')))return '画像が重なっていて読み取れません';
@@ -111,7 +111,7 @@ function reason(slot){
  return '認識結果を確認してください'
 }
 function compareCard(x){
- const section=el('section');section.className='result-card';
+ const section=el('section');section.className='result-card';section.dataset.slot=x.slot;section.dataset.sourceDex=x.sourceDexNo??'';
  const recognition=!x.recognitionAudited,heading=el('p',recognition?reason(x.slot):x.choices.length>1?'進化先を選択':'登録先を特定できません');heading.className='review-reason';section.append(heading);
  const comparison=el('div');comparison.className='comparison';
  const original=el('div');original.className='compare-side';original.append(el('small','スクショ'),sourceThumbnail(x.slot));comparison.append(original);
@@ -132,7 +132,7 @@ function render(){
  if(pending.length){const group=el('div');group.className='result-group pending-group';group.append(el('h3','確認が必要 · '+pending.length+'体'));for(const x of pending)group.append(compareCard(x));frag.append(group)}
  const ready=plan.slots.filter(x=>x.confirmed&&!x.excluded);
  if(ready.length){const details=el('details');details.className='confirmed';details.open=confirmedOpen;details.ontoggle=()=>{confirmedOpen=details.open};details.append(el('summary','確定済み · '+ready.length+'体'));const grid=el('div');grid.className='confirmed-grid';
-  for(const x of ready){const card=el('div');card.className='confirmed-card';card.append(sourceThumbnail(x.slot),identity(x.target));grid.append(card)}details.append(grid);frag.append(details)}
+  for(const x of ready){const card=el('div');card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.append(sourceThumbnail(x.slot),identity(x.sourceDexNo));if(x.target!==x.sourceDexNo){const label=el('small','登録先：'+name(x.target));label.className='dex';card.append(label)}grid.append(card)}details.append(grid);frag.append(details)}
  $('rows').replaceChildren(frag)
 }
 $('files').onchange=async()=>{
