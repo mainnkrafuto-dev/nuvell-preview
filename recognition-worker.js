@@ -54,7 +54,9 @@ self.onmessage=async({data:m})=>{
    if(m.type==='run-screenshots'){
     self.postMessage({id,type:'progress',phase:'row-alignment'});
     const frames=m.images.map(im=>({width:im.width,height:im.height,rgb:new Uint8Array(im.rgb)}));
-    const r=NuvellRecognitionRows.select(cv,frames,m.geometry,m.count,m.occlusions);
+    let r;
+    try{r=NuvellRecognitionRows.select(cv,frames,m.geometry,m.count,m.occlusions)}
+    catch(e){const images=m.images.map(im=>im.rgb);self.postMessage({id,type:'error',message:String(e.message||e),retryImages:images},images.map(q=>q.buffer));return}
     ({crops,observations}=r);
     const {crops:discard,observations:discard2,...meta}=r;capture=meta;
    }else{

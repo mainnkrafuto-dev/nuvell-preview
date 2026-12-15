@@ -13,6 +13,7 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
   window.captureCalls=[];window.terminations=0;
   window.Worker=class{constructor(){this.dead=false}terminate(){this.dead=true;window.terminations++}
    postMessage(m,transfer){window.captureCalls.push({type:m.type,reviewImages:m.reviewImages,count:m.count,revision:m.revision,images:m.images.map(x=>[x.width,x.height,x.rgb.length]),occlusions:m.occlusions,strategy:m.strategy,transfer:transfer.length,geometry:m.geometry});
+    if(window.failNext){window.failNext=false;setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'error',message:'row overlap frames 1-2: no full-row overlap',retryImages:m.images.map(x=>x.rgb)}})},10);return}
     const results=Array.from({length:m.count},(_,slot)=>({slot,proposal:{dexNo:101},stage1:{candidate:{dexNo:101}},passesExperimentalDoubleCheck:true,headTail:{head:true,tail:true}}));
     const slots=results.map(({slot})=>({slot,sourceDexNo:101,targetCandidates:[101],suggestedDexNo:101,mappingDecision:'exact_active',mappingReasons:[],decision:'registration_preview',autoRegister:false}));
     if(m.count===4){
@@ -33,11 +34,15 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  assert.equal(calls.length,1);assert.equal(calls[0].type,'run-screenshots');assert.equal(calls[0].reviewImages,true);assert.equal(calls[0].transfer,2);assert.equal(calls[0].geometry.first_y,null);assert.equal(calls[0].strategy,'attribute-first');assert.deepEqual(calls[0].occlusions,[[[332,1290,671,1337]],[[332,1290,671,1337]]]);assert.deepEqual(calls[0].images,[[707,1536,707*1536*3],[707,1536,707*1536*3]]);
  assert.equal(await page.locator('#stats').textContent(),'全 2 体 / 確定 2 / 進化先選択 0 / 要認識確認 0');
  assert.equal(await page.locator('#pending').count(),0);assert.equal(await page.locator('#rows canvas.source-thumb').count(),2);assert.equal(await page.locator('#rows button').count(),0);assert.equal(await page.locator('#progress-percent').textContent(),'100%（目安）');assert.equal(await page.locator('#rows canvas.source-thumb').first().evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[0]),128);
- const phrases=page.locator('.confirmed-card').first().locator('.name-phrase');
- assert.deepEqual(await phrases.allTextContents(),['武なる炎の天下五剣','鬼丸国網']);
- assert.equal(await phrases.nth(1).evaluate(e=>{const r=document.createRange();r.selectNodeContents(e);return new Set([...r.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top))).size}),1);
+ const title=page.locator('.confirmed-card .character-name').first();
+ assert.equal((await title.textContent()).replace(/\s/g,''),'武なる炎の天下五剣鬼丸国網');
+ const checkWrap=()=>title.evaluate(node=>{const c=document.createElement('canvas').getContext('2d'),s=getComputedStyle(node);c.font=s.fontWeight+' '+s.fontSize+' '+s.fontFamily;return {width:node.clientWidth,measured:c.measureText('武なる炎の天下五剣 鬼丸国網').width,breaks:node.querySelectorAll('br').length}});
+ const narrow=await checkWrap();assert.ok(narrow.breaks<=1,JSON.stringify(narrow));
+ await page.setViewportSize({width:720,height:844});await page.waitForFunction(()=>document.querySelector('.confirmed-card .character-name').querySelectorAll('br').length===0);
+ const wide=await checkWrap();assert.ok(wide.measured<=wide.width);
+ await page.setViewportSize({width:390,height:844});
  await page.locator('#preview').click();assert.equal(await page.locator('#output').textContent(),'武なる炎の天下五剣 鬼丸国網 × 2');assert.deepEqual(writes,[]);
- await page.locator('#count').fill('4');await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});
+ await page.locator('#count').fill('4');await page.evaluate(()=>window.failNext=true);await page.locator('#run').click();await page.waitForFunction(()=>document.getElementById('error').textContent.includes('1枚目と2枚目'));await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});
  assert.equal(await page.locator('#stats').textContent(),'全 4 体 / 確定 2 / 進化先選択 1 / 要認識確認 1');
  assert.equal(await page.locator('.pending-group .result-card').count(),2);
  assert.equal(await page.locator('.pending-group canvas.reference-thumb').count(),4);

@@ -11,7 +11,7 @@ function controls(){
  $('cancel').disabled=!busy;$('files').disabled=busy;$('count').disabled=busy;
  for(const b of $('frames').querySelectorAll('button'))b.disabled=busy;
 }
-function clearReview(){plan=null;report=null;reviewImages=[];reviewReferences={};confirmedOpen=true;$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
+function clearReview(){nameObserver?.disconnect();plan=null;report=null;reviewImages=[];reviewReferences={};confirmedOpen=true;$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
 function releaseFrames(){for(const f of frames)URL.revokeObjectURL(f.url);frames=[];selected=-1;drag=-1;read=null}
 function move(from,to){if(busy||from===to||!frames[from]||!frames[to])return;[frames[from],frames[to]]=[frames[to],frames[from]];selected=-1;if(read)read={...read,readings:frames.map(f=>f.reading)};clearReview();drawFrames()}
 function drawFrames(){
@@ -69,7 +69,7 @@ function countPreview(){
  for(let i=0,j=0;i<q.length;i+=3,j+=4){im.data[j]=q[i];im.data[j+1]=q[i+1];im.data[j+2]=q[i+2];im.data[j+3]=255}ctx.putImageData(im,0,0)
 }
 async function prepareImages(token){
- for(let i=0;i<frames.length;i++){const f=frames[i];status('画像を確認中 '+(i+1)+' / '+frames.length);const image=f.image?.rgb?.byteLength?f.image:await decode(f);if(token!==generation)return false;f.image=image}
+ for(let i=0;i<frames.length;i++){const f=frames[i];status('画像を確認中 '+(i+1)+' / '+frames.length);const image=f.image?.rgb?.byteLength&&f.image.labelRgb?f.image:await decode(f);if(token!==generation)return false;f.image=image}
  read=reader.batch(frames.map(f=>f.image));frames.forEach((f,i)=>f.reading=read.readings[i]);
  $('count-wrap').hidden=read.status==='conflict'||read.count!==null;
  $('count').value=read.count??'';
@@ -108,21 +108,36 @@ const sourceThumbnail=slot=>thumbnail(reviewImages[slot],106,'source-thumb','ス
 const referenceThumbnail=n=>thumbnail(reviewReferences[n],reviewReferences[n]?.length===120*120*3?120:64,'reference-thumb','候補キャラクターの画像');
 const name=n=>report?.reviewLabels?.[n]?.name||'No. '+n;
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ja',{granularity:'word'}):null;
-function nameNode(value){
- const strong=el('strong');
- // Prefer explicit spaces in official names. Each space-delimited phrase
- // stays intact if it fits on an empty line; only an oversized phrase
- // wraps internally at Japanese word boundaries.
- for(const group of value.split(/(\s+)/u)){
-  if(!group)continue;
-  if(/^\s+$/u.test(group)){strong.append(document.createTextNode(group));continue}
-  const phrase=el('span');phrase.className='name-phrase';
-  const words=segmenter?[...segmenter.segment(group)].map(x=>x.segment):[group];
-  for(const part of words){const word=el('span',part);word.className='name-word';phrase.append(word)}
-  strong.append(phrase)
+const graphemes=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ja',{granularity:'grapheme'}):null;
+const nameValues=new WeakMap(),nameWidths=new WeakMap(),measure=el('canvas').getContext('2d');
+function nameNode(value){const strong=el('strong',value);strong.className='character-name';nameValues.set(strong,value);return strong}
+function wrapName(node){
+ const value=nameValues.get(node),width=node.clientWidth;if(!value||!width||!measure)return;
+ const style=getComputedStyle(node),font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily,key=width+':'+font;
+ if(nameWidths.get(node)===key)return;nameWidths.set(node,key);measure.font=font;
+ // Do not insert breaks at all when the entire name fits.
+ if(measure.measureText(value).width<=width){node.textContent=value;return}
+ const gs=graphemes?[...graphemes.segment(value)].map(x=>x.segment):Array.from(value),n=gs.length;
+ const boundaries=new Set(segmenter?[...segmenter.segment(value)].map(x=>x.index):[]),offset=[0];
+ for(const g of gs)offset.push(offset.at(-1)+g.length);
+ const quoteDepth=[0];let depth=0;
+ for(const g of gs){if('「『｢（【〔〈《('.includes(g))depth++;if('」』｣）】〕〉》)'.includes(g))depth=Math.max(0,depth-1);quoteDepth.push(depth)}
+ const dp=Array(n+1).fill(null);dp[n]={lines:0,cost:0,next:n};
+ for(let i=n-1;i>=0;i--)for(let j=i+1;j<=n;j++){
+  const line=gs.slice(i,j).join('').trim();if(!line)continue;
+  const measured=measure.measureText(line).width;if(measured>width&&j>i+1)break;
+  const tail=dp[j];if(!tail)continue;
+  const space=/^\s+$/u.test(gs[j-1])||/^\s+$/u.test(gs[j]||'');
+  const penalty=j===n?0:(space?0:boundaries.has(offset[j])?10:30)+(quoteDepth[j]>0?60:0)+('」』｣）】〕〉》)、。！？'.includes(gs[j])&&gs[j]?100:0)+('「『｢（【〔〈《('.includes(gs[j-1])?100:0);
+  const cost=tail.cost+penalty+(j===n?0:(width-Math.min(width,measured))/Math.max(width,1)),lines=tail.lines+1;
+  if(!dp[i]||lines<dp[i].lines||lines===dp[i].lines&&cost<dp[i].cost)dp[i]={lines,cost,next:j};
  }
- return strong
+ if(!dp[0]){node.textContent=value;return}
+ const parts=[];for(let i=0;i<n;){const j=dp[i]?.next??n;const line=gs.slice(i,j).join('').trim();if(line)parts.push(line);i=j}
+ node.replaceChildren(...parts.flatMap((line,i)=>i?[document.createElement('br'),document.createTextNode(line)]:[document.createTextNode(line)]));
 }
+const nameObserver=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{for(const entry of entries)wrapName(entry.target)}):null;
+function layoutNames(){nameObserver?.disconnect();for(const node of $('rows').querySelectorAll('.character-name')){wrapName(node);nameObserver?.observe(node)}}
 function identity(n){const box=el('div');box.className='identity';box.append(nameNode(n===null?'候補なし':report?.reviewLabels?.[n]?.name||'名称不明'));if(n!==null){const no=el('small','No. '+n);no.className='dex';box.append(no)}return box}
 function reason(slot){
  const r=report.results[slot],rs=r?.reasons||[];
@@ -157,7 +172,7 @@ function render(){
  const ready=plan.slots.filter(x=>x.confirmed&&!x.excluded);
  if(ready.length){const details=el('div');details.className='confirmed';details.append(el('h3','確定済み · '+ready.length+'体'));const grid=el('div');grid.className='confirmed-grid';
   for(const x of ready){const card=el('div');card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.append(sourceThumbnail(x.slot),identity(x.sourceDexNo));if(x.target!==x.sourceDexNo){const label=el('small','登録先：'+name(x.target));label.className='dex';card.append(label)}grid.append(card)}details.append(grid);frag.append(details)}
- $('rows').replaceChildren(frag)
+ $('rows').replaceChildren(frag);layoutNames()
 }
 $('files').onchange=async()=>{
  if(busy)return;const token=++generation;clearReview();releaseFrames();$('error').textContent='';$('count').value='';$('count-wrap').hidden=true;$('count-status').textContent='';
@@ -180,7 +195,10 @@ $('run').onclick=async()=>{
   worker.onerror=e=>{if(token!==generation)return;$('error').textContent=e.message||'認識処理でエラー';status('認識停止');finish()};
   worker.onmessage=({data:r})=>{if(token!==generation||r.id!==token)return;
    if(r.type==='progress'){progress(r);return}
-   if(r.type==='error'){$('error').textContent=(r.message.startsWith('row phase frame ')?'キャラクターの行を判別できませんでした（'+r.message.split(' ')[3]+'枚目）。':null)||({'incomplete row coverage':'画像が足りないか、総個体数が違います。先頭・末尾まで確認してください。','no full-row overlap':'隣り合う画像に同じ横一列がありません。画像の順序を確認してください。','ambiguous row overlap':'画像の重複位置が不明です。順序を確認してください。','weak or ambiguous row phase':'キャラクターの行を判別できませんでした。'})[r.message]||r.message;status('認識停止');finish();return}
+   if(r.type==='error'){
+    if(Array.isArray(r.retryImages)&&r.retryImages.length===frames.length&&r.retryImages.every(q=>q instanceof Uint8Array&&q.length===707*1536*3))frames.forEach((f,i)=>{f.image={width:707,height:1536,rgb:r.retryImages[i]}});
+    const overlap=r.message.match(/^row overlap frames (\d+)-(\d+): (.*)$/);
+    $('error').textContent=(overlap?(overlap[1]+'枚目と'+overlap[2]+'枚目：'+(overlap[3]==='ambiguous row overlap'?'重複位置が複数見つかりました。':'同じ横一列を確認できませんでした。')):null)||(r.message.startsWith('row phase frame ')?'キャラクターの行を判別できませんでした（'+r.message.split(' ')[3]+'枚目）。':null)||({'incomplete row coverage':'画像が足りないか、総個体数が違います。先頭・末尾まで確認してください。','no full-row overlap':'隣り合う画像に同じ横一列がありません。画像の順序を確認してください。','ambiguous row overlap':'画像の重複位置が不明です。順序を確認してください。','weak or ambiguous row phase':'キャラクターの行を判別できませんでした。'})[r.message]||r.message;status('認識停止');finish();return}
    if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);reviewImages=Array.isArray(r.reviewImages)&&r.reviewImages.length===count?r.reviewImages:[];reviewReferences=r.reviewReferences&&typeof r.reviewReferences==='object'?r.reviewReferences:{};report={...r.report,countEvidence:read,clientElapsedMs:performance.now()-started};$('review').hidden=false;render();endProgress(true);status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒');$('review').scrollIntoView({behavior:'smooth',block:'start'})}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
   };
   status('認識を開始');

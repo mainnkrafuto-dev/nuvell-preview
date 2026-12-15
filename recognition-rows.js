@@ -79,6 +79,43 @@ function alignOffset(cv,previous,current,offset,g,count){
   return {offset:best.offset,matchedRows:best.matchedRows,scoreSum:best.quality};
  }finally{for(const m of owned.reverse())m.delete()}
 }
+// Independent fallback for a failed OpenCV template search. Exact RGB
+// sums, same five columns and thresholds; search only current row phase
+// compatible offsets. No weakening of overlap or full coverage gates.
+function phaseOverlap(previous,current,offset,g,count,currentPhase){
+ const [x0,y0,x1,y1]=g.patch,W=previous.width,pitch=g.pitch,period=pitch,candidates=[],n=(x1-x0)*(y1-y0)*3;
+ const dist=(a,b)=>Math.abs(mod(a-b+period/2,period)-period/2);
+ for(let k=0;k<Math.floor(count/5);k++){
+  const y=round(offset+k*pitch);if(y+y0<g.top||y+y1>g.bottom)continue;
+  const patches=g.xs.map(x=>{const bytes=[];let s=0,ss=0;
+   for(let dy=y0;dy<y1;dy++){const start=((y+dy)*W+x+x0)*3;for(let j=0;j<(x1-x0)*3;j++){const v=previous.rgb[start+j];bytes.push(v);s+=v;ss+=v*v}}
+   return {bytes,s,ss}
+  });
+  if(patches.some(p=>Math.sqrt(Math.max(0,p.ss/n-(p.s/n)**2))<5))continue;
+  const local=[];
+  for(let cy=g.top-y0;cy+y1<=g.bottom;cy++){
+   if(dist(cy,currentPhase)>6*g.icon_size/106)continue;
+   const target=cy-k*pitch;if(target>offset+3)continue;
+   let total=0,ok=true;
+   for(let c=0;c<5;c++){
+    const p=patches[c],x=g.xs[c];let t=0,tt=0,st=0,j=0;
+    for(let dy=y0;dy<y1;dy++){const start=((cy+dy)*W+x+x0)*3;for(let z=0;z<(x1-x0)*3;z++){const v=current.rgb[start+z];t+=v;tt+=v*v;st+=p.bytes[j++]*v}}
+    const den=Math.sqrt(Math.max(0,p.ss-p.s*p.s/n)*Math.max(0,tt-t*t/n));
+    const score=den>0?(st-p.s*t/n)/den:0;
+    if(score<.70){ok=false;break}total+=score
+   }
+   if(ok&&total/5>=.85)local.push({score:total/5,target,k});
+  }
+  for(const c of local)if(!local.some(v=>Math.abs(v.target-c.target)<=3&&v.score>c.score))candidates.push(c)
+ }
+ if(!candidates.length)throw Error('no full-row overlap');
+ const hypotheses=candidates.map(c=>{const per=new Map();for(const v of candidates)if(Math.abs(v.target-c.target)<=3&&(!per.has(v.k)||v.score>per.get(v.k).score))per.set(v.k,v);const vs=[...per.values()];return {offset:median(vs.map(v=>v.target)),matchedRows:vs.length,scoreSum:vs.reduce((s,v)=>s+v.score,0)}}).sort((a,b)=>b.scoreSum-a.scoreSum||b.offset-a.offset);
+ const best=hypotheses[0];
+ if(hypotheses.some(v=>Math.abs(v.offset-best.offset)>6&&v.scoreSum>=best.scoreSum-.12))throw Error('ambiguous row overlap');
+ // A single overlap must be very strong on the independent path.
+ if(best.matchedRows===1&&best.scoreSum<.95)throw Error('no full-row overlap');
+ return best
+}
 function crop(cv,im,x,y,s){
  const rgb=new Uint8Array(s*s*3);
  for(let j=0;j<s;j++)rgb.set(im.rgb.subarray(((y+j)*im.width+x)*3,((y+j)*im.width+x+s)*3),j*s*3);
@@ -91,7 +128,12 @@ function select(cv,images,g,count,occlusions){
  const auto=g.first_y==null,phases=auto?images.map((im,i)=>{try{return phase(cv,im,g)}catch(e){if(i===0||!['weak or ambiguous row phase','insufficient visible rows for automatic phase'].includes(e.message))throw Error('row phase frame '+(i+1)+': '+e.message);return null}}):[],alignments=[],rows=new Map(),rowCount=Math.ceil(count/5);
  let offset=auto?phases[0].y:g.first_y;
  for(let i=0;i<images.length;i++){
-  if(i){const r=alignOffset(cv,images[i-1],images[i],offset,g,count);offset=r.offset;const e={matchedRows:r.matchedRows,scoreSum:r.scoreSum};
+  if(i){let r,recovered=false;
+   try{r=alignOffset(cv,images[i-1],images[i],offset,g,count)}catch(err){
+    if(err.message!=='no full-row overlap'||!auto||!phases[i])throw Error('row overlap frames '+i+'-'+(i+1)+': '+err.message);
+    try{r=phaseOverlap(images[i-1],images[i],offset,g,count,phases[i].y);recovered=true}catch(e){throw Error('row overlap frames '+i+'-'+(i+1)+': '+e.message)}
+   }
+   offset=r.offset;const e={matchedRows:r.matchedRows,scoreSum:r.scoreSum,...(recovered?{phaseOverlapRecovered:true}:{})};
    if(auto&&phases[i]){const delta=Math.abs(mod(offset-phases[i].y+g.pitch/2,g.pitch)-g.pitch/2);if(delta>6*g.icon_size/106)throw Error('row overlap contradicts independently detected phase');e.phaseDifference=delta}else if(auto){if(r.matchedRows<2||r.scoreSum/r.matchedRows<.92)throw Error('row phase frame '+(i+1)+': weak overlap evidence');e.phaseRecoveredFromOverlap=true;phases[i]={y:g.top+mod(offset-g.top,g.pitch),recoveredFromOverlap:true}}
    alignments.push(e);
   }
@@ -112,5 +154,5 @@ function select(cv,images,g,count,occlusions){
  }
  return {crops,observations,provenance,held,alignments,rowPhases:phases,observationCount:observed,autoRegister:false};
 }
-root.NuvellRecognitionRows=Object.freeze({phase,select});
+root.NuvellRecognitionRows=Object.freeze({phase,select,phaseOverlap});
 })(globalThis);
