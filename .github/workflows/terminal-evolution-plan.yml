@@ -273,6 +273,12 @@ jobs:
         run: |
           python tools/recognition-match.py recognition-output --known-reference-audit > recognition-output/known-reference-audit.json
           python -c "import json; p=json.load(open('recognition-output/known-reference-audit.json')); print('Known-reference:',p['tested'],'correct passes:',p['correctPasses'],'incorrect passes:',p['incorrectPasses'],'held:',p['held'],'galleries:',p['galleryCounts'])"
+      - name: Audit degraded gacha icons with exact reference removed
+        env:
+          OPENBLAS_NUM_THREADS: '2'
+        run: |
+          python tools/recognition-match.py recognition-output --unknown-reference-audit > recognition-output/unknown-reference-audit.json
+          python -c "import json; p=json.load(open('recognition-output/unknown-reference-audit.json')); print('Unknown-reference:',p['tested'],'incorrect passes:',p['incorrectPasses'],'held:',p['held'])"
       - uses: actions/upload-artifact@v4
         with:
           name: recognition-index

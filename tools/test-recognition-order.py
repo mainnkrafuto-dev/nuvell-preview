@@ -141,6 +141,27 @@ class AttributePipelineTest(unittest.TestCase):
                 with self.assertRaises(ValueError):idx.identify(crop,scorer=first,extra_dex=[n],expected_element='火')
             for e in (None,'不明','木'):
                 with self.assertRaises(ValueError):idx.identify_ordered([crop],1,e)
+    def test_audit_exclusion_cannot_reenter_via_lookalikes(self):
+        import importlib.util
+        from pathlib import Path
+        import numpy as np
+        spec=importlib.util.spec_from_file_location('matcher',Path(__file__).with_name('recognition-match.py'))
+        m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+        idx=m.Index.__new__(m.Index)
+        idx.rows=[{**r(n,0),'acquisition':'gacha','terminalCandidates':[n],'mappingStatus':'active'} for n in (100,90,80)]
+        idx.by_dex={row['dexNo']:i for i,row in enumerate(idx.rows)}
+        idx.by_element={'火':np.arange(3)}
+        idx.risk_neighbors={90:{100,80},80:{100}}
+        def rank(crop,indices):
+            self.assertEqual(list(indices),[1,2])
+            return np.array([.95,.4])
+        idx.rank=rank
+        idx.reference=lambda row:row['dexNo']
+        crop=np.zeros((106,106,3),np.uint8)
+        result=idx.identify(crop,topk=1,scorer=lambda q,n:n/100,expected_element='火',excluded_dex=[100])
+        self.assertEqual({x['dexNo'] for x in result['candidates']},{90,80})
+        self.assertNotIn(100,result['lookalikeDexNos'])
+        with self.assertRaises(ValueError):idx.identify(crop,extra_dex=[100],expected_element='火',excluded_dex=[100])
     def test_coarse_rank_actually_uses_subset(self):
         import importlib.util
         from pathlib import Path
