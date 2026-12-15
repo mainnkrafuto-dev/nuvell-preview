@@ -65,3 +65,32 @@ def ordered_proposals(results, proposal_floor=.75, image_floor=.85, margin=.12):
         if len(rs)<2 or top['precise']-rs[1]['precise']<margin:reasons.append('ambiguous_image')
         output.append({'slot':i,'proposal':r,'imageTop':top,'reasons':reasons,'autoRegister':False})
     return output
+
+def recheck_windows(proposals):
+    """Freeze the provisional sequence, leaving the current slot OUT of its bounds.
+    Gaps widen the interval; no in-place updates can cascade into later checks.
+    """
+    p=[x['proposal'] for x in proposals]
+    if any(order_key(a)>order_key(b) for a,b in zip([x for x in p if x],[x for x in p if x][1:])):
+        raise ValueError('unordered provisional sequence')
+    left=[];prev=None
+    for x in p:
+        left.append(prev)
+        if x is not None:prev=x
+    right=[None]*len(p);nex=None
+    for i in range(len(p)-1,-1,-1):
+        right[i]=nex
+        if p[i] is not None:nex=p[i]
+    return [(order_key(a) if a else (-1,0),order_key(b) if b else (5,0)) for a,b in zip(left,right)]
+
+def recheck_result(provisional, verified, bounds, expected_element=None, floor=.85, margin=.12):
+    """Both image passes must agree. Ordering cannot turn weak evidence into a pass."""
+    scores=ranked(verified);first=provisional.get('proposal');top=scores[0] if scores else None
+    reasons=list(provisional['reasons'])
+    lo,hi=bounds
+    if not first or not top or first['dexNo']!=top['dexNo']:reasons.append('second_image_disagreement')
+    if not top or not lo<=order_key(top)<=hi:reasons.append('second_order_conflict')
+    if expected_element is not None and (not top or top['element']!=expected_element):reasons.append('attribute_conflict')
+    if not top or top['precise']<floor:reasons.append('second_weak_image')
+    if len(scores)<2 or scores[0]['precise']-scores[1]['precise']<margin:reasons.append('second_ambiguous_image')
+    return {'slot':provisional['slot'],'proposal':first,'imageTop':provisional['imageTop'],'secondImageTop':top,'secondMargin':scores[0]['precise']-scores[1]['precise'] if len(scores)>=2 else None,'bounds':[lo,hi],'reasons':reasons,'passesExperimentalDoubleCheck':not reasons,'autoRegister':False}

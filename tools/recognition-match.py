@@ -11,7 +11,7 @@ import zipfile
 import numpy as np
 import cv2
 from PIL import Image
-from recognition_order import ELEMENT_ORDER, order_key, anchor_ranges, ordered_proposals
+from recognition_order import ELEMENT_ORDER, order_key, anchor_ranges, ordered_proposals, recheck_windows, recheck_result
 MASK=np.ones((12,12),bool)
 MASK[:2,:2]=MASK[-2:,:2]=MASK[:2,-2:]=False
 INNER=np.zeros((12,12),bool); INNER[2:10,2:10]=True
@@ -86,6 +86,23 @@ def tile_score(q,ref):
         if len(ts)>=8:
             best=max(best,float(.35*central+.65*np.mean(sorted(ts)[2:])))
     return best
+
+# Second verifier: different alignment patch, independent surrounding pixels,
+# no discarded low-scoring tiles. Score is still correlated image evidence.
+HELD2=VISIBLE&~((X>=36)&(X<81)&(Y>=30)&(Y<61))
+def verify_score(q,ref):
+    t=q[30:61,36:81];canvas=ref[8:-8,8:-8];hyp=[]
+    for scale in np.arange(.82,1.401,.08):
+        p=cv2.resize(t,None,fx=scale,fy=scale,interpolation=cv2.INTER_LINEAR);h,w=p.shape[:2]
+        co=cv2.matchTemplate(canvas,p,cv2.TM_CCOEFF_NORMED);_,sc,_,(xx,yy)=cv2.minMaxLoc(co);hyp.append((sc,xx,yy,w,h))
+    best=-2.
+    for central,xx,yy,w,h in sorted(hyp,reverse=True)[:2]:
+        mx=(X-36+.5)*(w/45)+xx+7.5;my=(Y-30+.5)*(h/31)+yy+7.5
+        valid=(mx>=13)&(mx<107)&(my>=13)&(my<107);hm=HELD2&valid;mm=VISIBLE&valid
+        if hm.sum()<700:continue
+        aligned=cv2.remap(ref,mx,my,cv2.INTER_LINEAR);hc,_=correlation(q[hm],aligned[hm]);fc,fd=correlation(q[mm],aligned[mm])
+        best=max(best,.35*central+.45*hc+.2*fc-.12*fd/75)
+    return float(best)
 
 class Index:
     def __init__(self,root):
@@ -171,15 +188,16 @@ class Index:
             result.append({'dexNo':row['dexNo'],'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':float(scores[j]),'precise':scorer(crop,ref)})
         result.sort(key=lambda x:(-x['precise'],-x['coarse'],x['dexNo']))
         return {'status':'experimental_review_only','autoRegister':False,'lookalikeDexNos':sorted(neighbors.get(result[0]['dexNo'],())),'candidates':result}
-    def identify_ordered(self,crops,expected_count):
+    def identify_ordered(self,crops,expected_count,expected_element=None):
         # Explicit ordered mode: input is already de-duplicated icon crops in
         # game BOX order; count validation does not certify screenshot coverage.
         if expected_count!=len(crops) or not crops:raise ValueError('BOX count mismatch')
+        if expected_element is not None and expected_element not in ELEMENT_ORDER:raise ValueError('invalid expected attribute')
         results=[self.identify(crop,scorer=tile_score)['candidates'] for crop in crops]
         windows,consistent=anchor_ranges(results)
         expanded={}
         for i,(lo,hi) in windows.items():
-            ids=[r['dexNo'] for r in self.rows if r.get('element') in ELEMENT_ORDER and lo<=order_key(r)<=hi]
+            ids=[r['dexNo'] for r in self.rows if r.get('element') in ELEMENT_ORDER and lo<=order_key(r)<=hi and (expected_element is None or r['element']==expected_element)]
             # Never discard unconstrained candidates. Full interval comparison,
             # including non-gacha competitors. No threshold lowering on order.
             prior={r['dexNo']:r for r in results[i]}
@@ -190,7 +208,30 @@ class Index:
                 prior[n]={'dexNo':n,'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':None,'precise':tile_score(crop,self.reference(row))}
             results[i]=sorted(prior.values(),key=lambda r:(-r['precise'],r['dexNo']))
             expanded[i]=len(ids)
-        return {'status':'experimental_review_only','autoRegister':False,'anchorOrderConsistent':consistent,'rangeSizes':expanded,'results':ordered_proposals(results)}
+        # Stage 3: leave-one-out bounds for EVERY slot, including initial passes.
+        # Compare all interval references, all previous candidates (including
+        # outside the interval/attribute), and all their known direct lookalikes.
+        # Freeze the stage-2 sequence so corrections cannot propagate.
+        proposals=ordered_proposals(results)
+        bounds=recheck_windows(proposals)
+        neighbors=self.load_risk_neighbors()
+        checked=[]
+        for i,(lo,hi) in enumerate(bounds):
+            domain={r['dexNo'] for r in self.rows if r.get('element') in ELEMENT_ORDER and lo<=order_key(r)<=hi and (expected_element is None or r['element']==expected_element)}
+            pool=domain|{r['dexNo'] for r in results[i]}
+            pool.update(n for k in list(pool) for n in neighbors.get(k,()))
+            crop=cv2.resize(crops[i],(106,106),interpolation=cv2.INTER_AREA)
+            verified=[]
+            for n in sorted(pool):
+                row=self.rows[self.by_dex[n]]
+                verified.append({'dexNo':n,'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'precise':verify_score(crop,self.reference(row))})
+            item=recheck_result(proposals[i],verified,(lo,hi),expected_element)
+            item.update({'rangeSize':len(domain),'compared':len(pool)})
+            if not consistent:
+                item['reasons'].append('initial_anchor_conflict')
+                item['passesExperimentalDoubleCheck']=False
+            checked.append(item)
+        return {'status':'experimental_review_only','autoRegister':False,'anchorOrderConsistent':consistent,'rangeSizes':expanded,'results':checked}
     def missing_reference_audit(self,threshold=.94,margin=.20):
         # Closed gallery cannot prove open-set safety. Remove each exact answer
         # from the competing gallery to count high-confidence impostor matches.
@@ -217,12 +258,13 @@ if __name__=='__main__':
     parser.add_argument('--risk-pairs',action='store_true')
     parser.add_argument('--ordered',action='store_true')
     parser.add_argument('--expected-count',type=int)
+    parser.add_argument('--attribute',choices=list(ELEMENT_ORDER),help='Explicit user-selected single attribute; only constrains interval expansion')
     args=parser.parse_args();index=Index(args.index)
     try:
         if args.missing_reference_audit:print(json.dumps(index.missing_reference_audit(),ensure_ascii=False))
         if args.risk_pairs:print(json.dumps(index.risk_pairs(),ensure_ascii=False))
         if args.ordered:
-            print(json.dumps(index.identify_ordered([cv2.imread(str(p)) for p in args.crops],args.expected_count),ensure_ascii=False))
+            print(json.dumps(index.identify_ordered([cv2.imread(str(p)) for p in args.crops],args.expected_count,args.attribute),ensure_ascii=False))
         else:
             for p in args.crops:print(json.dumps({'input':str(p),**index.identify(cv2.imread(str(p)))},ensure_ascii=False))
     finally:index.close()

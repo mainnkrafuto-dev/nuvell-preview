@@ -1,5 +1,5 @@
 import unittest
-from recognition_order import anchor_ranges, ordered_proposals
+from recognition_order import anchor_ranges, ordered_proposals, recheck_windows, recheck_result
 
 def r(n,s,element='火'):
     return {'dexNo':n,'element':element,'precise':s}
@@ -26,4 +26,33 @@ class OrderTest(unittest.TestCase):
         self.assertEqual(len(ordered_proposals([[r(100,.95),r(99,.94)]])),1)
     def test_empty(self):
         self.assertEqual(ordered_proposals([]),[])
+    def test_recheck_all_slots_and_duplicate_bounds(self):
+        c=[[r(100,.96),r(80,.1)],[r(100,.95),r(80,.1)],[r(90,.94),r(80,.2)],[r(80,.96),r(70,.2)]]
+        p=ordered_proposals(c)
+        w=recheck_windows(p)
+        self.assertEqual(w,[((-1,0),(0,-100)),((0,-100),(0,-90)),((0,-100),(0,-80)),((0,-90),(5,0))])
+        self.assertTrue(recheck_result(p[1],[r(100,.94),r(95,.5)],w[1])['passesExperimentalDoubleCheck'])
+    def test_outside_range_competitor_is_not_discarded(self):
+        p=ordered_proposals([[r(100,.96),r(80,.1)],[r(90,.95),r(80,.1)],[r(80,.96),r(70,.2)]])
+        result=recheck_result(p[1],[r(150,.99),r(90,.94)],recheck_windows(p)[1])
+        self.assertIn('second_image_disagreement',result['reasons'])
+        self.assertIn('second_order_conflict',result['reasons'])
+        self.assertFalse(result['passesExperimentalDoubleCheck'])
+    def test_within_range_wrong_candidate_still_conflict(self):
+        p=ordered_proposals([[r(100,.96),r(80,.1)],[r(90,.95),r(80,.1)],[r(80,.96),r(70,.2)]])
+        result=recheck_result(p[1],[r(95,.99),r(90,.94)],recheck_windows(p)[1])
+        self.assertIn('second_image_disagreement',result['reasons'])
+        self.assertIn('second_ambiguous_image',result['reasons'])
+        self.assertFalse(result['autoRegister'])
+    def test_weak_or_missing_evidence_not_overridden(self):
+        p=ordered_proposals([[r(100,.96),r(80,.1)],[r(90,.81),r(80,.1)],[r(80,.96),r(70,.2)]])
+        result=recheck_result(p[1],[r(90,.97),r(80,.2)],recheck_windows(p)[1])
+        self.assertIn('weak_image',result['reasons'])
+        self.assertFalse(result['passesExperimentalDoubleCheck'])
+        p=ordered_proposals([[r(100,.96),r(80,.1)],[],[r(80,.96),r(70,.2)]])
+        self.assertEqual(recheck_windows(p)[1],((0,-100),(0,-80)))
+        self.assertFalse(recheck_result(p[1],[r(90,.97),r(80,.2)],recheck_windows(p)[1])['passesExperimentalDoubleCheck'])
+    def test_explicit_attribute_conflict(self):
+        p=ordered_proposals([[r(100,.96,'水'),r(80,.1)]])
+        self.assertIn('attribute_conflict',recheck_result(p[0],[r(100,.96,'水'),r(80,.1)],recheck_windows(p)[0],'火')['reasons'])
 if __name__=='__main__':unittest.main()
