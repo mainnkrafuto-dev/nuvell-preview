@@ -88,7 +88,7 @@ function registration(results,byDex){
  const counts={},mappingCounts={};for(const x of slots){counts[x.decision]=(counts[x.decision]||0)+1;mappingCounts[x.mappingDecision]=(mappingCounts[x.mappingDecision]||0)+1}
  return {slots,counts,mappingCounts,autoRegister:false};
 }
-async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,onProgress=()=>{}}){
+async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,fastRetries=false,onProgress=()=>{}}){
  if(!elements.includes(element)||!revision||!Number.isSafeInteger(count)||count<1||!Array.isArray(rows))throw Error('invalid recognition batch');
  const byDex=new Map(rows.map(r=>[r.dexNo,r]));if(byDex.size!==rows.length||rows.some(r=>!Number.isSafeInteger(r.dexNo)||r.dexNo<1))throw Error('invalid catalog identity');
  const gallery=rows.filter(r=>r.element===element&&r.acquisition==='gacha'),allowed=new Set(gallery.map(r=>r.dexNo)),hold=new Set(holds);
@@ -102,6 +102,16 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
   return {dexNo:n,element:r.element,acquisition:r.acquisition,terminalCandidates:r.terminalCandidates,mappingStatus:r.mappingStatus,...(includeCoarse?{coarse}:{}),precise};
  }
  async function compare(i,pool,mode){const out=[];for(const n of nums(pool))out.push(await score(i,n,mode));return out}
+ // A retry can pass only when its original leader reaches the absolute
+ // gate. Test that leader first; all rivals are still evaluated on a
+ // potential pass. An early stop is explicitly reported as partial evidence.
+ async function retryComparison(i,pool,target){
+  if(!fastRetries||!target||!pool.has(target))return {scores:await compare(i,pool,'retry')};
+  const first=await score(i,target,'retry');
+  if(first.precise<.85)return {scores:null,targetScore:first,stop:'target_below_threshold'};
+  const scores=[];for(const n of nums(pool))scores.push(n===target?first:await score(i,n,'retry'));
+  return {scores};
+ }
  const results=[];
  for(let i=0;i<count;i++){
   if(hold.has(i)){results.push([]);continue}
@@ -119,8 +129,8 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
   results[i]=ranked([...prior.values()]);expanded[i]=ids.length;ev[i]=evidence(results[i],ids,b);
   const a=results[i];
   if(win.weak.has(i)&&a.length>=2&&a[0].precise<.85&&a[0].precise-a[1].precise>=.12){
-   const pool=expand(prior.keys()),alt=await compare(i,pool,'retry'),passed=recovery(a,alt,b,ids);
-   recovered[i]={passed,rangeSize:ids.length,compared:pool.size,bounds:b,initialTop:a[0],alternateTop:ranked(alt).slice(0,2)};
+   const pool=expand(prior.keys()),trial=await retryComparison(i,pool,a[0].dexNo),alt=trial.scores,passed=alt!==null&&recovery(a,alt,b,ids);
+   recovered[i]={passed,rangeSize:ids.length,compared:alt?pool.size:1,bounds:b,initialTop:a[0],alternateTop:alt?ranked(alt).slice(0,2):[],...(trial.stop?{stop:trial.stop,targetScore:trial.targetScore,candidatePoolSize:pool.size}:{})};
    if(passed){results[i]=alt;ev[i]=evidence(alt,ids,b)}
   }onProgress({phase:'range',done:i+1,total:count});
  }
@@ -134,9 +144,14 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
   const item=recheck(p,verified,b,element);item.rangeSize=ids.length;item.compared=pool.size;
   if(!win.consistent){item.reasons.push('initial_anchor_conflict');item.passesExperimentalDoubleCheck=false}
   if(item.reasons.length===1&&item.reasons[0]==='second_weak_image'&&!recovered[i]?.passed){
-   const alt=recheck(p,await compare(i,pool,'retry'),b,element);
-   item.weakImageRetry={imageTop:alt.secondImageTop,margin:alt.secondMargin,reasons:alt.reasons,passed:alt.passesExperimentalDoubleCheck};
-   if(alt.passesExperimentalDoubleCheck){item.reasons=[];item.passesExperimentalDoubleCheck=true}
+   const trial=await retryComparison(i,pool,p.proposal?.dexNo);
+   if(trial.stop){
+    item.weakImageRetry={imageTop:null,margin:null,reasons:['second_weak_image'],passed:false,stop:trial.stop,targetScore:trial.targetScore,compared:1,candidatePoolSize:pool.size}
+   }else{
+    const alt=recheck(p,trial.scores,b,element);
+    item.weakImageRetry={imageTop:alt.secondImageTop,margin:alt.secondMargin,reasons:alt.reasons,passed:alt.passesExperimentalDoubleCheck};
+    if(alt.passesExperimentalDoubleCheck){item.reasons=[];item.passesExperimentalDoubleCheck=true}
+   }
   }
   // Only rescue an already-consistent original identity with weak absolute
   // image scores. Never rescue a different winner, insufficient separation,
@@ -179,7 +194,7 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
 }
 async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress,initialEvidence=null}){
  if(!gallery||!Array.isArray(crops)||typeof getReference!=='function')throw Error('invalid pixel pipeline inputs');
- const count=crops.length,holds=[],precision=root.NuvellRecognitionPrecision,maskCache=new Map();
+ const count=crops.length,holds=[],precision=root.NuvellRecognitionPrecision,maskCache=new Map(),retryCache=new Map();
  async function referenceMask(n){
   const ref=await getReference(n);
   if(!maskCache.has(n)){if(maskCache.size>=64)maskCache.delete(maskCache.keys().next().value);maskCache.set(n,precision.backgroundMask(ref))}
@@ -188,7 +203,7 @@ async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress,i
  if(initialEvidence!==null&&(!Array.isArray(initialEvidence)||initialEvidence.length!==count))throw Error('invalid initial evidence count');
  crops.forEach((q,i)=>{if(q===null)holds.push(i);else if(!(q instanceof Uint8Array)||q.length!==106*106*3)throw Error('invalid normalized crop')});
  if(gallery.refs.length!==rows.filter(r=>r.element===gallery.element&&r.acquisition==='gacha').length)throw Error('gallery/catalog mismatch');
- return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,
+ return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,fastRetries:true,
   ...(precision.backgroundMask&&precision.scoreBackground?{backgroundEligible:async(i,n)=>!!(await referenceMask(n)).mask,backgroundSlot:async(i,n,mode)=>{const {ref,mask}=await referenceMask(n);return mask?precision.scoreBackground(cv,crops[i],ref,mode,mask):null}}:{}),
   rankSlot:i=>{
    const cached=initialEvidence?.[i]?.ranking;
@@ -201,7 +216,13 @@ async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress,i
   scoreSlot:async(i,n,mode)=>{
    const prior=mode==='tile'?initialEvidence?.[i]?.scores:mode==='verify'?initialEvidence?.[i]?.verifyScores:null;
    if(prior?.has(n))return prior.get(n);
-   return root.NuvellRecognitionPrecision.score(cv,crops[i],await getReference(n),mode)
+   // Normal retry may also be the baseline for a later background retry.
+   // Cache only numeric results, bounded to avoid retaining image memory.
+   const k=mode==='retry'?i+':'+n:null;
+   if(k!==null&&retryCache.has(k))return retryCache.get(k);
+   const v=precision.score(cv,crops[i],await getReference(n),mode);
+   if(k!==null&&retryCache.size<4096)retryCache.set(k,v);
+   return v
   }});
 }
 root.NuvellRecognitionOrdered=Object.freeze({run,runRGB,registration});
