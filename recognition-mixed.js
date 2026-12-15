@@ -91,9 +91,10 @@ async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{}
   const ids=new Set(g.gallery.refs.map(r=>r.dexNo));
   for(let i=0;i<crops.length;i++){
    if(crops[i]===null)continue;
-   const rough=root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,memo?ids.size:30);
-   const pool=new Set(rough.slice(0,30).map(r=>r.dexNo));
-   const cached={ranking:rough,scores:new Map()};
+   const rough=root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,30);
+   const pool=new Set(rough.map(r=>r.dexNo));
+   // Retain only expensive tile scores, not all five full rankings.
+   const cached={scores:new Map()};
    for(const n of [...pool])for(const m of g.neighbors[n]||[])if(ids.has(m))pool.add(m);
    let top=null;
    for(const n of pool){

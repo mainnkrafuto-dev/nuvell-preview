@@ -149,7 +149,7 @@ async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress,i
  crops.forEach((q,i)=>{if(q===null)holds.push(i);else if(!(q instanceof Uint8Array)||q.length!==106*106*3)throw Error('invalid normalized crop')});
  if(gallery.refs.length!==rows.filter(r=>r.element===gallery.element&&r.acquisition==='gacha').length)throw Error('gallery/catalog mismatch');
  return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,
-  rankSlot:i=>initialEvidence?.[i]?.ranking??root.NuvellRecognitionCoarse.rankRGB(gallery,crops[i],106,106,gallery.refs.length),
+  rankSlot:i=>root.NuvellRecognitionCoarse.rankRGB(gallery,crops[i],106,106,gallery.refs.length),
   scoreSlot:async(i,n,mode)=>mode==='tile'&&initialEvidence?.[i]?.scores?.has(n)?initialEvidence[i].scores.get(n):root.NuvellRecognitionPrecision.score(cv,crops[i],await getReference(n),mode)});
 }
 root.NuvellRecognitionOrdered=Object.freeze({run,runRGB});

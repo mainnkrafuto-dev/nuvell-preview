@@ -35,7 +35,7 @@ assert.throws(()=>badge.detect(new Uint8Array(1)));
  const q=crop('火');
  const result=await mixed.runRGB({crops:[q],revision:'r',loadGroup:load,cv:{}});
  assert.equal(result.results[0].stage1.candidate.dexNo,101);
- assert.equal(rankCalls,5);assert.equal(tileCalls,10);assert.equal(verifyCalls,2);
+ assert.equal(rankCalls,6);assert.equal(tileCalls,10);assert.equal(verifyCalls,2);
  assert.equal(result.results[0].passesExperimentalDoubleCheck,true);
  assert.equal(result.autoRegister,false);
  console.log('badge color, mixed probe and cached initial evidence regression passed');
