@@ -37,7 +37,7 @@ async function opencv(release){
  return cvPromise;
 }
 self.onmessage=async({data:m})=>{
- const id=m?.id;
+ const id=m?.id,started=performance.now();
  if(busy){self.postMessage({id,type:'error',message:'recognition worker busy'});return}
  busy=true;
  try{
@@ -49,7 +49,7 @@ self.onmessage=async({data:m})=>{
    // Experimental path: normalized, deduplicated physical slots only.
    // No public UI or automatic registration; performance is not yet qualified.
    if(!m.revision||!Number.isSafeInteger(m.count)||m.count<1||m.count>2000)throw Error('invalid mixed crop count');
-   current=null;self.postMessage({id,type:'progress',phase:'asset-load'});const release=await NuvellRecognitionAssets.release(m.revision,localBase);self.postMessage({id,type:'progress',phase:'wasm-init'});const {cv}=await opencv(release);
+   current=null;self.postMessage({id,type:'progress',phase:'asset-load'});const release=await NuvellRecognitionAssets.release(m.revision,localBase);const releaseMs=performance.now()-started;const assetSession=NuvellRecognitionAssets.session(release.base,m.revision,release.manifest);self.postMessage({id,type:'progress',phase:'wasm-init'});const wasmStart=performance.now(),{cv}=await opencv(release),wasmMs=performance.now()-wasmStart,rowStart=performance.now();
    let crops,observations,capture=null;
    if(m.type==='run-screenshots'){
     self.postMessage({id,type:'progress',phase:'row-alignment'});
@@ -62,13 +62,15 @@ self.onmessage=async({data:m})=>{
     crops=m.crops.map(q=>q===null?null:new Uint8Array(q));
     observations=m.observations?.map(a=>a.map(q=>new Uint8Array(q)));
    }
+   const rowMs=performance.now()-rowStart,recognitionStart=performance.now();
    const strategy=m.strategy??'attribute-first';
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
    const report=await engine.runRGB({crops,observations,revision:m.revision,cv,
-    loadGroup:element=>NuvellRecognitionAssets.load(release.base,element,m.revision,release.manifest),
+    loadGroup:element=>assetSession.load(element),
     onProgress:p=>self.postMessage({id,type:'progress',...p})});
-   self.postMessage({id,type:'result',report:capture?{...report,capture}:report});
+   const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs:performance.now()-recognitionStart,assets:{...assetSession.stats}};
+   self.postMessage({id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics}});
   }else if(m.type==='run'){
    if(!current||m.revision!==current.gallery.revision||m.element!==current.gallery.element)throw Error('gallery not loaded or changed');
    if(!Array.isArray(m.crops)||m.crops.length!==m.count||m.count<1||m.count>2000)throw Error('invalid crop count');

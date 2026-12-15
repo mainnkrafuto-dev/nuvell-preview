@@ -49,7 +49,36 @@ function decodeRGB(encoded,b){
  }
  return raw;
 }
-async function load(base,element,revision,manifest=null){
+// One recognition batch shares verified metadata, small features and a
+// bounded decoded-reference LRU. Never persist player data or cache scores.
+function session(base,revision,manifest){
+ if(!permitted(base)||!revision)throw Error('invalid asset session');
+ const small=new Map(),blocks=new Map(),budget=48*1024*1024;
+ const stats={assetReads:0,assetBodyBytes:0,assetReadMs:0,smallHits:0,blockHits:0,blockMisses:0,blockEvictions:0,decodedBytes:0,peakDecodedBytes:0,decodeMs:0,groupLoads:0,groupLoadMs:0};
+ const read=async info=>{const t=performance.now(),b=await verified(base,info);stats.assetReads++;stats.assetBodyBytes+=b.length;stats.assetReadMs+=performance.now()-t;return b};
+ function smallAsset(info,asJSON=false){
+  const k=info.path+':'+info.sha256+':'+asJSON;
+  if(small.has(k)){stats.smallHits++;return small.get(k)}
+  const p=read(info).then(b=>asJSON?parse(b):b);small.set(k,p);p.catch(()=>small.delete(k));return p;
+ }
+ async function blockAsset(b,decode){
+  const k=b.path+':'+b.sha256;
+  if(blocks.has(k)){const e=blocks.get(k);blocks.delete(k);blocks.set(k,e);stats.blockHits++;return e.promise}
+  stats.blockMisses++;
+  // Actual engine scores references serially. Eviction also handles pending
+  // blocks conservatively by reserving their full decoded size.
+  while(blocks.size&&stats.decodedBytes+b.rawBytes>budget){const [old,e]=blocks.entries().next().value;blocks.delete(old);stats.decodedBytes-=e.size;stats.blockEvictions++}
+  if(b.rawBytes>budget)throw Error('reference block exceeds cache budget');
+  const e={size:b.rawBytes,promise:null};
+  stats.decodedBytes+=e.size;stats.peakDecodedBytes=Math.max(stats.peakDecodedBytes,stats.decodedBytes);
+  e.promise=(async()=>{const packed=await read(b),t=performance.now(),raw=await decode(packed);stats.decodeMs+=performance.now()-t;return raw})();
+  blocks.set(k,e);e.promise.catch(()=>{if(blocks.get(k)===e){blocks.delete(k);stats.decodedBytes-=e.size}});
+  return e.promise;
+ }
+ const shared={base,revision,manifest,smallAsset,blockAsset,stats,load:async element=>{const t=performance.now();stats.groupLoads++;try{return await load(base,element,revision,manifest,shared)}finally{stats.groupLoadMs+=performance.now()-t}}};
+ return shared;
+}
+async function load(base,element,revision,manifest=null,shared=null){
  if(!permitted(base)||!elements[element]||typeof revision!=='string'||!revision)throw Error('invalid asset request');
  if(!manifest&&remoteBase(base))throw Error('remote manifest must be verified');
  let m=manifest;
@@ -58,7 +87,8 @@ async function load(base,element,revision,manifest=null){
  if(m.schema!==1||m.terminalRevision!==revision||m.index?.terminalRevision!==revision)throw Error('recognition revision mismatch');
  const shard=m.shards?.find(s=>s.key===key),blocks=m.blocks?.[key];
  if(!shard||!Array.isArray(blocks)||!blocks.length)throw Error('missing attribute pack');
- const [rows,pairs,features]=await Promise.all([verified(base,m.metadata).then(parse),verified(base,m.risk).then(parse),verified(base,{path:shard.features,sha256:shard.sha256,bytes:shard.count*1296})]);
+ const small=(info,json=false)=>shared?shared.smallAsset(info,json):verified(base,info).then(b=>json?parse(b):b);
+ const [rows,pairs,features]=await Promise.all([small(m.metadata,true),small(m.risk,true),small({path:shard.features,sha256:shard.sha256,bytes:shard.count*1296})]);
  if(!Array.isArray(rows)||rows.some(r=>!validId(r.dexNo)))throw Error('invalid metadata');
  const byDex=new Map(rows.map(r=>[r.dexNo,r]));
  if(byDex.size!==rows.length)throw Error('duplicate catalog identity');
@@ -82,18 +112,18 @@ async function load(base,element,revision,manifest=null){
  async function getReference(n){
   const entry=lookup.get(n);if(!entry)throw Error('reference outside gallery');
   const b=entry.block;
-  if(!cache.has(b.path)){
-   const pending=(async()=>{const packed=await verified(base,b);
+  const decode=async packed=>{
     const stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
     const reader=stream.getReader(),out=new Uint8Array(b.encodedBytes);let offset=0;
     try{for(;;){const r=await reader.read();if(r.done)break;if(offset+r.value.length>out.length)throw Error('reference block overflow');out.set(r.value,offset);offset+=r.value.length}}
     finally{await reader.cancel().catch(()=>{})}
-    if(offset!==out.length)throw Error('reference block size mismatch');const raw=decodeRGB(out,b);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),x=>x.toString(16).padStart(2,'0')).join('');if(hash!==b.rawSha256)throw Error('decoded reference checksum mismatch');return raw})();
-   cache.set(b.path,pending);pending.catch(()=>cache.delete(b.path));
-  }
-  const raw=await cache.get(b.path);return raw.subarray(entry.index*43200,(entry.index+1)*43200);
+    if(offset!==out.length)throw Error('reference block size mismatch');const raw=decodeRGB(out,b);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),x=>x.toString(16).padStart(2,'0')).join('');if(hash!==b.rawSha256)throw Error('decoded reference checksum mismatch');return raw};
+  let raw;
+  if(shared)raw=await shared.blockAsset(b,decode);
+  else{if(!cache.has(b.path)){const pending=verified(base,b).then(decode);cache.set(b.path,pending);pending.catch(()=>cache.delete(b.path))}raw=await cache.get(b.path)}
+  return raw.subarray(entry.index*43200,(entry.index+1)*43200);
  }
  return {gallery,rows,neighbors,getReference};
 }
-root.NuvellRecognitionAssets=Object.freeze({load,release,verified});
+root.NuvellRecognitionAssets=Object.freeze({load,release,verified,session});
 })(globalThis);

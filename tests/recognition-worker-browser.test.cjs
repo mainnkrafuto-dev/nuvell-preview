@@ -39,6 +39,7 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
    assert.ok(await page.locator('#review').isVisible());
    await page.locator('#pending').uncheck();
    const actual=await page.locator('#rows strong').allTextContents();
+   assert.match(await page.locator('#progress').textContent(),/認識完了.*秒/);
    assert.deepEqual(actual.map(t=>Number(t.split('元No. ')[1])),f.expected);
    assert.deepEqual(writes,[]);
    console.log(engine.name(),'real five-attribute screenshot-to-review smoke passed:',actual.length,'slots');
@@ -68,6 +69,25 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
     finally{w.terminate()}
    },fixture);
    assert.equal(remoteResult.loaded.count,5);assert.equal(remoteResult.id,fixture.dexNo);
+   const cacheResult=await page.evaluate(async f=>{
+    const w=new Worker('recognition-worker.js');
+    try{
+     const report=await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('mixed remote timeout')),120000);
+      w.onerror=e=>{clearTimeout(timer);reject(Error(e.message))};
+      w.onmessage=({data:m})=>{if(m.type==='progress')return;clearTimeout(timer);m.type==='error'?reject(Error(m.message)):resolve(m.report)};
+      const crop=Uint8Array.from(f.rgb);
+      // Supply reliable synthetic fire badge; identical physical slots.
+      for(let y=5;y<=31;y++)for(let x=4;x<=30;x++)if((x-17)**2+(y-18)**2<196)crop.set([245,15,8],(y*106+x)*3);
+      w.postMessage({id:1,type:'run-mixed',revision:f.revision,count:2,crops:[crop,crop]});
+     });return {ids:report.results.map(r=>r.stage1.candidate?.dexNo),metrics:report.performanceMetrics}
+    }finally{w.terminate()}
+   },fixture);
+   assert.deepEqual(cacheResult.ids,[fixture.dexNo,fixture.dexNo]);
+   assert.ok(cacheResult.metrics.workerMs>=0&&cacheResult.metrics.recognitionMs>=0);
+   assert.ok(cacheResult.metrics.assets.blockHits>0&&cacheResult.metrics.assets.smallHits>0);
+   assert.ok(cacheResult.metrics.assets.peakDecodedBytes<=48*1024*1024);
+   console.log(engine.name(),'recognition cache metrics',JSON.stringify(cacheResult.metrics));
    assert.deepEqual(writes,[]);
    console.log(engine.name(),'pinned remote reference and verified WASM runtime passed');
   }finally{await browser.close()}
