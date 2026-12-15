@@ -12,11 +12,16 @@ for(let y=0;y<W;y++)for(let x=0;x<W;x++){
 }
 for(const y of [10,28,46,64])for(const x of [12,30,48,66,84])tiles.push(visible.filter(i=>i%W>=x&&i%W<x+18&&Math.floor(i/W)>=y&&Math.floor(i/W)<y+18));
 function corr(a,b,indices,valid,min){
- let n=0,s=0,t=0,ss=0,tt=0,st=0,d=0;
+ let n=0,s=0,t=0,ss=0,tt=0,st=0;
  for(const i of indices)if(valid[i]){
-  for(let c=0;c<3;c++){const u=a[3*i+c],v=b[3*i+c];n++;s+=u;t+=v;ss+=u*u;tt+=v*v;st+=u*v;d+=(u-v)**2}
+  const j=3*i,u=a[j],v=a[j+1],w=a[j+2],x=b[j],y=b[j+1],z=b[j+2];
+  n+=3;s+=u+v+w;t+=x+y+z;
+  ss+=u*u+v*v+w*w;tt+=x*x+y*y+z*z;st+=u*x+v*y+w*z;
  }
  if(n<3*min)return null;
+ // RGB sums are exact integers far below 2^53. Squared distance is
+ // algebraically identical, avoiding three extra squares per pixel.
+ const d=ss+tt-2*st;
  return [(st-s*t/n)/(Math.sqrt(Math.max(0,ss-s*s/n)*Math.max(0,tt-t*t/n))+1e-6),Math.sqrt(d/n)];
 }
 // Catalog transparency is flattened. Infer only large, almost-white connected

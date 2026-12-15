@@ -6,6 +6,29 @@ require('../recognition-precision.js');
  else if(mod.Mat)cv=mod;
  else{await new Promise(resolve=>{mod.onRuntimeInitialized=resolve});cv=mod}
  const fixtures=JSON.parse(fs.readFileSync(path.join(process.argv[2],'precision-parity.json')));
+ // Exact arithmetic regression against the previous channel-by-channel loop.
+ const vm=require('node:vm'),src=fs.readFileSync(path.join(__dirname,'../recognition-precision.js'),'utf8');
+ const ctx=vm.createContext({});vm.runInContext(src.replace('Object.freeze({score,','Object.freeze({corr,score,'),ctx);
+ const fast=ctx.NuvellRecognitionPrecision.corr;
+ function original(a,b,indices,valid,min){
+  let n=0,s=0,t=0,ss=0,tt=0,st=0,d=0;
+  for(const i of indices)if(valid[i]){
+   for(let c=0;c<3;c++){const u=a[3*i+c],v=b[3*i+c];n++;s+=u;t+=v;ss+=u*u;tt+=v*v;st+=u*v;d+=(u-v)**2}
+  }
+  if(n<3*min)return null;
+  return [(st-s*t/n)/(Math.sqrt(Math.max(0,ss-s*s/n)*Math.max(0,tt-t*t/n))+1e-6),Math.sqrt(d/n)];
+ }
+ let seed=91837;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed>>>24};
+ const indices=Array.from({length:5500},(_,i)=>i+1000);let checks=0;
+ for(let j=0;j<48;j++){
+  const q=Uint8Array.from({length:33708},rand),r=Uint8Array.from({length:33708},rand),valid=Uint8Array.from({length:11236},()=>rand()>35?1:0);
+  const masks=Array.from({length:20},(_,k)=>Array.from({length:324},(_,i)=>(k%5*18+12+i%18)+(10+Math.floor(k/5)*18+Math.floor(i/18))*106));masks.push(indices);
+  for(const m of masks){assert.equal(JSON.stringify(fast(q,r,m,valid,130)),JSON.stringify(original(q,r,m,valid,130)));checks++}
+ }
+ const flat=new Uint8Array(33708).fill(255),zero=new Uint8Array(33708),valid=new Uint8Array(11236).fill(1);
+ for(const b of [flat,zero])for(const min of [1,6000])assert.equal(JSON.stringify(fast(flat,b,indices,valid,min)),JSON.stringify(original(flat,b,indices,valid,min)));
+ console.log('Exact RGB correlation parity:',checks,'random mask comparisons');
+
  let max=0,compared=0;
  for(const f of fixtures){
   const q=Uint8Array.from(f.query),scores=[];
