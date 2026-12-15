@@ -4,22 +4,25 @@ const order=NuvellRecognitionMixed.ORDER;
 const colors={'火':[245,15,8],'水':[10,130,240],'木':[10,245,15],'光':[240,160,10],'闇':[150,25,220]};
 function crop(e){const q=new Uint8Array(106*106*3);q.fill(60);if(e)for(let y=5;y<=31;y++)for(let x=4;x<=30;x++)if((x-17)**2+(y-18)**2<196)q.set(colors[e],(y*106+x)*3);return q}
 const rows=order.flatMap((element,k)=>[10,20,30,40].map(n=>{const dexNo=100*k+n;return {dexNo,element,acquisition:'gacha',terminalCandidates:[dexNo],mappingStatus:'active'}}));
-const target=new Map();let tile=0,verify=0;
-globalThis.NuvellRecognitionCoarse={rankRGB:(g,q,w,h,limit)=>g.refs.map(r=>({dexNo:r.dexNo,coarse:r.dexNo===target.get(q)?.99:.25})).sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,limit)};
+const target=new Map();let tile=0,verify=0,rankCalls=0;
+globalThis.NuvellRecognitionCoarse={rankRGB:(g,q,w,h,limit)=>{rankCalls++;return g.refs.map(r=>({dexNo:r.dexNo,coarse:r.dexNo===target.get(q)?.99:.25})).sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,limit)}};
 globalThis.NuvellRecognitionPrecision={score:(cv,q,r,mode)=>{if(mode==='tile')tile++;else if(mode==='verify')verify++;return r.dexNo===target.get(q)?.96:.25}};
 const loadGroup=async element=>({gallery:{element,revision:'r',refs:rows.filter(r=>r.element===element)},rows,neighbors:{},getReference:async n=>rows.find(r=>r.dexNo===n)});
 async function run(spec){
  const crops=spec.map(([e,n])=>{if(n===null)return null;const q=crop(e);target.set(q,n);return q});
  const args={crops,revision:'r',loadGroup,cv:{}};
- tile=verify=0;const fast=await NuvellRecognitionStaged.runRGB(args),fastTile=tile,fastVerify=verify;
- tile=verify=0;const old=await NuvellRecognitionMixed.runRGB(args),oldTile=tile;
- return {fast,old,fastTile,oldTile,fastVerify};
+ tile=verify=rankCalls=0;const fast=await NuvellRecognitionStaged.runRGB(args),fastTile=tile,fastVerify=verify,fastRank=rankCalls;
+ tile=verify=rankCalls=0;const old=await NuvellRecognitionMixed.runRGB(args),oldTile=tile,oldRank=rankCalls;
+ return {fast,old,fastTile,oldTile,fastVerify,fastRank,oldRank};
 }
 (async()=>{
  const a=await run([['火',40],[null,30],['火',20],['水',140],['水',130],['木',240],['闇',440],['闇',440]]);
  const ids=r=>r.results.map(x=>x.stage1.candidate?.dexNo??null);
  assert.deepEqual(ids(a.fast),ids(a.old));assert.deepEqual(ids(a.fast),[40,30,20,140,130,240,440,440]);
  assert.equal(a.fast.stagedStats.initialTile,32);assert.equal(a.fast.stagedStats.boundaryJobs,0);
+ assert.equal(a.fastRank,8);assert.equal(a.oldRank,48);
+ assert.equal(a.fast.stagedStats.rankReused,8);assert.equal(a.fast.stagedStats.rankCachedBytes,8*4*16);
+ assert.deepEqual(a.fast.results.map(({attributeEvidence,...r})=>r),a.old.results.map(({attributeEvidence,...r})=>r));
  assert.ok(a.fastTile<a.oldTile);assert.equal(a.fast.recognitionStrategy,'attribute_first_experimental');
  assert.deepEqual(a.fast.results.map(x=>x.passesExperimentalDoubleCheck),a.old.results.map(x=>x.passesExperimentalDoubleCheck));
  const b=await run([['火',20],[null,140],['水',130],['水',120],['闇',440]]);
@@ -33,5 +36,6 @@ async function run(spec){
  assert.equal(c.fast.results[4].reasons[0],'occluded_capture');
  const d=await run([['水',140],['火',20]]);assert.equal(d.fast.recognitionStrategy,'exhaustive_fallback');assert.equal(d.fast.stagedStats.fallback,'badge_order_conflict');
  assert.equal(a.fast.autoRegister,false);
+ console.log('Coarse ranking reuse: staged',a.fastRank,'vs exhaustive',a.oldRank,'; reused',a.fast.stagedStats.rankReused,'; cached bytes',a.fast.stagedStats.rankCachedBytes);
  console.log('Attribute-first synthetic parity: normal slots tile',a.fastTile,'vs',a.oldTile,'; boundary slots tile',b.fastTile,'vs',b.oldTile,'; skipped element tile',c.fastTile,'vs',c.oldTile);
 })().catch(e=>{console.error(e);process.exitCode=1});

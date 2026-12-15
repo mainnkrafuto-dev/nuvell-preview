@@ -16,7 +16,11 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   return {badge:b.element,badgeConflict:b.conflict,badgeEvidence:b.evidence};
  });
  const hints=root.NuvellRecognitionMixed.badgeBounds(badge),memo=new Map();
- const stats={initialTile:0,boundaryTile:0,boundaryVerify:0,initialRank:0,boundaryRank:0,assignedBeforeBoundary:0,boundaryJobs:0,fallback:null};
+ // Coarse ranking is computed over the entire selected gallery even when
+ // only the first 30 are requested. Preserve the exact full ranking once.
+ // Bound the retained ranking arrays; do not keep cross-attribute galleries.
+ const rankBudget=24*1024*1024;
+ const stats={initialTile:0,boundaryTile:0,boundaryVerify:0,initialRank:0,boundaryRank:0,rankCachedBytes:0,rankReused:0,assignedBeforeBoundary:0,boundaryJobs:0,fallback:null};
  const slots=badge.map((b,i)=>({slot:i,element:null,possible:hints[i].possible,reason:b?'attribute_ambiguous':'occluded_capture',evidence:b,badgeBounds:hints[i]}));
  const guessed=badge.map((b,i)=>b&&!b.badgeConflict?(b.badge??hints[i].suggested):null);
  const fallback=async reason=>{
@@ -37,9 +41,16 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   const element=g.gallery.element,k=element+':'+i;
   let entry=memo.get(k);
   if(!entry){
-   const rough=root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,30);
-   if(!rough.length||rough.some(r=>!ids.has(r.dexNo)))throw Error('invalid staged ranking');
-   entry={scores:new Map(),prior:rough.map(r=>r.dexNo)};memo.set(k,entry);stats[phase+'Rank']++;
+   const rough=root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,g.gallery.refs.length);
+   if(rough.length!==ids.size||new Set(rough.map(r=>r.dexNo)).size!==ids.size||rough.some(r=>!ids.has(r.dexNo)||!Number.isFinite(r.coarse)))throw Error('invalid staged ranking');
+   entry={scores:new Map(),prior:rough.slice(0,30).map(r=>r.dexNo)};
+   // Float64 preserves the original JavaScript score and safe-integer dex.
+   const bytes=rough.length*16;
+   if(stats.rankCachedBytes+bytes<=rankBudget){
+    entry.ranking={element,revision,dexNos:Float64Array.from(rough,r=>r.dexNo),scores:Float64Array.from(rough,r=>r.coarse)};
+    stats.rankCachedBytes+=bytes;
+   }
+   memo.set(k,entry);stats[phase+'Rank']++;
   }
   const pool=new Set([...entry.prior,...entry.scores.keys(),...domain]);
   for(const n of [...pool])for(const m of g.neighbors[n]||[])if(ids.has(m))pool.add(m);
@@ -137,7 +148,9 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  const prepared={consistent:true,anchors,slots};
  const report=await root.NuvellRecognitionMixed.recognize({evidence:badge,revision,prepared,runGroup:async(element,indices)=>{
   const {g}=await group(element);
-  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence:indices.map(i=>memo.get(element+':'+i)),onProgress:p=>onProgress({...p,element})});
+  const initialEvidence=indices.map(i=>memo.get(element+':'+i));
+  stats.rankReused+=initialEvidence.filter(e=>e?.ranking).length;
+  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence,onProgress:p=>onProgress({...p,element})});
  }});
  // Any discovered sequence or identity contradiction must not be silently
  // accepted. The exhaustive strategy remains the fail-closed comparison path.

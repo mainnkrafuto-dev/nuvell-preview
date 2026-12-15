@@ -149,7 +149,14 @@ async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress,i
  crops.forEach((q,i)=>{if(q===null)holds.push(i);else if(!(q instanceof Uint8Array)||q.length!==106*106*3)throw Error('invalid normalized crop')});
  if(gallery.refs.length!==rows.filter(r=>r.element===gallery.element&&r.acquisition==='gacha').length)throw Error('gallery/catalog mismatch');
  return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,
-  rankSlot:i=>root.NuvellRecognitionCoarse.rankRGB(gallery,crops[i],106,106,gallery.refs.length),
+  rankSlot:i=>{
+   const cached=initialEvidence?.[i]?.ranking;
+   if(!cached)return root.NuvellRecognitionCoarse.rankRGB(gallery,crops[i],106,106,gallery.refs.length);
+   if(cached.element!==gallery.element||cached.revision!==gallery.revision||!(cached.dexNos instanceof Float64Array)||!(cached.scores instanceof Float64Array)||cached.dexNos.length!==gallery.refs.length||cached.scores.length!==gallery.refs.length)throw Error('invalid cached ranking');
+   // run() independently validates complete gallery coverage, finite values
+   // and candidate identities, and sorts with the original tie-break.
+   return Array.from(cached.dexNos,(dexNo,j)=>({dexNo,coarse:cached.scores[j]}));
+  },
   scoreSlot:async(i,n,mode)=>mode==='tile'&&initialEvidence?.[i]?.scores?.has(n)?initialEvidence[i].scores.get(n):root.NuvellRecognitionPrecision.score(cv,crops[i],await getReference(n),mode)});
 }
 root.NuvellRecognitionOrdered=Object.freeze({run,runRGB});
