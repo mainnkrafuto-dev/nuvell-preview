@@ -258,6 +258,12 @@ jobs:
         run: |
           python tools/recognition-match.py recognition-output --missing-reference-audit > recognition-output/missing-reference-audit.json
           python -c "import json; p=json.load(open('recognition-output/missing-reference-audit.json')); print('Missing-reference trials:',p['tested'],'high-confidence impostors:',len(p['impostors']),'different targets:',sum(x['differentTargets'] for x in p['impostors']))"
+      - name: Audit lookalike pairs across all reference forms
+        env:
+          OPENBLAS_NUM_THREADS: '2'
+        run: |
+          python tools/recognition-match.py recognition-output --risk-pairs > recognition-output/lookalike-pairs.json
+          python -c "import json; p=json.load(open('recognition-output/lookalike-pairs.json')); print('Compared pairs:',p['testedPairs'],'lookalikes:',len(p['pairs']),'same element:',sum(x['sameElement'] for x in p['pairs']))"
       - uses: actions/upload-artifact@v4
         with:
           name: recognition-index

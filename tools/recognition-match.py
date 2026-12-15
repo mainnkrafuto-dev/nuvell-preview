@@ -80,6 +80,8 @@ class Index:
         self.raw=vector(self.v,MASK);self.ref=norm(self.raw);self.ref2=norm(vector(self.v,INNER))
         self.sq=(self.raw*self.raw).mean(1)
         self.rect=m['feature']['crops'][1]
+        self.by_dex={r['dexNo']:i for i,r in enumerate(self.rows)}
+        self.risk_neighbors=None
         self.archive=zipfile.ZipFile(self.root/m['referenceArchive'])
         if set(self.archive.namelist())!={f"{r['dexNo']}.webp" for r in self.rows}:raise ValueError('reference coverage mismatch')
     def close(self):self.archive.close()
@@ -98,6 +100,33 @@ class Index:
         if ref is None:raise ValueError('invalid reference image')
         return cv2.resize(ref,(120,120),interpolation=cv2.INTER_AREA)
 
+    def risk_pairs(self,threshold=.80):
+        # All unordered pairs, not just nearest or high-margin matches.
+        # Same singleton destination is exempt; ambiguous destinations are not.
+        n=len(self.rows);pairs=[]
+        for i in range(0,n,128):
+            j=min(i+128,n);x=self.raw[i:j]
+            ms=np.maximum(self.sq[i:j,None]+self.sq[None,:]-2*(x@self.raw.T)/x.shape[1],0)
+            sc=.7*(self.ref[i:j]@self.ref.T)+.3*(self.ref2[i:j]@self.ref2.T)-.15*np.sqrt(ms)/75
+            for k,l in zip(*np.where(sc>=threshold)):
+                a=i+int(k);b=int(l)
+                if a>=b:continue
+                u,v=self.rows[a],self.rows[b]
+                ta,tb=u['terminalCandidates'],v['terminalCandidates']
+                if len(ta)==len(tb)==1 and ta==tb:continue
+                pairs.append({'dexNos':sorted([u['dexNo'],v['dexNo']]),'score':float(sc[k,l]),'sameElement':u['element']==v['element']})
+        pairs.sort(key=lambda x:(-x['score'],x['dexNos']))
+        return {'testedPairs':n*(n-1)//2,'threshold':threshold,'pairs':pairs,'autoRegister':False}
+    def load_risk_neighbors(self):
+        if self.risk_neighbors is None:
+            # Compute against the loaded snapshot; a stale risk list cannot
+            # silently hide a newly added competitor.
+            self.risk_neighbors={}
+            for pair in self.risk_pairs()['pairs']:
+                a,b=pair['dexNos']
+                self.risk_neighbors.setdefault(a,set()).add(b)
+                self.risk_neighbors.setdefault(b,set()).add(a)
+        return self.risk_neighbors
     def identify(self,crop,topk=30):
         if crop is None or crop.ndim!=3 or min(crop.shape[:2])<32:raise ValueError('invalid or incomplete crop')
         crop=cv2.resize(crop,(106,106),interpolation=cv2.INTER_AREA)
@@ -106,12 +135,18 @@ class Index:
         # No destructive attribute/acquisition filter: competitors outside the
         # expected group can expose wrong assumptions. Never treat top-k as proof.
         top=np.argsort(scores)[-min(topk,len(scores)):][::-1]
+        neighbors=self.load_risk_neighbors()
+        indices=set(map(int,top))
+        # Force direct lookalike competitors into the precise comparison even
+        # if retrieval missed them. No fixed graph can prove open-set safety.
+        for j in list(indices):
+            indices.update(self.by_dex[n] for n in neighbors.get(self.rows[j]['dexNo'],()))
         result=[]
-        for j in top:
+        for j in sorted(indices):
             row=self.rows[j];ref=self.reference(row)
             result.append({'dexNo':row['dexNo'],'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':float(scores[j]),'precise':precise(crop,ref)})
         result.sort(key=lambda x:(-x['precise'],-x['coarse'],x['dexNo']))
-        return {'status':'experimental_review_only','autoRegister':False,'candidates':result}
+        return {'status':'experimental_review_only','autoRegister':False,'lookalikeDexNos':sorted(neighbors.get(result[0]['dexNo'],())),'candidates':result}
     def missing_reference_audit(self,threshold=.94,margin=.20):
         # Closed gallery cannot prove open-set safety. Remove each exact answer
         # from the competing gallery to count high-confidence impostor matches.
@@ -135,8 +170,10 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('index',type=Path);parser.add_argument('crops',nargs='*',type=Path)
     parser.add_argument('--missing-reference-audit',action='store_true')
+    parser.add_argument('--risk-pairs',action='store_true')
     args=parser.parse_args();index=Index(args.index)
     try:
         if args.missing_reference_audit:print(json.dumps(index.missing_reference_audit(),ensure_ascii=False))
+        if args.risk_pairs:print(json.dumps(index.risk_pairs(),ensure_ascii=False))
         for p in args.crops:print(json.dumps({'input':str(p),**index.identify(cv2.imread(str(p)))},ensure_ascii=False))
     finally:index.close()
