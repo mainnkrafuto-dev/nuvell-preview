@@ -40,7 +40,7 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
    await page.locator('#pending').uncheck();
    const actual=await page.locator('#rows strong').allTextContents();
    assert.match(await page.locator('#progress').textContent(),/認識完了.*秒/);
-   assert.deepEqual(actual.map(t=>[Number(t.match(/^#(\d+)/)[1]),Number(t.match(/（No\. (\d+)）$/)?.[1])]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]),f.expected);
+   assert.deepEqual(actual.map(t=>[Number(t.match(/^#(\d+)/)[1]),Number(t.match(/No\. (\d+)）?$/)?.[1])]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]),f.expected);
    assert.equal(await page.locator('#rows canvas.source-thumb').count(),f.expected.length);
    assert.deepEqual(writes,[]);
    console.log(engine.name(),'real five-attribute screenshot-to-review smoke passed:',actual.length,'slots');

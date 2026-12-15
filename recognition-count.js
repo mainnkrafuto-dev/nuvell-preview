@@ -49,16 +49,18 @@ function detectOne(im){
  if(!a||!b||a.count!==b.count||a.total!==b.total||a.unverified||b.unverified||a.error>.15||a.margin<.045||b.error>.23)return null;
  return {count:a.count,total:a.total,error:a.error,margin:a.margin,occlusion:[Math.max(0,Math.min(a.left,b.left)-18),1290,Math.min(707,Math.max(a.right,b.right)+14),1337]};
 }
-function detect(im){
+function inspect(im){
  const a=detectOne({...im,labelRgb:null});
- if(!(im.labelRgb instanceof Uint8Array)||im.labelRgb.length!==317*37*3)return a;
+ if(!(im.labelRgb instanceof Uint8Array)||im.labelRgb.length!==317*37*3)return {reading:a,conflict:false};
  const b=detectOne(im);
- if(a&&b&&(a.count!==b.count||a.total!==b.total))return null;
- return a&&b?{...a,occlusion:[Math.min(a.occlusion[0],b.occlusion[0]),1290,Math.max(a.occlusion[2],b.occlusion[2]),1337]}:a??b;
+ if(a&&b&&(a.count!==b.count||a.total!==b.total))return {reading:null,conflict:true};
+ return {reading:a&&b?{...a,occlusion:[Math.min(a.occlusion[0],b.occlusion[0]),1290,Math.max(a.occlusion[2],b.occlusion[2]),1337]}:a??b,conflict:false};
 }
+function detect(im){return inspect(im).reading}
 function batch(images){
  if(!Array.isArray(images)||!images.length)throw Error('empty count batch');
- const readings=images.map(detect),known=readings.filter(Boolean);
+ const checks=images.map(inspect),readings=checks.map(x=>x.reading),known=readings.filter(Boolean);
+ if(checks.some(x=>x.conflict))return {status:'conflict',count:null,readings};
  if(known.some(r=>r.count!==known[0].count||r.total!==known[0].total))return {status:'conflict',count:null,readings};
  if(!known.length)return {status:'uncertain',count:null,readings};
  if(known.length!==images.length)return {status:'partial',count:known[0].count,total:known[0].total,readings};

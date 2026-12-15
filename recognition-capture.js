@@ -81,7 +81,7 @@ function sourceThumbnail(slot){
  const ctx=c.getContext('2d'),im=ctx.createImageData(106,106);for(let i=0,j=0;i<q.length;i+=3,j+=4){im.data[j]=q[i];im.data[j+1]=q[i+1];im.data[j+2]=q[i+2];im.data[j+3]=255}ctx.putImageData(im,0,0);return c
 }
 const name=n=>report?.reviewLabels?.[n]?.name||'No. '+n;
-function character(n){return n===null?'不明':name(n)+'（No. '+n+'）'}
+function character(n){return n===null?'不明':report?.reviewLabels?.[n]?.name?name(n)+'（No. '+n+'）':'No. '+n}
 function render(){
  const s=api.summary(plan),branch=plan.slots.filter(x=>!x.excluded&&!x.confirmed&&x.recognitionAudited&&x.choices.length>1).length,uncertain=s.pending-branch;
  $('stats').textContent='全 '+s.total+' 体 / 確定 '+s.ready+' / 進化先選択 '+branch+' / 要認識確認 '+uncertain+' / 除外 '+s.excluded;
