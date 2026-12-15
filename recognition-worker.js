@@ -66,10 +66,24 @@ self.onmessage=async({data:m})=>{
    const strategy=m.strategy??'attribute-first';
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
-   let labels=null;
+   let labels=null,metadata=null;
    const report=await engine.runRGB({crops,observations,revision:m.revision,cv,
-    loadGroup:async element=>{const g=await assetSession.load(element);if(!labels)labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation,element:r.element}]));return g},
+    loadGroup:async element=>{const g=await assetSession.load(element);if(!labels){metadata=new Map(g.rows.map(r=>[r.dexNo,r]));labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation,element:r.element}]))}return g},
     onProgress:p=>self.postMessage({id,type:'progress',...p})});
+   // Preserve a visually comparable tentative candidate for unresolved attribute
+   // slots. Keep the original fail-closed reasons and never grant a pass.
+   if(metadata)for(const r of report.results){
+    if(r.stage1?.candidate||!crops[r.slot])continue;
+    const e=r.attributeEvidence,possible=e?.possible??[],b=e?.boundaryEvidence;
+    const ranked=e?.evidence?.images??[];
+    const hint=b?.candidate??ranked.filter(x=>possible.includes(x.element)).sort((a,b)=>b.score-a.score||a.dexNo-b.dexNo)[0];
+    const row=metadata.get(hint?.dexNo);
+    if(!row||row.acquisition!=='gacha'||hint.score<.75)continue;
+    const candidate={dexNo:row.dexNo,element:row.element,acquisition:row.acquisition,terminalCandidates:row.terminalCandidates,mappingStatus:row.mappingStatus,precise:hint.score};
+    r.stage1={...r.stage1,candidate,tentativeSource:true};r.passesExperimentalDoubleCheck=false;
+    const item=NuvellRecognitionOrdered.registration([r],metadata).slots[0];report.registrationReview.slots[r.slot]=item;
+   }
+   if(metadata){const counts={},mappingCounts={};for(const s of report.registrationReview.slots){counts[s.decision]=(counts[s.decision]||0)+1;mappingCounts[s.mappingDecision]=(mappingCounts[s.mappingDecision]||0)+1}report.registrationReview.counts=counts;report.registrationReview.mappingCounts=mappingCounts}
    const recognitionMs=performance.now()-recognitionStart;
    // Return the selected source crops separately for local visual review.
    // They are never included in the JSON report or persisted.
@@ -84,9 +98,7 @@ self.onmessage=async({data:m})=>{
     for(const e of ['火','水','木','光','闇']){
      const ns=wanted.filter(n=>labels?.get(n)?.element===e);if(!ns.length)continue;
      try{const g=await assetSession.load(e);
-      for(const n of ns){try{const q=await g.getReference(n),thumb=new Uint8Array(64*64*3);
-       for(let y=0;y<64;y++)for(let x=0;x<64;x++){const i=(Math.floor((y+.5)*120/64)*120+Math.floor((x+.5)*120/64))*3;thumb.set(q.subarray(i,i+3),(y*64+x)*3)}
-       reviewReferences[n]=thumb
+      for(const n of ns){try{const q=await g.getReference(n);reviewReferences[n]=Uint8Array.from(q)
       }catch{missingReferenceImages.push(n)}finally{done++;self.postMessage({id,type:'progress',phase:'review-images',done,total:wanted.length,overall:.94+.05*done/Math.max(1,wanted.length)})}}
      }catch{for(const n of ns)if(!reviewReferences[n]&&!missingReferenceImages.includes(n))missingReferenceImages.push(n)}
     }

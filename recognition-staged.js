@@ -25,7 +25,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  const guessed=badge.map((b,i)=>b&&!b.badgeConflict?(b.badge??hints[i].suggested):null);
  const fallback=async reason=>{
   stats.fallback=reason;onProgress({phase:'fallback',reason});
-  const r=await root.NuvellRecognitionMixed.runRGB({crops,observations,revision,loadGroup,cv,onProgress});
+  const r=await root.NuvellRecognitionMixed.runRGB({crops,observations,revision,loadGroup,cv,onProgress,reuseInitial:memo});
   return {...r,recognitionStrategy:'exhaustive_fallback',stagedStats:stats};
  };
  const seen=badge.map(b=>b&&!b.badgeConflict?b.badge:null).filter(Boolean);

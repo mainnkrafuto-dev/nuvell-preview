@@ -27,12 +27,12 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  await page.goto('http://127.0.0.1:8765/recognition-capture.html');
  assert.equal(await page.locator('#run').isDisabled(),true);
  await page.locator('#files').setInputFiles([{name:'a.png',mimeType:'image/png',buffer:png()},{name:'b.png',mimeType:'image/png',buffer:png()}]);
- await page.locator('#count').waitFor({state:'visible'});await page.locator('#count').fill('2');await page.getByRole('button',{name:'2枚目を入れ替え'}).click();await page.getByRole('button',{name:'1枚目を入れ替え'}).click();assert.equal(await page.locator('#frames img').count(),2);assert.equal(await page.locator('#strategy').count(),0);assert.equal(await page.locator('#frames input').count(),0);
+ await page.locator('#count').waitFor({state:'visible'});await page.locator('#count').fill('2');await page.getByRole('button',{name:'2枚目を入れ替え'}).click();await page.getByRole('button',{name:'1枚目を入れ替え'}).click();assert.equal(await page.locator('#frames img').count(),2);assert.equal(await page.locator('.frame-remove').count(),2);await page.getByRole('button',{name:'1枚目を拡大'}).click();assert.equal(await page.locator('#zoom-dialog').isVisible(),true);await page.locator('#zoom-image').click();assert.equal(await page.locator('#zoom-dialog').isVisible(),false);assert.equal(await page.locator('#strategy').count(),0);assert.equal(await page.locator('#frames input').count(),0);
  await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});
  const calls=await page.evaluate(()=>window.captureCalls);
  assert.equal(calls.length,1);assert.equal(calls[0].type,'run-screenshots');assert.equal(calls[0].reviewImages,true);assert.equal(calls[0].transfer,2);assert.equal(calls[0].geometry.first_y,null);assert.equal(calls[0].strategy,'attribute-first');assert.deepEqual(calls[0].occlusions,[[[332,1290,671,1337]],[[332,1290,671,1337]]]);assert.deepEqual(calls[0].images,[[707,1536,707*1536*3],[707,1536,707*1536*3]]);
  assert.equal(await page.locator('#stats').textContent(),'全 2 体 / 確定 2 / 進化先選択 0 / 要認識確認 0');
- assert.equal(await page.locator('#pending').count(),0);await page.locator('.confirmed summary').click();assert.equal(await page.locator('#rows canvas.source-thumb').count(),2);assert.equal(await page.locator('#rows button').count(),0);assert.equal(await page.locator('#progress-percent').textContent(),'100%（目安）');assert.equal(await page.locator('#rows canvas.source-thumb').first().evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[0]),128);
+ assert.equal(await page.locator('#pending').count(),0);assert.equal(await page.locator('#rows canvas.source-thumb').count(),2);assert.equal(await page.locator('#rows button').count(),0);assert.equal(await page.locator('#progress-percent').textContent(),'100%（目安）');assert.equal(await page.locator('#rows canvas.source-thumb').first().evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[0]),128);
  await page.locator('#preview').click();assert.equal(await page.locator('#output').textContent(),'テストキャラ × 2');assert.deepEqual(writes,[]);
  await page.locator('#count').fill('4');await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});
  assert.equal(await page.locator('#stats').textContent(),'全 4 体 / 確定 2 / 進化先選択 1 / 要認識確認 1');
@@ -43,7 +43,7 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  assert.equal(await page.locator('#preview').isDisabled(),true);
  await page.getByRole('button',{name:'候補と一致している'}).click();await page.getByRole('button',{name:/進化先A/}).click();
  assert.equal(await page.locator('.pending-group').count(),0);assert.equal(await page.locator('#preview').isDisabled(),false);
- assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
+ assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);await page.getByRole('button',{name:'1枚目を削除'}).click();await page.locator('#count').waitFor({state:'visible'});assert.equal(await page.locator('#frames img').count(),1);
  console.log(engine.name(),'capture file decode, worker contract and review passed');
  }finally{await browser.close()}
 }})().catch(e=>{console.error(e);process.exitCode=1});

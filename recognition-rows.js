@@ -88,11 +88,11 @@ function crop(cv,im,x,y,s){
 }
 function select(cv,images,g,count,occlusions){
  check(images,g,count,occlusions);
- const auto=g.first_y==null,phases=auto?images.map(im=>phase(cv,im,g)):[],alignments=[],rows=new Map(),rowCount=Math.ceil(count/5);
+ const auto=g.first_y==null,phases=auto?images.map((im,i)=>{try{return phase(cv,im,g)}catch(e){if(i===0||!['weak or ambiguous row phase','insufficient visible rows for automatic phase'].includes(e.message))throw Error('row phase frame '+(i+1)+': '+e.message);return null}}):[],alignments=[],rows=new Map(),rowCount=Math.ceil(count/5);
  let offset=auto?phases[0].y:g.first_y;
  for(let i=0;i<images.length;i++){
   if(i){const r=alignOffset(cv,images[i-1],images[i],offset,g,count);offset=r.offset;const e={matchedRows:r.matchedRows,scoreSum:r.scoreSum};
-   if(auto){const delta=Math.abs(mod(offset-phases[i].y+g.pitch/2,g.pitch)-g.pitch/2);if(delta>6*g.icon_size/106)throw Error('row overlap contradicts independently detected phase');e.phaseDifference=delta}
+   if(auto&&phases[i]){const delta=Math.abs(mod(offset-phases[i].y+g.pitch/2,g.pitch)-g.pitch/2);if(delta>6*g.icon_size/106)throw Error('row overlap contradicts independently detected phase');e.phaseDifference=delta}else if(auto){if(r.matchedRows<2||r.scoreSum/r.matchedRows<.92)throw Error('row phase frame '+(i+1)+': weak overlap evidence');e.phaseRecoveredFromOverlap=true;phases[i]={y:g.top+mod(offset-g.top,g.pitch),recoveredFromOverlap:true}}
    alignments.push(e);
   }
   for(let k=0;k<rowCount;k++){const y=round(offset+k*g.pitch);if(y>=g.top&&y+g.icon_size<=g.bottom){if(!rows.has(k))rows.set(k,[]);rows.get(k).push([i,y])}}

@@ -97,7 +97,7 @@ async function recognize({evidence,runGroup,revision,prepared=null}){
 }
 // Experimental complete cross-attribute probe; sequential loading avoids
 // retaining all five decompressed reference galleries at once.
-async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{},memo=null}){
+async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{},memo=null,reuseInitial=null}){
  if(!Array.isArray(crops)||!crops.length||typeof loadGroup!=='function'||!revision)throw Error('invalid mixed inputs');
  if(observations!==undefined&&(!Array.isArray(observations)||observations.length!==crops.length))throw Error('invalid badge observation count');
  const evidence=crops.map((q,i)=>{
@@ -111,15 +111,16 @@ async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{}
   const ids=new Set(g.gallery.refs.map(r=>r.dexNo));
   for(let i=0;i<crops.length;i++){
    if(crops[i]===null)continue;
-   const rough=root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,30);
+   const prior=reuseInitial?.get(element+':'+i);
+   const rough=prior?.prior?prior.prior.map(dexNo=>({dexNo})):root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,30);
    const pool=new Set(rough.map(r=>r.dexNo));
    // Retain only expensive tile scores, not all five full rankings.
-   const cached={scores:new Map()};
+   const cached={scores:new Map(),...(prior?.ranking?{ranking:prior.ranking}:{})};
    for(const n of [...pool])for(const m of g.neighbors[n]||[])if(ids.has(m))pool.add(m);
    let top=null,runner=null;
    for(const n of pool){
     if(!ids.has(n))throw Error('cross attribute probe contamination');
-    const score=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),'tile');
+    const score=prior?.scores?.has(n)?prior.scores.get(n):root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),'tile');
     if(!Number.isFinite(score))throw Error('invalid attribute image score');
     if(memo)cached.scores.set(n,score);
     const item={element,dexNo:n,score};
@@ -219,9 +220,9 @@ async function resolveBoundaries({evidence,revision,loadGroup,score,initialScore
  for(const i of conflicts){p.slots[i].element=null;p.slots[i].reason='boundary_order_conflict';p.slots[i].boundaryEvidence.passed=false;p.slots[i].boundaryEvidence.reason='boundary_order_conflict'}
  return p;
 }
-async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{}}){
+async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{},reuseInitial=null}){
  const memo=new Map();
- const evidence=await probe({crops,observations,revision,loadGroup,cv,onProgress,memo});
+ const evidence=await probe({crops,observations,revision,loadGroup,cv,onProgress,memo,reuseInitial});
  const prepared=await resolveBoundaries({evidence,revision,loadGroup,initialScores:(e,i)=>memo.get(e+':'+i)?.scores,
   score:async(g,i,n,mode)=>root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),mode),onProgress});
  return recognize({evidence,revision,prepared,runGroup:async(element,indices)=>{

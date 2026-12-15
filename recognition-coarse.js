@@ -32,7 +32,7 @@ function vector(data,mask){
  for(const x of raw){mean+=x;sq+=x*x}mean/=raw.length;sq/=raw.length;
  let ss=0;for(const x of raw)ss+=(x-mean)**2;
  const d=Math.max(Math.sqrt(ss),1e-5);
- return {raw,normalized:Float32Array.from(raw,x=>(x-mean)/d),sq};
+ const normalized=Float32Array.from(raw,x=>(x-mean)/d);let norm2=0;for(const x of normalized)norm2+=x*x;return {raw,normalized,sq,norm:Math.sqrt(norm2)};
 }
 function dot(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}
 function createGallery(manifest,element,rows,bytes){
@@ -57,9 +57,14 @@ function rankFeatures(gallery,features,limit=30){
  const qs=features.map(a=>({main:vector(a,MASK),inner:vector(a,INNER)}));
  const out=gallery.refs.map(ref=>{
   let best=-Infinity;for(const q of qs){
-   const c=dot(q.main.normalized,ref.main.normalized),c2=dot(q.inner.normalized,ref.inner.normalized);
+   const c=dot(q.main.normalized,ref.main.normalized);
+   // Cauchy-Schwarz upper bound on the inner correlation. The distance
+   // penalty is always nonnegative. Skip only provably non-winning variants.
+   if(.7*c+.3*q.inner.norm*ref.inner.norm+1e-9<best)continue;
+   const c2=dot(q.inner.normalized,ref.inner.normalized),upper=.7*c+.3*c2;
+   if(upper+1e-9<best)continue;
    const ms=Math.max(q.main.sq+ref.main.sq-2*dot(q.main.raw,ref.main.raw)/q.main.raw.length,0);
-   best=Math.max(best,.7*c+.3*c2-.15*Math.sqrt(ms)/75);
+   best=Math.max(best,upper-.15*Math.sqrt(ms)/75);
   }return {dexNo:ref.dexNo,coarse:best}
  });return out.sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,limit);
 }

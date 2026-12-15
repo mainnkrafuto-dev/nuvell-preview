@@ -159,5 +159,5 @@ async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress,i
   },
   scoreSlot:async(i,n,mode)=>mode==='tile'&&initialEvidence?.[i]?.scores?.has(n)?initialEvidence[i].scores.get(n):root.NuvellRecognitionPrecision.score(cv,crops[i],await getReference(n),mode)});
 }
-root.NuvellRecognitionOrdered=Object.freeze({run,runRGB});
+root.NuvellRecognitionOrdered=Object.freeze({run,runRGB,registration});
 })(globalThis);
