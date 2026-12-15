@@ -30,7 +30,9 @@ function score(cv,query,reference,mode){
   const patch=keep(q.roi(new cv.Rect(x0,y0,pw,ph))),canvas=keep(ref.roi(new cv.Rect(8,8,104,104)));
   const scaled=keep(new cv.Mat()),match=keep(new cv.Mat()),hyp=[];
   for(let k=0;.82+k*step<end;k++){
-   const scale=.82+k*step;
+   // NumPy arange uses the representable increment (start + step) - start.
+   // Match it exactly: half-pixel ties otherwise change cv.resize dimensions.
+   const scale=.82+k*((.82+step)-.82);
    cv.resize(patch,scaled,new cv.Size(0,0),scale,scale,cv.INTER_LINEAR);
    cv.matchTemplate(canvas,scaled,match,cv.TM_CCOEFF_NORMED);
    const m=cv.minMaxLoc(match);
