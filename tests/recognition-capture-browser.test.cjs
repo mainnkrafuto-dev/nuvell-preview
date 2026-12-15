@@ -12,10 +12,10 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  await page.addInitScript(()=>{
   window.captureCalls=[];window.terminations=0;
   window.Worker=class{constructor(){this.dead=false}terminate(){this.dead=true;window.terminations++}
-   postMessage(m,transfer){window.captureCalls.push({type:m.type,count:m.count,revision:m.revision,images:m.images.map(x=>[x.width,x.height,x.rgb.length]),occlusions:m.occlusions,strategy:m.strategy,transfer:transfer.length,geometry:m.geometry});
+   postMessage(m,transfer){window.captureCalls.push({type:m.type,reviewImages:m.reviewImages,count:m.count,revision:m.revision,images:m.images.map(x=>[x.width,x.height,x.rgb.length]),occlusions:m.occlusions,strategy:m.strategy,transfer:transfer.length,geometry:m.geometry});
     const results=Array.from({length:m.count},(_,slot)=>({slot,proposal:{dexNo:101},stage1:{candidate:{dexNo:101}},passesExperimentalDoubleCheck:true,headTail:{head:true,tail:true}}));
     const slots=results.map(({slot})=>({slot,sourceDexNo:101,targetCandidates:[101],suggestedDexNo:101,mappingDecision:'exact_active',mappingReasons:[],decision:'registration_preview',autoRegister:false}));
-    setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'result',report:{status:'experimental_review_only',autoRegister:false,terminalRevision:'r',results,registrationReview:{slots,autoRegister:false}}}})},10);
+    setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'result',reviewImages:results.map(()=>new Uint8Array(106*106*3).fill(128)),report:{status:'experimental_review_only',autoRegister:false,terminalRevision:'r',results,registrationReview:{slots,autoRegister:false}}}})},10);
    }}
  });
  await page.goto('http://127.0.0.1:8765/recognition-capture.html');
@@ -24,8 +24,9 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  await page.locator('#count').fill('2');await page.getByRole('button',{name:'2枚目を前へ'}).click();await page.getByLabel('1枚目の右下重なり').uncheck();
  await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});
  const calls=await page.evaluate(()=>window.captureCalls);
- assert.equal(calls.length,1);assert.equal(calls[0].type,'run-screenshots');assert.equal(calls[0].transfer,2);assert.equal(calls[0].geometry.first_y,null);assert.deepEqual(calls[0].occlusions,[[],[[332,1290,671,1337]]]);assert.deepEqual(calls[0].images,[[707,1536,707*1536*3],[707,1536,707*1536*3]]);
+ assert.equal(calls.length,1);assert.equal(calls[0].type,'run-screenshots');assert.equal(calls[0].reviewImages,true);assert.equal(calls[0].transfer,2);assert.equal(calls[0].geometry.first_y,null);assert.deepEqual(calls[0].occlusions,[[],[[332,1290,671,1337]]]);assert.deepEqual(calls[0].images,[[707,1536,707*1536*3],[707,1536,707*1536*3]]);
  assert.equal(await page.locator('#stats').textContent(),'全 2 体 / 確認済 2 / 未確認 0 / 除外 0');
+ await page.locator('#pending').uncheck();assert.equal(await page.locator('#rows canvas.source-thumb').count(),2);assert.equal(await page.locator('#rows canvas.source-thumb').first().evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[0]),128);
  await page.locator('#preview').click();assert.equal(await page.locator('#output').textContent(),'No. 101 × 2');assert.deepEqual(writes,[]);
  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);
  console.log(engine.name(),'capture file decode, worker contract and review passed');

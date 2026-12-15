@@ -41,6 +41,7 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
    const actual=await page.locator('#rows strong').allTextContents();
    assert.match(await page.locator('#progress').textContent(),/認識完了.*秒/);
    assert.deepEqual(actual.map(t=>Number(t.split('元No. ')[1])),f.expected);
+   assert.equal(await page.locator('#rows canvas.source-thumb').count(),f.expected.length);
    assert.deepEqual(writes,[]);
    console.log(engine.name(),'real five-attribute screenshot-to-review smoke passed:',actual.length,'slots');
    // Exercise remote release resolution and digest validation without publishing

@@ -70,7 +70,13 @@ self.onmessage=async({data:m})=>{
     loadGroup:element=>assetSession.load(element),
     onProgress:p=>self.postMessage({id,type:'progress',...p})});
    const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs:performance.now()-recognitionStart,assets:{...assetSession.stats}};
-   self.postMessage({id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics}});
+   // Return the selected source crops separately for local visual review.
+   // They are never included in the JSON report or persisted.
+   const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics}};
+   if(m.type==='run-screenshots'&&m.reviewImages===true){
+    result.reviewImages=crops;
+    self.postMessage(result,[...new Set(crops.filter(Boolean).map(q=>q.buffer))]);
+   }else self.postMessage(result);
   }else if(m.type==='run'){
    if(!current||m.revision!==current.gallery.revision||m.element!==current.gallery.element)throw Error('gallery not loaded or changed');
    if(!Array.isArray(m.crops)||m.crops.length!==m.count||m.count<1||m.count>2000)throw Error('invalid crop count');

@@ -3,10 +3,10 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null;
+let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[];
 function status(s){$('progress').textContent=s}
 function controls(){const count=Number($('count').value);$('run').disabled=busy||!frames.length||($('count').value!==''&&(!Number.isInteger(count)||count<1||count>2000));$('cancel').disabled=!busy;for(const id of ['files','count','strategy'])$(id).disabled=busy;for(const x of $('frames').querySelectorAll('button,input'))x.disabled=busy||x.dataset.edge==='true'}
-function clearReview(){plan=null;report=null;$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
+function clearReview(){plan=null;report=null;reviewImages=[];$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
 function drawFrames(){
  const list=$('frames');list.replaceChildren();
  frames.forEach((f,i)=>{
@@ -31,12 +31,20 @@ async function manifest(signal){const r=await fetch('./catalog/terminal-candidat
 const phases={'asset-load':'認識データの取得','wasm-init':'認識エンジン初期化','row-alignment':'重複行・切り出しを確認','attribute-first':'属性別の初回照合','attribute-probe':'全属性の比較','boundary-range':'境界の範囲照合','boundary-verify':'境界の再確認','initial':'初回照合','range':'前後No.の範囲確認','final':'最終画像確認'};
 function progress(m){status((phases[m.phase]||m.phase||'処理中')+(m.element?' / '+m.element:'')+(Number.isInteger(m.done)?' '+m.done+'/'+m.total:''))}
 function stop(){++generation;controller?.abort();controller=null;worker?.terminate();worker=null;busy=false;controls()}
+function sourceThumbnail(slot){
+ const q=reviewImages[slot];
+ if(!(q instanceof Uint8Array)||q.length!==106*106*3)return null;
+ const canvas=el('canvas');canvas.width=canvas.height=106;canvas.className='source-thumb';canvas.setAttribute('role','img');canvas.setAttribute('aria-label','個体 '+(slot+1)+' の元画像');
+ const ctx=canvas.getContext('2d'),im=ctx.createImageData(106,106);
+ for(let i=0,j=0;i<q.length;i+=3,j+=4){im.data[j]=q[i];im.data[j+1]=q[i+1];im.data[j+2]=q[i+2];im.data[j+3]=255}
+ ctx.putImageData(im,0,0);return canvas;
+}
 function render(){
  const s=api.summary(plan);$('stats').textContent='全 '+s.total+' 体 / 確認済 '+s.ready+' / 未確認 '+s.pending+' / 除外 '+s.excluded;$('preview').disabled=!s.canProceed;$('output').hidden=true;
  const frag=document.createDocumentFragment();
  for(const x of plan.slots){
   if($('pending').checked&&(x.confirmed||x.excluded))continue;
-  const section=el('section'),line=el('div');line.className='row';const title=el('strong','#'+(x.slot+1)+' 元No. '+(x.sourceDexNo??'不明'));title.className='grow';line.append(title);
+  const section=el('section'),line=el('div');line.className='row';const thumb=sourceThumbnail(x.slot);if(thumb)line.append(thumb);const title=el('strong','#'+(x.slot+1)+' 元No. '+(x.sourceDexNo??'不明'));title.className='grow';line.append(title);
   const select=el('select');select.setAttribute('aria-label','個体 '+(x.slot+1)+' の進化先');const ph=el('option','進化先を選択');ph.value='';select.append(ph);
   for(const n of x.choices){const op=el('option','No. '+n);op.value=String(n);select.append(op)}
   select.value=x.target??'';select.disabled=x.excluded||!x.choices.length;select.onchange=()=>{if(select.value){plan=api.change(plan,x.slot,'select',Number(select.value));render()}else select.value=x.target??''};line.append(select);
@@ -66,10 +74,10 @@ $('run').onclick=async()=>{
   worker.onmessage=({data:r})=>{if(token!==generation||r.id!==token)return;
    if(r.type==='progress'){progress(r);return}
    if(r.type==='error'){$('error').textContent=r.message;status('認識停止');finish();return}
-   if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);report={...r.report,countEvidence:read,clientElapsedMs:performance.now()-started};$('review').hidden=false;render();status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒')}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
+   if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);reviewImages=Array.isArray(r.reviewImages)&&r.reviewImages.length===count?r.reviewImages:[];report={...r.report,countEvidence:read,clientElapsedMs:performance.now()-started};$('review').hidden=false;render();status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒')}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
   };
   status('認識エンジン起動');
-  worker.postMessage({id:token,type:'run-screenshots',revision:m.contentRevision,count,strategy:$('strategy').value,geometry,occlusions:frames.map((f,i)=>f.overlay?[NuvellRecognitionCount.occlusion(read.readings[i])]:[]),images},images.map(im=>im.rgb.buffer));
+  worker.postMessage({id:token,type:'run-screenshots',reviewImages:true,revision:m.contentRevision,count,strategy:$('strategy').value,geometry,occlusions:frames.map((f,i)=>f.overlay?[NuvellRecognitionCount.occlusion(read.readings[i])]:[]),images},images.map(im=>im.rgb.buffer));
  }catch(e){if(token===generation){$('error').textContent=e.message;status('認識停止');finish()}}
 };
 $('pending').onchange=()=>{if(plan)render()};

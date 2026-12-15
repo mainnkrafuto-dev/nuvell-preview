@@ -4,6 +4,11 @@ on:
     paths:
       - '.github/workflows/live-recognition-smoke.yml'
       - 'tests/recognition-live.test.cjs'
+      - 'recognition-capture.html'
+      - 'recognition-capture.js'
+      - 'recognition-worker.js'
+      - 'recognition-ordered.js'
+      - 'recognition-staged.js'
   workflow_dispatch:
 permissions:
   contents: read
