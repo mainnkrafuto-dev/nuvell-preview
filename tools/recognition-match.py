@@ -128,6 +128,7 @@ class Index:
     def __init__(self,root):
         self.root=Path(root)
         m=json.loads((self.root/'manifest.json').read_text())
+        self.terminal_revision=m.get('terminalRevision')
         if m['feature']['algorithm']!='central-rgb12-multicrop-v1':raise ValueError('unsupported feature schema')
         self.rows=[];vectors=[]
         for shard in m['shards']:
@@ -329,7 +330,7 @@ class Index:
             item['stage1']=stage1
             item['headTail']=directions[i]
             checked.append(item)
-        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'expectedAcquisition':'gacha','gallerySize':len(gallery),'anchorOrderConsistent':consistent,'rangeSizes':expanded,'registrationReview':review_plan(checked,self.rows),'recognitionStages':{'candidateIdentified':sum(x is not None for x in candidates),'rangeWinnerAgrees':sum(x['rangeWinnerAgrees'] for x in evidence.values()),'rangeSeparated':sum(x['rangeSeparated'] for x in evidence.values()),'rangeSingletons':sum(x['singleCandidate'] for x in evidence.values()),'headTailConsistent':sum(x['head'] and x['tail'] for x in directions),'initialPasses':sum(not p['reasons'] for p in initial),'rangePasses':sum(not p['reasons'] for p in proposals),'rangeRecoveryAttempts':len(recovered),'rangeRecoveryPasses':sum(v['passed'] for v in recovered.values()),'finalPasses':sum(x['passesExperimentalDoubleCheck'] for x in checked)},'results':checked}
+        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'expectedAcquisition':'gacha','gallerySize':len(gallery),'anchorOrderConsistent':consistent,'rangeSizes':expanded,'terminalRevision':getattr(self,'terminal_revision',None),'registrationReview':review_plan(checked,self.rows),'recognitionStages':{'candidateIdentified':sum(x is not None for x in candidates),'rangeWinnerAgrees':sum(x['rangeWinnerAgrees'] for x in evidence.values()),'rangeSeparated':sum(x['rangeSeparated'] for x in evidence.values()),'rangeSingletons':sum(x['singleCandidate'] for x in evidence.values()),'headTailConsistent':sum(x['head'] and x['tail'] for x in directions),'initialPasses':sum(not p['reasons'] for p in initial),'rangePasses':sum(not p['reasons'] for p in proposals),'rangeRecoveryAttempts':len(recovered),'rangeRecoveryPasses':sum(v['passed'] for v in recovered.values()),'finalPasses':sum(x['passesExperimentalDoubleCheck'] for x in checked)},'results':checked}
     def known_reference_audit(self,omit_correct=False):
         """Deterministic known-label image trials, not real BOX screenshots.
         Check actual retrieval and both image scorers with degraded source icons.
