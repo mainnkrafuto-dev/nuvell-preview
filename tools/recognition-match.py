@@ -140,17 +140,23 @@ class Index:
         self.sq=(self.raw*self.raw).mean(1)
         self.rect=m['feature']['crops'][1]
         self.by_dex={r['dexNo']:i for i,r in enumerate(self.rows)}
+        self.by_element={e:np.array([i for i,r in enumerate(self.rows) if r.get('element')==e],dtype=np.intp) for e in ELEMENT_ORDER}
         self.risk_neighbors=None
         self.archive=zipfile.ZipFile(self.root/m['referenceArchive'])
         if set(self.archive.namelist())!={f"{r['dexNo']}.webp" for r in self.rows}:raise ValueError('reference coverage mismatch')
     def close(self):self.archive.close()
-    def rank(self,crop):
+    def attribute_indices(self,element):
+        if element not in ELEMENT_ORDER:raise ValueError('explicit BOX attribute required')
+        ids=self.by_element[element]
+        if not len(ids):raise ValueError('empty attribute gallery')
+        return ids
+    def rank(self,crop,indices):
         im=Image.fromarray(cv2.cvtColor(crop,cv2.COLOR_BGR2RGB))
         w,h=im.size
         q=np.stack([np.asarray(im.crop(tuple(round(x*(w if i%2==0 else h)) for i,x in enumerate(v))).resize((12,12),Image.Resampling.BILINEAR),dtype=np.float32) for v in variants(self.rect)])
         x=vector(q,MASK); y=vector(q,INNER)
-        co=norm(x)@self.ref.T; co2=norm(y)@self.ref2.T
-        ms=np.maximum((x*x).mean(1)[:,None]+self.sq[None,:]-2*(x@self.raw.T)/x.shape[1],0)
+        co=norm(x)@self.ref[indices].T; co2=norm(y)@self.ref2[indices].T
+        ms=np.maximum((x*x).mean(1)[:,None]+self.sq[indices][None,:]-2*(x@self.raw[indices].T)/x.shape[1],0)
         return (.7*co+.3*co2-.15*np.sqrt(ms)/75).max(0)
     def reference(self,row):
         data=self.archive.read(f"{row['dexNo']}.webp")
@@ -186,37 +192,44 @@ class Index:
                 self.risk_neighbors.setdefault(a,set()).add(b)
                 self.risk_neighbors.setdefault(b,set()).add(a)
         return self.risk_neighbors
-    def identify(self,crop,topk=30,scorer=precise,extra_dex=()):
+    def identify(self,crop,topk=30,scorer=precise,extra_dex=(),*,expected_element):
         if crop is None or crop.ndim!=3 or min(crop.shape[:2])<32:raise ValueError('invalid or incomplete crop')
         crop=cv2.resize(crop,(106,106),interpolation=cv2.INTER_AREA)
-        scores=self.rank(crop)
+        gallery=self.attribute_indices(expected_element)
+        allowed=set(map(int,gallery))
+        if topk<1:raise ValueError('invalid topk')
+        extras={self.by_dex[n] for n in extra_dex}
+        if not extras<=allowed:raise ValueError('extra candidate outside selected attribute')
+        scores=self.rank(crop,gallery)
         if not np.isfinite(scores).all():raise ValueError('invalid score')
-        # No destructive attribute/acquisition filter: competitors outside the
-        # expected group can expose wrong assumptions. Never treat top-k as proof.
-        top=np.argsort(scores)[-min(topk,len(scores)):][::-1]
+        # Attribute is fixed by the screenshot batch, not inferred from pixels.
+        # Keep all acquisition categories within that attribute.
+        score_by_index=dict(zip(gallery,scores))
+        top=gallery[np.argsort(scores)[-min(topk,len(scores)):][::-1]]
         neighbors=self.load_risk_neighbors()
-        indices=set(map(int,top))|{self.by_dex[n] for n in extra_dex}
+        indices=set(map(int,top))|extras
         # Force direct lookalike competitors into the precise comparison even
         # if retrieval missed them. No fixed graph can prove open-set safety.
         for j in list(indices):
-            indices.update(self.by_dex[n] for n in neighbors.get(self.rows[j]['dexNo'],()))
+            indices.update(self.by_dex[n] for n in neighbors.get(self.rows[j]['dexNo'],()) if self.by_dex[n] in allowed)
         result=[]
         for j in sorted(indices):
             row=self.rows[j];ref=self.reference(row)
-            result.append({'dexNo':row['dexNo'],'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':float(scores[j]),'precise':scorer(crop,ref)})
+            result.append({'dexNo':row['dexNo'],'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':float(score_by_index[j]),'precise':scorer(crop,ref)})
         result.sort(key=lambda x:(-x['precise'],-x['coarse'],x['dexNo']))
-        return {'status':'experimental_review_only','autoRegister':False,'lookalikeDexNos':sorted(neighbors.get(result[0]['dexNo'],())),'candidates':result}
-    def identify_ordered(self,crops,expected_count,expected_element=None):
+        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'lookalikeDexNos':sorted(n for n in neighbors.get(result[0]['dexNo'],()) if self.by_dex[n] in allowed),'candidates':result}
+    def identify_ordered(self,crops,expected_count,expected_element):
         # Explicit ordered mode: input is already de-duplicated icon crops in
         # game BOX order; count validation does not certify screenshot coverage.
         if expected_count!=len(crops) or not crops:raise ValueError('BOX count mismatch')
-        if expected_element is not None and expected_element not in ELEMENT_ORDER:raise ValueError('invalid expected attribute')
-        results=[self.identify(crop,scorer=tile_score)['candidates'] for crop in crops]
+        gallery=[self.rows[int(i)] for i in self.attribute_indices(expected_element)]
+        allowed={r['dexNo'] for r in gallery}
+        results=[self.identify(crop,scorer=tile_score,expected_element=expected_element)['candidates'] for crop in crops]
         windows,consistent=anchor_ranges(results)
         expanded={}
         for i,(lo,hi) in windows.items():
-            ids=[r['dexNo'] for r in self.rows if r.get('element') in ELEMENT_ORDER and lo<=order_key(r)<=hi and (expected_element is None or r['element']==expected_element)]
-            # Never discard unconstrained candidates. Full interval comparison,
+            ids=[r['dexNo'] for r in gallery if lo<=order_key(r)<=hi]
+            # Retain earlier same-attribute candidates outside the interval. Full interval comparison,
             # including non-gacha competitors. No threshold lowering on order.
             prior={r['dexNo']:r for r in results[i]}
             crop=cv2.resize(crops[i],(106,106),interpolation=cv2.INTER_AREA)
@@ -228,16 +241,17 @@ class Index:
             expanded[i]=len(ids)
         # Stage 3: leave-one-out bounds for EVERY slot, including initial passes.
         # Compare all interval references, all previous candidates (including
-        # outside the interval/attribute), and all their known direct lookalikes.
+        # outside the interval), and all their same-attribute direct lookalikes.
         # Freeze the stage-2 sequence so corrections cannot propagate.
         proposals=ordered_proposals(results)
         bounds=recheck_windows(proposals)
         neighbors=self.load_risk_neighbors()
         checked=[]
         for i,(lo,hi) in enumerate(bounds):
-            domain={r['dexNo'] for r in self.rows if r.get('element') in ELEMENT_ORDER and lo<=order_key(r)<=hi and (expected_element is None or r['element']==expected_element)}
+            domain={r['dexNo'] for r in gallery if lo<=order_key(r)<=hi}
             pool=domain|{r['dexNo'] for r in results[i]}
-            pool.update(n for k in list(pool) for n in neighbors.get(k,()))
+            pool.update(n for k in list(pool) for n in neighbors.get(k,()) if n in allowed)
+            if not pool<=allowed:raise ValueError('candidate outside selected attribute')
             crop=cv2.resize(crops[i],(106,106),interpolation=cv2.INTER_AREA)
             verified=[]
             for n in sorted(pool):
@@ -257,7 +271,7 @@ class Index:
                     alternate.append({**row,'precise':verify_weak_image(crop,self.reference(self.rows[self.by_dex[n]]))})
                 item=apply_weak_image_retry(proposals[i],item,alternate,(lo,hi),expected_element)
             checked.append(item)
-        return {'status':'experimental_review_only','autoRegister':False,'anchorOrderConsistent':consistent,'rangeSizes':expanded,'results':checked}
+        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'gallerySize':len(gallery),'anchorOrderConsistent':consistent,'rangeSizes':expanded,'results':checked}
     def missing_reference_audit(self,threshold=.94,margin=.20):
         # Closed gallery cannot prove open-set safety. Remove each exact answer
         # from the competing gallery to count high-confidence impostor matches.
@@ -284,13 +298,15 @@ if __name__=='__main__':
     parser.add_argument('--risk-pairs',action='store_true')
     parser.add_argument('--ordered',action='store_true')
     parser.add_argument('--expected-count',type=int)
-    parser.add_argument('--attribute',choices=list(ELEMENT_ORDER),help='Explicit user-selected single attribute; only constrains interval expansion')
-    args=parser.parse_args();index=Index(args.index)
+    parser.add_argument('--attribute',choices=list(ELEMENT_ORDER),help='Required for crop recognition; limits every recognition pass to this attribute')
+    args=parser.parse_args()
+    if (args.ordered or args.crops) and args.attribute is None:parser.error('--attribute is required for crop recognition')
+    index=Index(args.index)
     try:
         if args.missing_reference_audit:print(json.dumps(index.missing_reference_audit(),ensure_ascii=False))
         if args.risk_pairs:print(json.dumps(index.risk_pairs(),ensure_ascii=False))
         if args.ordered:
             print(json.dumps(index.identify_ordered([cv2.imread(str(p)) for p in args.crops],args.expected_count,args.attribute),ensure_ascii=False))
         else:
-            for p in args.crops:print(json.dumps({'input':str(p),**index.identify(cv2.imread(str(p)))},ensure_ascii=False))
+            for p in args.crops:print(json.dumps({'input':str(p),**index.identify(cv2.imread(str(p)),expected_element=args.attribute)},ensure_ascii=False))
     finally:index.close()

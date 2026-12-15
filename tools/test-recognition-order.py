@@ -99,4 +99,58 @@ class OrderTest(unittest.TestCase):
         self.assertIn('second_invalid_image_score',x['reasons'])
         self.assertFalse(x['passesExperimentalDoubleCheck'])
         self.assertFalse(may_retry_weak_image(x))
+
+class AttributePipelineTest(unittest.TestCase):
+    def test_all_passes_use_only_selected_attribute(self):
+        import importlib.util
+        from pathlib import Path
+        from unittest.mock import patch
+        import numpy as np
+        spec=importlib.util.spec_from_file_location('matcher',Path(__file__).with_name('recognition-match.py'))
+        m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+        idx=m.Index.__new__(m.Index)
+        idx.rows=[{**r(n,0,e),'acquisition':a,'terminalCandidates':[n],'mappingStatus':'active'} for n,e,a in [(100,'火','gacha'),(95,'火','other'),(90,'火','unknown'),(200,'水','gacha'),(300,None,'unknown')]]
+        idx.by_dex={row['dexNo']:i for i,row in enumerate(idx.rows)}
+        idx.by_element={e:np.array([i for i,row in enumerate(idx.rows) if row['element']==e],dtype=np.intp) for e in m.ELEMENT_ORDER}
+        idx.risk_neighbors={100:{95,200,300},95:{100,200}}
+        calls=[]
+        def rank(crop,indices):
+            self.assertEqual(list(indices),[0,1,2])
+            return np.array([.98,.5,.2])
+        def reference(row):
+            self.assertEqual(row['element'],'火')
+            calls.append(row['dexNo'])
+            return row['dexNo']
+        idx.rank=rank;idx.reference=reference
+        crop=np.zeros((106,106,3),np.uint8)
+        def first(q,ref):return {100:.96,95:.5,90:.3}[ref]
+        def second(q,ref):return {100:.81,95:.5,90:.3}[ref]
+        def retry(q,ref):return {100:.96,95:.5,90:.3}[ref]
+        with patch.object(m,'tile_score',first),patch.object(m,'verify_score',second),patch.object(m,'verify_weak_image',retry):
+            result=idx.identify_ordered([crop,crop],2,'火')
+            self.assertEqual(result['gallerySize'],3)
+            self.assertEqual(result['expectedElement'],'火')
+            self.assertTrue(all(x['passesExperimentalDoubleCheck'] for x in result['results']))
+            self.assertTrue(all(x['weakImageRetry']['passed'] for x in result['results']))
+            self.assertFalse(result['autoRegister'])
+            self.assertEqual(set(calls),{100,95,90})
+            self.assertEqual(idx.identify(crop,topk=1,scorer=first,expected_element='火')['lookalikeDexNos'],[95])
+            with self.assertRaises(ValueError):idx.identify(crop,scorer=first,extra_dex=[200],expected_element='火')
+            for e in (None,'不明','木'):
+                with self.assertRaises(ValueError):idx.identify_ordered([crop],1,e)
+    def test_coarse_rank_actually_uses_subset(self):
+        import importlib.util
+        from pathlib import Path
+        import numpy as np
+        spec=importlib.util.spec_from_file_location('matcher',Path(__file__).with_name('recognition-match.py'))
+        m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+        idx=m.Index.__new__(m.Index)
+        rng=np.random.default_rng(42)
+        v=rng.integers(0,256,(5,12,12,3)).astype(np.float32)
+        idx.raw=m.vector(v,m.MASK);idx.ref=m.norm(idx.raw);idx.ref2=m.norm(m.vector(v,m.INNER))
+        idx.sq=(idx.raw*idx.raw).mean(1);idx.rect=[.2,.2,.8,.8]
+        crop=rng.integers(0,256,(106,106,3),dtype=np.uint8)
+        subset=np.array([1,3],dtype=np.intp)
+        np.testing.assert_allclose(idx.rank(crop,subset),idx.rank(crop,np.arange(5))[subset],rtol=1e-5,atol=1e-5)
+
 if __name__=='__main__':unittest.main()
