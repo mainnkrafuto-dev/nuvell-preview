@@ -26,13 +26,17 @@ function url(base,name){
 }
 async function verified(base,info){
  if(!permitted(base)||!info||!Number.isSafeInteger(info.bytes)||info.bytes<1||info.bytes>64*1024*1024||!/^[0-9a-f]{64}$/.test(info.sha256))throw Error('invalid asset descriptor');
- const response=await fetch(url(base,info.path),opts);
- if(!response.ok)throw Error('asset HTTP '+response.status);
- const bytes=new Uint8Array(await response.arrayBuffer());
- if(bytes.length!==info.bytes)throw Error('asset size mismatch');
- const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
- if(hash!==info.sha256)throw Error('asset checksum mismatch');
- return bytes;
+ const address=url(base,info.path);
+ // Immutable commit URLs can reuse the browser's HTTP cache. Still validate
+ // every response byte; a stale/corrupt cached body gets one reload.
+ for(let attempt=0;attempt<(remoteBase(base)?2:1);attempt++){
+  const response=await fetch(address,{...opts,...(remoteBase(base)?{cache:attempt?'reload':'force-cache'}:{})});
+  if(!response.ok)throw Error('asset HTTP '+response.status);
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if(bytes.length===info.bytes&&await digest(bytes)===info.sha256)return bytes;
+  if(attempt||!remoteBase(base))throw Error(bytes.length!==info.bytes?'asset size mismatch':'asset checksum mismatch')
+ }
+ throw Error('asset checksum mismatch');
 }
 const parse=b=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b));
 function decodeRGB(encoded,b){

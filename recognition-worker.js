@@ -62,7 +62,7 @@ self.onmessage=async({data:m})=>{
     crops=m.crops.map(q=>q===null?null:new Uint8Array(q));
     observations=m.observations?.map(a=>a.map(q=>new Uint8Array(q)));
    }
-   const rowMs=performance.now()-rowStart,recognitionStart=performance.now();
+   const rowMs=performance.now()-rowStart,recognitionStart=performance.now(),precisionStats=NuvellRecognitionPrecision.beginBatch(cv);
    const strategy=m.strategy??'attribute-first';
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
@@ -84,7 +84,7 @@ self.onmessage=async({data:m})=>{
     const item=NuvellRecognitionOrdered.registration([r],metadata).slots[0];report.registrationReview.slots[r.slot]=item;
    }
    if(metadata){const counts={},mappingCounts={};for(const s of report.registrationReview.slots){counts[s.decision]=(counts[s.decision]||0)+1;mappingCounts[s.mappingDecision]=(mappingCounts[s.mappingDecision]||0)+1}report.registrationReview.counts=counts;report.registrationReview.mappingCounts=mappingCounts}
-   const recognitionMs=performance.now()-recognitionStart;
+   const recognitionMs=performance.now()-recognitionStart;NuvellRecognitionPrecision.endBatch();
    // Return the selected source crops separately for local visual review.
    // They are never included in the JSON report or persisted.
    const ids=new Set(report.registrationReview.slots.flatMap(s=>[s.sourceDexNo,...s.targetCandidates]).filter(Number.isSafeInteger));
@@ -104,7 +104,7 @@ self.onmessage=async({data:m})=>{
     }
     for(const n of wanted)if(!reviewReferences[n]&&!missingReferenceImages.includes(n))missingReferenceImages.push(n)
    }
-   const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,assets:{...assetSession.stats}};
+   const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,precision:{...precisionStats},assets:{...assetSession.stats}};
    const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics,reviewLabels,missingReferenceImages}};
    if(m.type==='run-screenshots'&&m.reviewImages===true){
     result.reviewImages=crops;result.reviewReferences=reviewReferences;
@@ -114,9 +114,10 @@ self.onmessage=async({data:m})=>{
    if(!current||m.revision!==current.gallery.revision||m.element!==current.gallery.element)throw Error('gallery not loaded or changed');
    if(!Array.isArray(m.crops)||m.crops.length!==m.count||m.count<1||m.count>2000)throw Error('invalid crop count');
    const crops=m.crops.map(q=>q===null?null:new Uint8Array(q));
+   NuvellRecognitionPrecision.beginBatch(current.cv);
    const report=await NuvellRecognitionOrdered.runRGB({...current,crops,onProgress:p=>self.postMessage({id,type:'progress',...p})});
    self.postMessage({id,type:'result',report});
   }else throw Error('unknown request');
  }catch(e){self.postMessage({id,type:'error',message:String(e.message||e)})}
- finally{busy=false}
+ finally{NuvellRecognitionPrecision.endBatch();busy=false}
 };

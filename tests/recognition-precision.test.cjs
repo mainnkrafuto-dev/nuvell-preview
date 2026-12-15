@@ -35,5 +35,17 @@ require('../recognition-precision.js');
  const sample=fixtures[0],q=Uint8Array.from(sample.query),publicRef=Uint8Array.from(sample.references[0].rgb);
  const b=NuvellRecognitionPrecision.backgroundMask(publicRef);
  if(b){for(const mode of ['tile','verify']){const value=NuvellRecognitionPrecision.scoreBackground(cv,q,publicRef,mode,b);assert.ok(value===null||Number.isFinite(value))}}
+ // Batch reuse must reproduce the uncached score exactly, including masked
+ // recovery. Switching queries releases the old WASM patch matrices.
+ const probes=fixtures.slice(0,2).map(f=>({q:Uint8Array.from(f.query),refs:f.references.slice(0,3).map(r=>Uint8Array.from(r.rgb))}));
+ const modes=['tile','verify','retry'],baseline=probes.map(({q,refs})=>refs.map(r=>modes.map(mode=>NuvellRecognitionPrecision.score(cv,q,r,mode))));
+ const cacheStats=NuvellRecognitionPrecision.beginBatch(cv);
+ try{for(let i=0;i<probes.length;i++){
+  const {q,refs}=probes[i];
+  for(let pass=0;pass<2;pass++)for(let j=0;j<refs.length;j++)for(let k=0;k<modes.length;k++)assert.equal(NuvellRecognitionPrecision.score(cv,q,refs[j],modes[k]),baseline[i][j][k]);
+  for(const r of refs){const mask=NuvellRecognitionPrecision.backgroundMask(r);if(mask){const one=NuvellRecognitionPrecision.scoreBackground(cv,q,r,'verify',mask),two=NuvellRecognitionPrecision.scoreBackground(cv,q,r,'verify',mask);assert.equal(one,two)}}
+ }}finally{NuvellRecognitionPrecision.endBatch()}
+ assert.ok(cacheStats.patchHits>0&&cacheStats.alignmentHits>0);assert.equal(cacheStats.patchBuilds,probes.length*3);
+ console.log('Batch precision exact parity:',JSON.stringify(cacheStats));
  console.log('Precision parity:',fixtures.length,'pairs x modes:',compared,'max score error:',max);
 })().catch(e=>{console.error(e);process.exitCode=1});
