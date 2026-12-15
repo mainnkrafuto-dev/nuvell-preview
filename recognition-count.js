@@ -1,0 +1,60 @@
+/* Conservative BOX count-label reader. Hand-drawn generic glyph patterns,
+ * not player screenshots or a general-purpose OCR dependency. */
+(function(root){'use strict';
+const sketches={
+ '0':'..#####.. .#######. ###...### ##.....## ##.....## ##.....## ##.....## ##.....## ###...### .#######. ..#####..',
+ '1':'...###... ..####... .#####... ...###... ...###... ...###... ...###... ...###... ...###... ...###... ...###...',
+ '2':'..#####.. .#######. ###...### ##.....## ......### ...###### .######.. ###...... ##....... ######### #########',
+ '3':'..#####.. .#######. ###...### .......## ...#####. ...#####. ......### ##.....## ###...### .#######. ..#####..',
+ '4':'.....###. ....####. ....####. ...##.##. ..###.##. .###..##. ###...##. ######### ######### .....###. .....###.',
+ '5':'########. ######### ##....... ##....... ########. ######### ##.....## .......## ###...### .#######. ..#####..',
+ '6':'..#####.. .#######. ##.....## ##....... ########. ######### ###...### ##.....## ##.....## .#######. ..#####..',
+ '7':'######### ######### ......### .....###. .....###. ....###.. ....##... ...###... ..###.... .###..... .###.....',
+ '8':'..#####.. .#######. ##.....## ##.....## .#######. ..#####.. .#######. ##.....## ##.....## .#######. ..#####..',
+ '9':'..#####.. .#######. ##.....## ##.....## ##.....## ######### .######## .......## ##.....## .#######. ..#####..',
+ '/':'.......## ......### ......### .....###. ....###.. ...###... ..####... ..###.... .###..... ###...... ###......'
+};
+const patterns=Object.entries(sketches).map(([c,s])=>[c,Array.from(s.replaceAll(' ',''),x=>x==='#'?1:0)]);
+function read(im,threshold){
+ if(im?.width!==707||im.height!==1536||!(im.rgb instanceof Uint8Array)||im.rgb.length!==707*1536*3)throw Error('invalid count frame');
+ const X=350,Y=1293,W=317,H=37,mask=new Uint8Array(W*H),columns=new Uint8Array(W);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=((Y+y)*707+X+x)*3;if(Math.min(im.rgb[i],im.rgb[i+1],im.rgb[i+2])>threshold){mask[y*W+x]=1;columns[x]++}}
+ const runs=[];for(let x=0;x<W;x++){if(columns[x]<3)continue;const start=x;while(x+1<W&&columns[x+1]>=3)x++;runs.push([start,x])}
+ if(!runs.length||runs.at(-1)[1]+X<650||runs.at(-1)[1]+X>657)return null;
+ const glyphs=[];
+ for(let k=runs.length-1;k>=0;k--){
+  const [a,b]=runs[k],width=b-a+1;
+  if(glyphs.length&&glyphs.at(-1).start-b>16)break;
+  let top=H,bottom=-1;for(let y=0;y<H;y++)for(let x=a;x<=b;x++)if(mask[y*W+x]){top=Math.min(top,y);bottom=Math.max(bottom,y)}
+  const height=bottom-top+1;
+  if(height<20||height>27||width<6||width>23||top+Y<1298||top+Y>1303)break;
+  // Pillow BOX-style integer partition: nearest integer boundaries.
+  const pixels=[];for(let y=0;y<11;y++)for(let x=0;x<9;x++){
+   const y0=top+Math.round(y*height/11),y1=top+Math.round((y+1)*height/11),x0=a+Math.round(x*width/9),x1=a+Math.round((x+1)*width/9);
+   let n=0,s=0;for(let j=y0;j<Math.max(y0+1,y1);j++)for(let i=x0;i<Math.max(x0+1,x1);i++){n++;s+=mask[j*W+i]}
+   pixels.push(s/n>=.5?1:0);
+  }
+  const ranks=patterns.filter(([c])=>width<=12?c==='/'||c==='1':c!=='/').map(([c,p])=>({c,error:p.reduce((s,v,i)=>s+(v!==pixels[i]),0)/99})).sort((a,b)=>a.error-b.error);
+  const best=ranks[0],gap=ranks.length>1?ranks[1].error-best.error:1;
+  glyphs.push({start:a,c:best.c,error:best.error,gap});
+ }
+ const value=glyphs.reverse().map(x=>x.c).join('');
+ if(!/^[0-9]{1,4}\/[0-9]{1,5}$/.test(value))return null;
+ const [count,total]=value.split('/').map(Number);
+ if(!Number.isInteger(count)||count<1||count>2000||total<count)return null;
+ return {count,total,error:Math.max(...glyphs.map(g=>g.error)),margin:Math.min(...glyphs.map(g=>g.gap)),unverified:/[18]/.test(value)};
+}
+function detect(im){
+ const a=read(im,180),b=read(im,200);
+ if(!a||!b||a.count!==b.count||a.total!==b.total||a.unverified||b.unverified||a.error>.15||a.margin<.045||b.error>.23)return null;
+ return {count:a.count,total:a.total,error:a.error,margin:a.margin};
+}
+function batch(images){
+ if(!Array.isArray(images)||!images.length)throw Error('empty count batch');
+ const readings=images.map(detect),known=readings.filter(Boolean);
+ if(known.some(r=>r.count!==known[0].count||r.total!==known[0].total))return {status:'conflict',count:null,readings};
+ if(known.length!==images.length)return {status:'uncertain',count:null,readings};
+ return {status:'agrees',count:known[0].count,total:known[0].total,readings};
+}
+root.NuvellRecognitionCount=Object.freeze({detect,batch});
+})(globalThis);

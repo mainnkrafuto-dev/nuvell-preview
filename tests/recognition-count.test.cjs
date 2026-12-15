@@ -1,0 +1,25 @@
+const assert=require('node:assert/strict');require('../recognition-count.js');
+const reader=NuvellRecognitionCount;
+const glyphs={
+ '2':['..#####..','.#######.','###...###','##.....##','......###','...######','.######..','###......','##.......','#########','#########'],
+ '3':['..#####..','.#######.','###...###','.......##','...#####.','...#####.','......###','##.....##','###...###','.#######.','..#####..'],
+ '4':['.....###.','....####.','....####.','...##.##.','..###.##.','.###..##.','###...##.','#########','#########','.....###.','.....###.'],
+ '5':['########.','#########','##.......','##.......','########.','#########','##.....##','.......##','###...###','.#######.','..#####..'],
+ '7':['#########','#########','......###','.....###.','.....###.','....###..','....##...','...###...','..###....','.###.....','.###.....'],
+ '/':['.......##','......###','......###','.....###.','....###..','...###...','..####...','..###....','.###.....','###......','###......']
+};
+function fixture(value){const rgb=new Uint8Array(707*1536*3);let right=654;
+ for(const c of [...value].reverse()){
+  const w=c==='/'?11:20,h=24,left=right-w+1,pattern=glyphs[c];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(pattern[Math.floor(y*11/h)][Math.floor(x*9/w)]==='#'){const i=((1300+y)*707+left+x)*3;rgb[i]=rgb[i+1]=rgb[i+2]=255}
+  right=left-6;
+ }
+ return {width:707,height:1536,rgb};
+}
+const a=fixture('24/3757'),b=fixture('25/3757');
+assert.equal(reader.detect(a)?.count,24);assert.equal(reader.detect(b)?.count,25);
+assert.equal(reader.batch([a,a]).status,'agrees');assert.equal(reader.batch([a,b]).status,'conflict');
+const blank={...a,rgb:new Uint8Array(a.rgb.length)};
+assert.equal(reader.batch([a,blank]).status,'uncertain');
+assert.equal(reader.detect(blank),null);assert.throws(()=>reader.detect({width:1,height:1}));
+console.log('Count label reader: agreeing, conflicting and unreadable frames passed');

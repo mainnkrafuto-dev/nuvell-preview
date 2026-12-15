@@ -6,7 +6,7 @@ const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,i
 const overlay=[450,1290,663,1337];
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null;
 function status(s){$('progress').textContent=s}
-function controls(){const count=Number($('count').value);$('run').disabled=busy||!frames.length||!Number.isInteger(count)||count<1||count>2000;$('cancel').disabled=!busy;for(const id of ['files','count','strategy'])$(id).disabled=busy;for(const x of $('frames').querySelectorAll('button,input'))x.disabled=busy||x.dataset.edge==='true'}
+function controls(){const count=Number($('count').value);$('run').disabled=busy||!frames.length||($('count').value!==''&&(!Number.isInteger(count)||count<1||count>2000));$('cancel').disabled=!busy;for(const id of ['files','count','strategy'])$(id).disabled=busy;for(const x of $('frames').querySelectorAll('button,input'))x.disabled=busy||x.dataset.edge==='true'}
 function clearReview(){plan=null;report=null;$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
 function drawFrames(){
  const list=$('frames');list.replaceChildren();
@@ -46,8 +46,8 @@ function render(){
   const reason=report.results[x.slot]?.reasons||[];section.append(line,el('small',x.confirmed?'確認済み':x.excluded?'除外中':reason.length?reason.join(' / '):'進化先・認識結果を確認'));frag.append(section)
  }$('rows').replaceChildren(frag)
 }
-$('files').onchange=()=>{if(busy)return;clearReview();$('error').textContent='';frames=Array.from($('files').files,f=>({file:f,overlay:true}));if(frames.length>60){frames=[];$('error').textContent='一度に60枚まで選択できます'}drawFrames()};
-$('count').oninput=()=>{clearReview();controls()};$('strategy').onchange=clearReview;
+$('files').onchange=()=>{if(busy)return;clearReview();$('error').textContent='';$('count').value='';$('count-status').textContent='';frames=Array.from($('files').files,f=>({file:f,overlay:true}));if(frames.length>60){frames=[];$('error').textContent='一度に60枚まで選択できます'}drawFrames()};
+$('count').oninput=()=>{clearReview();$('count-status').textContent='';controls()};$('strategy').onchange=clearReview;
 $('cancel').onclick=()=>{stop();clearReview();status('中止しました')};
 $('run').onclick=async()=>{
  if(busy||$('run').disabled)return;const token=++generation;busy=true;controller=new AbortController();clearReview();$('error').textContent='';controls();
@@ -55,15 +55,22 @@ $('run').onclick=async()=>{
  try{
   status('認識資産のバージョン確認');const m=await manifest(controller.signal);if(token!==generation)return;
   const images=[];for(let i=0;i<frames.length;i++){status('画像読み込み '+(i+1)+'/'+frames.length);images.push(await decode(frames[i].file));if(token!==generation)return}
+  const read=NuvellRecognitionCount.batch(images),manual=$('count').value!==''?Number($('count').value):null;
+  if(read.status==='conflict')throw Error('スクショ間で表示個体数が異なります。絞り込み条件を確認してください');
+  if(read.status==='agrees'&&manual!==null&&manual!==read.count)throw Error('入力個体数とスクショの表示個体数が一致しません');
+  if(read.status!=='agrees'&&manual===null)throw Error('総個体数を自動判別できません。右下の表示個体数を入力してください');
+  const count=read.count??manual;
+  if(read.readings.some(r=>r&&r.count!==count))throw Error('読み取れた個体数と入力値が一致しません');
+  $('count').value=String(count);$('count-status').textContent=(read.status==='agrees'?'スクショの表示個体数：':'手入力の個体数：')+count+'体';
   worker=new Worker('recognition-worker.js');
   worker.onerror=e=>{if(token!==generation)return;$('error').textContent=e.message||'認識Workerでエラー';status('認識停止');finish()};
   worker.onmessage=({data:r})=>{if(token!==generation||r.id!==token)return;
    if(r.type==='progress'){progress(r);return}
    if(r.type==='error'){$('error').textContent=r.message;status('認識停止');finish();return}
-   if(r.type==='result'){try{if(r.report.results?.length!==Number($('count').value))throw Error('個体数不一致');plan=api.prepare(r.report,m);report=r.report;$('review').hidden=false;render();status('認識完了')}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
+   if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);report={...r.report,countEvidence:read};$('review').hidden=false;render();status('認識完了')}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
   };
   status('認識エンジン起動');
-  worker.postMessage({id:token,type:'run-screenshots',revision:m.contentRevision,count:Number($('count').value),strategy:$('strategy').value,geometry,occlusions:frames.map(f=>f.overlay?[overlay]:[]),images},images.map(im=>im.rgb.buffer));
+  worker.postMessage({id:token,type:'run-screenshots',revision:m.contentRevision,count,strategy:$('strategy').value,geometry,occlusions:frames.map(f=>f.overlay?[overlay]:[]),images},images.map(im=>im.rgb.buffer));
  }catch(e){if(token===generation){$('error').textContent=e.message;status('認識停止');finish()}}
 };
 $('pending').onchange=()=>{if(plan)render()};

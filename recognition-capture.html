@@ -5,9 +5,9 @@
 </style></head><body>
 <h1>nuvell / スクショ認識</h1><p>独立した検証画面。ガチャ限・属性順・各属性内No.降順で、先頭から末尾まで重複する横行を残して撮影。画像は端末内だけで処理し、所持データは変更しない。</p>
 <section><h2>1. スクリーンショット</h2><input id="files" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-label="スクリーンショット"><ol id="frames"></ol>
-<p><small>暫定対応：検証済み縦長比率の画面を707×1536へ正規化。撮影順と総数を確認してね。下部の重なりは該当する画像で指定。</small></p>
-<label>総個体数 <input id="count" type="number" min="1" max="2000" step="1" inputmode="numeric" aria-label="総個体数"></label>
+<p><small>暫定対応：検証済み縦長比率の画面を707×1536へ正規化。撮影順を確認してね。総個体数は右下表示から自動推定し、読み取れない場合だけ手入力。下部の重なりは該当する画像で指定。</small></p>
+<label>総個体数（任意） <input id="count" type="number" min="1" max="2000" step="1" inputmode="numeric" aria-label="総個体数" placeholder="自動"></label><p id="count-status" aria-live="polite"></p>
 </section>
 <section><h2>2. 認識</h2><div class="row"><label>方式 <select id="strategy"><option value="attribute-first">属性先行（検証）</option><option value="exhaustive">全属性比較</option></select></label><button id="run" class="primary" disabled>認識開始</button><button id="cancel" disabled>中止</button></div><p id="progress" role="status" aria-live="polite"></p><p id="error" role="alert"></p></section>
 <section id="review" hidden><h2>3. 登録前確認</h2><p id="stats" aria-live="polite"></p><div class="row"><label><input type="checkbox" id="pending" checked>未確認のみ</label><button id="preview" disabled>登録予定数を確認</button><button id="export">検証結果JSON</button></div><div id="rows"></div><pre id="output" hidden></pre></section>
-<script src="recognition-review.js"></script><script src="recognition-capture.js"></script></body></html>
+<script src="recognition-review.js"></script><script src="recognition-count.js"></script><script src="recognition-capture.js"></script></body></html>
