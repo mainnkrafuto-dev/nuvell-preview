@@ -1,0 +1,155 @@
+/* Experimental ordered recognition pipeline. Pure orchestration; pixel scorers
+ * and reference provider are injected. No storage, ownership, or network writes. */
+(function(root){'use strict';
+const elements=['火','水','木','光','闇'],ranked=rs=>rs.filter(r=>Number.isFinite(r.precise)).sort((a,b)=>b.precise-a.precise||a.dexNo-b.dexNo);
+const valid=r=>!!r&&elements.includes(r.element),key=r=>[elements.indexOf(r.element),-r.dexNo];
+const cmp=(a,b)=>a[0]-b[0]||a[1]-b[1],lo0=[-1,0],hi0=[5,0],inside=(r,[lo,hi])=>valid(r)&&cmp(lo,key(r))<=0&&cmp(key(r),hi)<=0;
+const invalid=rs=>rs.some(r=>!Number.isFinite(r.precise)),nums=s=>[...s].sort((a,b)=>a-b);
+function windows(results){
+ const anchors=[];
+ results.forEach((rs,i)=>{const a=ranked(rs);if(a.length>=2&&valid(a[0])&&!invalid(rs)&&a[0].precise>=.85&&a[0].precise-a[1].precise>=.12)anchors.push([i,a[0]])});
+ const consistent=!anchors.some((a,i)=>i&&cmp(key(anchors[i-1][1]),key(a[1]))>0);
+ if(!consistent)return {consistent,all:new Map(),weak:new Set()};
+ const all=new Map(),weak=new Set(),fixed=new Set(anchors.map(a=>a[0]));
+ for(let i=0;i<results.length;i++){let left=null,right=null;for(const [j,r] of anchors){if(j<i)left=r;else if(j>i){right=r;break}}
+  all.set(i,[left?key(left):lo0,right?key(right):hi0]);if(!fixed.has(i))weak.add(i)}
+ return {consistent,all,weak};
+}
+function proposals(results){
+ const lists=results.map(ranked),keys=[...new Map(lists.flat().filter(r=>valid(r)&&r.precise>.75).map(r=>[key(r).join(','),key(r)])).values()].sort(cmp);
+ const pos=new Map(keys.map((k,i)=>[k.join(','),i+1])),tree=Array.from({length:keys.length+1},()=>[0,-1]),nodes=[];
+ function query(k){let best=[0,-1];while(k){if(tree[k][0]>best[0])best=tree[k];k-=k&-k}return best}
+ function update(k,v){while(k<tree.length){if(v[0]>tree[k][0])tree[k]=v;k+=k&-k}}
+ lists.forEach((rs,i)=>{const updates=[];for(const r of rs){if(!valid(r)||r.precise<=.75)continue;const k=pos.get(key(r).join(',')),[prior,parent]=query(k),idx=nodes.length;nodes.push([i,r,parent]);updates.push([k,[prior+r.precise-.75,idx]])}for(const [k,v] of updates)update(k,v)});
+ let idx=query(keys.length)[1];const selected=new Map();while(idx>=0){const [i,r,parent]=nodes[idx];selected.set(i,r);idx=parent}
+ return lists.map((rs,i)=>{const r=selected.get(i)||null,top=rs[0]||null,reasons=[];
+  if(invalid(results[i]))reasons.push('invalid_image_score');if(top&&!valid(top))reasons.push('unknown_image_attribute');
+  if(!r)reasons.push('sequence_gap');else if(top.dexNo!==r.dexNo)reasons.push('order_conflicts_with_image');
+  if(!top||top.precise<.85)reasons.push('weak_image');if(rs.length<2||top.precise-rs[1].precise<.12)reasons.push('ambiguous_image');
+  return {slot:i,proposal:r,imageTop:top,reasons,autoRegister:false}
+ });
+}
+function evidence(rs,ids,bounds){
+ const set=new Set(ids),scores=ranked(rs),within=scores.filter(r=>set.has(r.dexNo)),outside=scores.filter(r=>!set.has(r.dexNo));
+ if(ids.some(n=>!rs.some(r=>r.dexNo===n)))throw Error('incomplete range comparison');
+ if(invalid(rs)||within.length!==set.size)return {rangeSize:set.size,rangeWinnerAgrees:false,invalidScores:true,rangeMargin:null,singleCandidate:false,rangeSeparated:false};
+ const top=scores[0]||null,winner=within[0]||null,gap=within.length>1?winner.precise-within[1].precise:null;
+ const agrees=!!(top&&winner&&top.dexNo===winner.dexNo&&inside(winner,bounds));
+ return {rangeSize:set.size,bounds,bothAnchors:cmp(bounds[0],lo0)!==0&&cmp(bounds[1],hi0)!==0,imageTop:top,rangeTop:winner,rangeRunnerUp:within[1]||null,outsideTop:outside[0]||null,rangeMargin:gap,globalMargin:scores.length>1?top.precise-scores[1].precise:null,rangeWinnerAgrees:agrees,singleCandidate:set.size===1,rangeSeparated:agrees&&(set.size===1||gap!==null&&gap>=.12),invalidScores:false};
+}
+function recovery(primary,alternate,bounds,ids){
+ const a=ranked(primary),b=ranked(alternate),pool=new Set(alternate.map(r=>r.dexNo));
+ if([...primary.map(r=>r.dexNo),...ids].some(n=>!pool.has(n)))throw Error('incomplete range recovery pool');
+ return a.length>=2&&b.length>=2&&!invalid(primary)&&!invalid(alternate)&&valid(a[0])&&inside(b[0],bounds)&&a[0].precise<.85&&a[0].precise-a[1].precise>=.12&&a[0].dexNo===b[0].dexNo&&ids.includes(b[0].dexNo)&&b[0].precise>=.85&&b[0].precise-b[1].precise>=.12;
+}
+function directions(candidates){
+ const out=candidates.map(()=>({head:false,tail:false,previousDexNo:null,nextDexNo:null}));
+ for(const reverse of [false,true]){let prev=null;for(let k=0;k<candidates.length;k++){const i=reverse?candidates.length-1-k:k,r=candidates[i];out[i][reverse?'nextDexNo':'previousDexNo']=prev?.dexNo??null;
+  if(!valid(r))continue;out[i][reverse?'tail':'head']=!prev||(reverse?cmp(key(r),key(prev))<=0:cmp(key(prev),key(r))<=0);prev=r}}
+ return out;
+}
+function finalBounds(ps){
+ const a=ps.map(p=>p.proposal).filter(Boolean);if(a.some((r,i)=>i&&cmp(key(a[i-1]),key(r))>0))throw Error('unordered provisional sequence');
+ return ps.map((_,i)=>{let l=null,r=null;for(let j=i-1;j>=0&&!l;j--)l=ps[j].proposal;for(let j=i+1;j<ps.length&&!r;j++)r=ps[j].proposal;return [l?key(l):lo0,r?key(r):hi0]});
+}
+function recheck(p,rs,bounds,element){
+ const a=ranked(rs),top=a[0]||null,reasons=[...p.reasons];
+ if(!p.proposal||!top||p.proposal.dexNo!==top.dexNo)reasons.push('second_image_disagreement');
+ if(invalid(rs))reasons.push('second_invalid_image_score');
+ if(top&&!valid(top))reasons.push('second_unknown_image_attribute');
+ if(!inside(top,bounds))reasons.push('second_order_conflict');
+ if(!top||top.element!==element)reasons.push('attribute_conflict');
+ if(!top||top.precise<.85)reasons.push('second_weak_image');
+ const gap=a.length>1?top.precise-a[1].precise:null;
+ if(gap===null||gap<.12)reasons.push('second_ambiguous_image');
+ return {slot:p.slot,proposal:p.proposal,imageTop:p.imageTop,secondImageTop:top,secondMargin:gap,bounds,reasons,passesExperimentalDoubleCheck:!reasons.length,autoRegister:false};
+}
+const formation={'進化前':0,'未進化':0,'獣神化前':0,'真獣神化前':0,'進化':1,'神化':1,'獣神化':2,'獣神化・改':3,'獣神化改':3,'真獣神化':4};
+function registration(results,byDex){
+ const slots=results.map(x=>{
+  const n=x.stage1.candidate?.dexNo??null,row=byDex.get(n),ids=row?.terminalCandidates||[],mappingReasons=[];
+  let mappingDecision='unresolved',suggestedDexNo=null;
+  if(!row)mappingReasons.push('missing_source');
+  else if(!ids.length||new Set(ids).size!==ids.length)mappingReasons.push('invalid_targets');
+  else{
+   for(const id of ids){const t=byDex.get(id);if(!t||t.mappingStatus!=='active'||t.terminalCandidates?.length!==1||t.terminalCandidates[0]!==id)mappingReasons.push('target_not_active');else if(t.element!==row.element||t.acquisition!==row.acquisition)mappingReasons.push('target_filter_conflict')}
+   if(!mappingReasons.length){
+    if(row.mappingStatus==='active'&&ids.length===1&&ids[0]===n){mappingDecision='exact_active';suggestedDexNo=n}
+    else if(row.mappingStatus==='approved_successor'&&ids.length===1&&ids[0]!==n){mappingDecision='approved_successor';suggestedDexNo=ids[0]}
+    else if(row.mappingStatus==='single_source_candidate'&&ids.length===1){const t=byDex.get(ids[0]);if(!row.sourcePage||row.sourcePage!==t.sourcePage||(formation[row.formation]??-1)<0||(formation[t.formation]??-1)<=(formation[row.formation]??-1))mappingReasons.push('unverified_single_source_relationship');else{mappingDecision='single_target_review';suggestedDexNo=ids[0]}}
+    else if(['review_branch','review_same_stage'].includes(row.mappingStatus))mappingDecision='choose_target';
+    else mappingReasons.push('unsupported_mapping');
+   }
+  }
+  const audited=n!==null&&x.proposal?.dexNo===n&&x.passesExperimentalDoubleCheck&&x.headTail.head&&x.headTail.tail;
+  const decision=!audited?'recognition_review':['exact_active','approved_successor'].includes(mappingDecision)?'registration_preview':['single_target_review','choose_target'].includes(mappingDecision)?'mapping_review':'mapping_unresolved';
+  return {slot:x.slot,sourceDexNo:n,targetCandidates:[...ids],suggestedDexNo,mappingDecision,mappingReasons,decision,autoRegister:false};
+ });
+ const counts={},mappingCounts={};for(const x of slots){counts[x.decision]=(counts[x.decision]||0)+1;mappingCounts[x.mappingDecision]=(mappingCounts[x.mappingDecision]||0)+1}
+ return {slots,counts,mappingCounts,autoRegister:false};
+}
+async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,onProgress=()=>{}}){
+ if(!elements.includes(element)||!revision||!Number.isSafeInteger(count)||count<1||!Array.isArray(rows))throw Error('invalid recognition batch');
+ const byDex=new Map(rows.map(r=>[r.dexNo,r]));if(byDex.size!==rows.length||rows.some(r=>!Number.isSafeInteger(r.dexNo)||r.dexNo<1))throw Error('invalid catalog identity');
+ const gallery=rows.filter(r=>r.element===element&&r.acquisition==='gacha'),allowed=new Set(gallery.map(r=>r.dexNo)),hold=new Set(holds);
+ if(!allowed.size||hold.size!==holds.length||holds.some(i=>!Number.isInteger(i)||i<0||i>=count))throw Error('invalid recognition gallery or slots');
+ const expand=ids=>{const p=new Set(ids);for(const n of [...p])for(const m of neighbors[n]||[])if(allowed.has(m))p.add(m);return p};
+ const domain=b=>gallery.filter(r=>inside(r,b)).map(r=>r.dexNo);
+ async function score(i,n,mode,coarse,includeCoarse=false){
+  if(!allowed.has(n))throw Error('candidate outside selected filter');
+  const r=byDex.get(n),precise=await scoreSlot(i,n,mode);
+  if(!Number.isFinite(precise))throw Error('invalid precision score');
+  return {dexNo:n,element:r.element,acquisition:r.acquisition,terminalCandidates:r.terminalCandidates,mappingStatus:r.mappingStatus,...(includeCoarse?{coarse}:{}),precise};
+ }
+ async function compare(i,pool,mode){const out=[];for(const n of nums(pool))out.push(await score(i,n,mode));return out}
+ const results=[];
+ for(let i=0;i<count;i++){
+  if(hold.has(i)){results.push([]);continue}
+  const ranking=await rankSlot(i);
+  if(ranking.length!==allowed.size||new Set(ranking.map(r=>r.dexNo)).size!==allowed.size||ranking.some(r=>!allowed.has(r.dexNo)||!Number.isFinite(r.coarse)))throw Error('incomplete coarse ranking');
+  const coarse=new Map(ranking.map(r=>[r.dexNo,r.coarse])),top=[...ranking].sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,30);
+  const p=expand(top.map(r=>r.dexNo)),out=[];for(const n of nums(p))out.push(await score(i,n,'tile',coarse.get(n),true));
+  results.push(out.sort((a,b)=>b.precise-a.precise||b.coarse-a.coarse||a.dexNo-b.dexNo));onProgress({phase:'initial',done:i+1,total:count});
+ }
+ const initial=proposals(results),win=windows(results),expanded={},recovered={},ev={};
+ for(const [i,b] of win.all){
+  if(hold.has(i))continue;
+  const ids=domain(b),prior=new Map(results[i].map(r=>[r.dexNo,r]));
+  for(const n of ids)if(!prior.has(n))prior.set(n,await score(i,n,'tile',null,true));
+  results[i]=ranked([...prior.values()]);expanded[i]=ids.length;ev[i]=evidence(results[i],ids,b);
+  const a=results[i];
+  if(win.weak.has(i)&&a.length>=2&&a[0].precise<.85&&a[0].precise-a[1].precise>=.12){
+   const pool=expand(prior.keys()),alt=await compare(i,pool,'retry'),passed=recovery(a,alt,b,ids);
+   recovered[i]={passed,rangeSize:ids.length,compared:pool.size,bounds:b,initialTop:a[0],alternateTop:ranked(alt).slice(0,2)};
+   if(passed){results[i]=alt;ev[i]=evidence(alt,ids,b)}
+  }onProgress({phase:'range',done:i+1,total:count});
+ }
+ const ps=proposals(results),candidates=ps.map(p=>p.imageTop),dir=directions(candidates);
+ ps.forEach((p,i)=>{if(ev[i]&&!ev[i].rangeWinnerAgrees)p.reasons.push('range_image_disagreement');if(!dir[i].head||!dir[i].tail)p.reasons.push('directional_order_conflict')});
+ const bounds=finalBounds(ps.map(p=>p.reasons.length?{...p,proposal:null}:p)),checked=[];
+ for(let i=0;i<count;i++){
+  const b=bounds[i],p=ps[i],stage1={candidate:candidates[i],strictPass:!p.reasons.length,rangeEvidence:ev[i]??null,reasons:[...p.reasons]};
+  if(hold.has(i)){const item=recheck(p,[],b,element);item.reasons.push('occluded_capture');checked.push({...item,rangeSize:0,compared:0,passesExperimentalDoubleCheck:false,stage1,headTail:dir[i]});continue}
+  const ids=domain(b),pool=expand([...ids,...results[i].map(r=>r.dexNo)]),verified=await compare(i,pool,'verify');
+  const item=recheck(p,verified,b,element);item.rangeSize=ids.length;item.compared=pool.size;
+  if(!win.consistent){item.reasons.push('initial_anchor_conflict');item.passesExperimentalDoubleCheck=false}
+  if(item.reasons.length===1&&item.reasons[0]==='second_weak_image'&&!recovered[i]?.passed){
+   const alt=recheck(p,await compare(i,pool,'retry'),b,element);
+   item.weakImageRetry={imageTop:alt.secondImageTop,margin:alt.secondMargin,reasons:alt.reasons,passed:alt.passesExperimentalDoubleCheck};
+   if(alt.passesExperimentalDoubleCheck){item.reasons=[];item.passesExperimentalDoubleCheck=true}
+  }
+  checked.push({...item,rangeRecovery:recovered[i]??null,stage1,headTail:dir[i]});onProgress({phase:'final',done:i+1,total:count});
+ }
+ return {status:'experimental_review_only',autoRegister:false,expectedElement:element,expectedAcquisition:'gacha',gallerySize:gallery.length,anchorOrderConsistent:win.consistent,rangeSizes:expanded,terminalRevision:revision,registrationReview:registration(checked,byDex),recognitionStages:{candidateIdentified:candidates.filter(Boolean).length,rangeWinnerAgrees:Object.values(ev).filter(x=>x.rangeWinnerAgrees).length,rangeSeparated:Object.values(ev).filter(x=>x.rangeSeparated).length,rangeSingletons:Object.values(ev).filter(x=>x.singleCandidate).length,headTailConsistent:dir.filter(x=>x.head&&x.tail).length,initialPasses:initial.filter(x=>!x.reasons.length).length,rangePasses:ps.filter(x=>!x.reasons.length).length,rangeRecoveryAttempts:Object.keys(recovered).length,rangeRecoveryPasses:Object.values(recovered).filter(x=>x.passed).length,finalPasses:checked.filter(x=>x.passesExperimentalDoubleCheck).length},results:checked};
+}
+async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress}){
+ if(!gallery||!Array.isArray(crops)||typeof getReference!=='function')throw Error('invalid pixel pipeline inputs');
+ const count=crops.length,holds=[];
+ crops.forEach((q,i)=>{if(q===null)holds.push(i);else if(!(q instanceof Uint8Array)||q.length!==106*106*3)throw Error('invalid normalized crop')});
+ if(gallery.refs.length!==rows.filter(r=>r.element===gallery.element&&r.acquisition==='gacha').length)throw Error('gallery/catalog mismatch');
+ return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,
+  rankSlot:i=>root.NuvellRecognitionCoarse.rankRGB(gallery,crops[i],106,106,gallery.refs.length),
+  scoreSlot:async(i,n,mode)=>root.NuvellRecognitionPrecision.score(cv,crops[i],await getReference(n),mode)});
+}
+root.NuvellRecognitionOrdered=Object.freeze({run,runRGB});
+})(globalThis);
