@@ -140,7 +140,7 @@ class Index:
         self.sq=(self.raw*self.raw).mean(1)
         self.rect=m['feature']['crops'][1]
         self.by_dex={r['dexNo']:i for i,r in enumerate(self.rows)}
-        self.by_element={e:np.array([i for i,r in enumerate(self.rows) if r.get('element')==e],dtype=np.intp) for e in ELEMENT_ORDER}
+        self.by_element={e:np.array([i for i,r in enumerate(self.rows) if r.get('element')==e and r.get('acquisition')=='gacha'],dtype=np.intp) for e in ELEMENT_ORDER}
         self.risk_neighbors=None
         self.archive=zipfile.ZipFile(self.root/m['referenceArchive'])
         if set(self.archive.namelist())!={f"{r['dexNo']}.webp" for r in self.rows}:raise ValueError('reference coverage mismatch')
@@ -148,7 +148,7 @@ class Index:
     def attribute_indices(self,element):
         if element not in ELEMENT_ORDER:raise ValueError('explicit BOX attribute required')
         ids=self.by_element[element]
-        if not len(ids):raise ValueError('empty attribute gallery')
+        if not len(ids):raise ValueError('empty attribute gacha gallery')
         return ids
     def rank(self,crop,indices):
         im=Image.fromarray(cv2.cvtColor(crop,cv2.COLOR_BGR2RGB))
@@ -199,11 +199,11 @@ class Index:
         allowed=set(map(int,gallery))
         if topk<1:raise ValueError('invalid topk')
         extras={self.by_dex[n] for n in extra_dex}
-        if not extras<=allowed:raise ValueError('extra candidate outside selected attribute')
+        if not extras<=allowed:raise ValueError('extra candidate outside selected attribute or gacha')
         scores=self.rank(crop,gallery)
         if not np.isfinite(scores).all():raise ValueError('invalid score')
         # Attribute is fixed by the screenshot batch, not inferred from pixels.
-        # Keep all acquisition categories within that attribute.
+        # Ordinary gacha is also fixed by the screenshot capture contract.
         score_by_index=dict(zip(gallery,scores))
         top=gallery[np.argsort(scores)[-min(topk,len(scores)):][::-1]]
         neighbors=self.load_risk_neighbors()
@@ -217,7 +217,7 @@ class Index:
             row=self.rows[j];ref=self.reference(row)
             result.append({'dexNo':row['dexNo'],'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':float(score_by_index[j]),'precise':scorer(crop,ref)})
         result.sort(key=lambda x:(-x['precise'],-x['coarse'],x['dexNo']))
-        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'lookalikeDexNos':sorted(n for n in neighbors.get(result[0]['dexNo'],()) if self.by_dex[n] in allowed),'candidates':result}
+        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'expectedAcquisition':'gacha','lookalikeDexNos':sorted(n for n in neighbors.get(result[0]['dexNo'],()) if self.by_dex[n] in allowed),'candidates':result}
     def identify_ordered(self,crops,expected_count,expected_element):
         # Explicit ordered mode: input is already de-duplicated icon crops in
         # game BOX order; count validation does not certify screenshot coverage.
@@ -230,7 +230,7 @@ class Index:
         for i,(lo,hi) in windows.items():
             ids=[r['dexNo'] for r in gallery if lo<=order_key(r)<=hi]
             # Retain earlier same-attribute candidates outside the interval. Full interval comparison,
-            # including non-gacha competitors. No threshold lowering on order.
+            # limited to ordinary gacha. No threshold lowering on order.
             prior={r['dexNo']:r for r in results[i]}
             crop=cv2.resize(crops[i],(106,106),interpolation=cv2.INTER_AREA)
             for n in ids:
@@ -241,7 +241,7 @@ class Index:
             expanded[i]=len(ids)
         # Stage 3: leave-one-out bounds for EVERY slot, including initial passes.
         # Compare all interval references, all previous candidates (including
-        # outside the interval), and all their same-attribute direct lookalikes.
+        # outside the interval), and their same-attribute ordinary-gacha lookalikes.
         # Freeze the stage-2 sequence so corrections cannot propagate.
         proposals=ordered_proposals(results)
         bounds=recheck_windows(proposals)
@@ -251,7 +251,7 @@ class Index:
             domain={r['dexNo'] for r in gallery if lo<=order_key(r)<=hi}
             pool=domain|{r['dexNo'] for r in results[i]}
             pool.update(n for k in list(pool) for n in neighbors.get(k,()) if n in allowed)
-            if not pool<=allowed:raise ValueError('candidate outside selected attribute')
+            if not pool<=allowed:raise ValueError('candidate outside selected attribute or gacha')
             crop=cv2.resize(crops[i],(106,106),interpolation=cv2.INTER_AREA)
             verified=[]
             for n in sorted(pool):
@@ -271,7 +271,41 @@ class Index:
                     alternate.append({**row,'precise':verify_weak_image(crop,self.reference(self.rows[self.by_dex[n]]))})
                 item=apply_weak_image_retry(proposals[i],item,alternate,(lo,hi),expected_element)
             checked.append(item)
-        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'gallerySize':len(gallery),'anchorOrderConsistent':consistent,'rangeSizes':expanded,'results':checked}
+        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'expectedAcquisition':'gacha','gallerySize':len(gallery),'anchorOrderConsistent':consistent,'rangeSizes':expanded,'results':checked}
+    def known_reference_audit(self):
+        """Deterministic known-label image trials, not real BOX screenshots.
+        Check actual retrieval and both image scorers with degraded source icons.
+        No ordering claims: this audit tests individual crops, not BOX extraction.
+        """
+        trials=[]
+        for element in ELEMENT_ORDER:
+            gallery=self.attribute_indices(element)
+            positions=np.unique(np.linspace(0,len(gallery)-1,min(5,len(gallery)),dtype=int))
+            for j in positions:
+                row=self.rows[int(gallery[j])]
+                n=row['dexNo'];ref=self.reference(row)
+                # Fixed resampling, mild JPEG compression and simulated corner
+                # occlusion. Source-derived labels are known, but image-domain
+                # realism and independent real-BOX accuracy are not implied.
+                crop=cv2.resize(ref[5:115,5:115],(70,70),interpolation=cv2.INTER_AREA)
+                crop[:12,:12]=0;crop[-13:,-24:]=0
+                ok,encoded=cv2.imencode('.jpg',crop,[cv2.IMWRITE_JPEG_QUALITY,75])
+                if not ok:raise ValueError('audit encoding failed')
+                crop=cv2.imdecode(encoded,cv2.IMREAD_COLOR)
+                matches=self.identify(crop,scorer=tile_score,expected_element=element)['candidates']
+                if any(x['element']!=element or x['acquisition']!='gacha' for x in matches):
+                    raise ValueError('audit gallery leak')
+                q=cv2.resize(crop,(106,106),interpolation=cv2.INTER_AREA)
+                verified=[{**x,'precise':verify_score(q,self.reference(self.rows[self.by_dex[x['dexNo']]]))} for x in matches]
+                p=ordered_proposals([matches])[0]
+                item=recheck_result(p,verified,((-1,0),(5,0)),element)
+                if may_retry_weak_image(item):
+                    alt=[{**x,'precise':verify_weak_image(q,self.reference(self.rows[self.by_dex[x['dexNo']]]))} for x in verified]
+                    item=apply_weak_image_retry(p,item,alt,((-1,0),(5,0)),element)
+                predicted=item['proposal']['dexNo'] if item['proposal'] else None
+                trials.append({'element':element,'expectedDexNo':n,'predictedDexNo':predicted,'retrieved':any(x['dexNo']==n for x in matches),'passed':item['passesExperimentalDoubleCheck'],'correct':predicted==n,'reasons':item['reasons']})
+        return {'kind':'source-derived-single-crop','tested':len(trials),'galleryCounts':{e:len(self.by_element[e]) for e in ELEMENT_ORDER},'correctPasses':sum(x['passed'] and x['correct'] for x in trials),'incorrectPasses':sum(x['passed'] and not x['correct'] for x in trials),'held':sum(not x['passed'] for x in trials),'trials':trials,'autoRegister':False}
+
     def missing_reference_audit(self,threshold=.94,margin=.20):
         # Closed gallery cannot prove open-set safety. Remove each exact answer
         # from the competing gallery to count high-confidence impostor matches.
@@ -296,15 +330,17 @@ if __name__=='__main__':
     parser.add_argument('index',type=Path);parser.add_argument('crops',nargs='*',type=Path)
     parser.add_argument('--missing-reference-audit',action='store_true')
     parser.add_argument('--risk-pairs',action='store_true')
+    parser.add_argument('--known-reference-audit',action='store_true')
     parser.add_argument('--ordered',action='store_true')
     parser.add_argument('--expected-count',type=int)
-    parser.add_argument('--attribute',choices=list(ELEMENT_ORDER),help='Required for crop recognition; limits every recognition pass to this attribute')
+    parser.add_argument('--attribute',choices=list(ELEMENT_ORDER),help='Required for crop recognition; only ordinary gacha of this attribute is searched')
     args=parser.parse_args()
     if (args.ordered or args.crops) and args.attribute is None:parser.error('--attribute is required for crop recognition')
     index=Index(args.index)
     try:
         if args.missing_reference_audit:print(json.dumps(index.missing_reference_audit(),ensure_ascii=False))
         if args.risk_pairs:print(json.dumps(index.risk_pairs(),ensure_ascii=False))
+        if args.known_reference_audit:print(json.dumps(index.known_reference_audit(),ensure_ascii=False))
         if args.ordered:
             print(json.dumps(index.identify_ordered([cv2.imread(str(p)) for p in args.crops],args.expected_count,args.attribute),ensure_ascii=False))
         else:
