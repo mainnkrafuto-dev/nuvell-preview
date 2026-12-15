@@ -30,21 +30,37 @@ def variants(rect):
         v=np.r_[center-half,center+half]
         if np.all(v>=0) and np.all(v<=1):yield v
 
+# Fit on the central patch; independently compare other visible pixels at the
+# SAME geometry. Mask badges, corner overlays, frame and lower game labels.
+Y,X=np.mgrid[:106,:106].astype(np.float32)
+VISIBLE=(X>=12)&(X<96)&(Y>=8)&(Y<81)&~((X<32)&(Y<36))&~((X>75)&(Y<26))&~((X<32)&(Y>65))
+HELD=VISIBLE&~((X>=30)&(X<78)&(Y>=20)&(Y<65))
+
+def correlation(a,b):
+    a=a.astype(np.float32).ravel();b=b.astype(np.float32).ravel()
+    d=float(np.sqrt(np.mean((a-b)**2)))
+    a-=a.mean();b-=b.mean()
+    return float(a@b/(np.linalg.norm(a)*np.linalg.norm(b)+1e-6)),d
+
 def precise(q,ref):
-    # Compare the central patch at alternative scales/positions. Full precision
-    # score is not probability, and is not independent proof of identity.
-    t=q[20:65,30:78];best=-1.
+    t=q[20:65,30:78];best=-2.
     for scale in np.arange(.8,1.401,.05):
         p=cv2.resize(t,None,fx=scale,fy=scale,interpolation=cv2.INTER_LINEAR)
-        h,w=p.shape[:2]; canvas=ref[8:-8,8:-8]
+        h,w=p.shape[:2];canvas=ref[8:-8,8:-8]
         if h>canvas.shape[0] or w>canvas.shape[1]:continue
         co=cv2.matchTemplate(canvas,p,cv2.TM_CCOEFF_NORMED)
         flat=co.ravel();k=min(3,len(flat))
         for ind in np.argpartition(flat,-k)[-k:]:
             yy,xx=np.unravel_index(ind,co.shape)
-            b=canvas[yy:yy+h,xx:xx+w].astype(np.float32)
-            d=np.sqrt(((p.astype(np.float32)-b)**2).mean())
-            best=max(best,float(co[yy,xx]-.10*d/75))
+            mx=(X-30+.5)*(w/48)+xx+7.5
+            my=(Y-20+.5)*(h/45)+yy+7.5
+            valid=(mx>=13)&(mx<107)&(my>=13)&(my<107)
+            hm=HELD&valid;mm=VISIBLE&valid
+            if hm.sum()<400:continue
+            aligned=cv2.remap(ref,mx.astype(np.float32),my.astype(np.float32),cv2.INTER_LINEAR)
+            hc,_=correlation(q[hm],aligned[hm]);fc,fd=correlation(q[mm],aligned[mm])
+            score=.45*float(co[yy,xx])+.35*hc+.2*fc-.12*fd/75
+            best=max(best,score)
     return best
 
 class Index:
@@ -75,6 +91,13 @@ class Index:
         co=norm(x)@self.ref.T; co2=norm(y)@self.ref2.T
         ms=np.maximum((x*x).mean(1)[:,None]+self.sq[None,:]-2*(x@self.raw.T)/x.shape[1],0)
         return (.7*co+.3*co2-.15*np.sqrt(ms)/75).max(0)
+    def reference(self,row):
+        data=self.archive.read(f"{row['dexNo']}.webp")
+        if hashlib.sha256(data).hexdigest()!=row['imageSha256']:raise ValueError('reference digest mismatch')
+        ref=cv2.imdecode(np.frombuffer(data,np.uint8),cv2.IMREAD_COLOR)
+        if ref is None:raise ValueError('invalid reference image')
+        return cv2.resize(ref,(120,120),interpolation=cv2.INTER_AREA)
+
     def identify(self,crop,topk=30):
         if crop is None or crop.ndim!=3 or min(crop.shape[:2])<32:raise ValueError('invalid or incomplete crop')
         crop=cv2.resize(crop,(106,106),interpolation=cv2.INTER_AREA)
@@ -85,11 +108,7 @@ class Index:
         top=np.argsort(scores)[-min(topk,len(scores)):][::-1]
         result=[]
         for j in top:
-            row=self.rows[j];data=self.archive.read(f"{row['dexNo']}.webp")
-            if hashlib.sha256(data).hexdigest()!=row['imageSha256']:raise ValueError('reference digest mismatch')
-            ref=cv2.imdecode(np.frombuffer(data,np.uint8),cv2.IMREAD_COLOR)
-            if ref is None:raise ValueError('invalid reference image')
-            ref=cv2.resize(ref,(120,120),interpolation=cv2.INTER_AREA)
+            row=self.rows[j];ref=self.reference(row)
             result.append({'dexNo':row['dexNo'],'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':float(scores[j]),'precise':precise(crop,ref)})
         result.sort(key=lambda x:(-x['precise'],-x['coarse'],x['dexNo']))
         return {'status':'experimental_review_only','autoRegister':False,'candidates':result}
@@ -107,7 +126,9 @@ class Index:
                 s=float(sc[k,a]);d=float(sc[k,a]-sc[k,b])
                 if s>=threshold and d>=margin:
                     original,other=self.rows[i+k],self.rows[a]
-                    hits.append({'missingDexNo':original['dexNo'],'impostorDexNo':other['dexNo'],'score':s,'margin':d,'differentTargets':original['terminalCandidates']!=other['terminalCandidates']})
+                    q=cv2.resize(self.reference(original),(106,106),interpolation=cv2.INTER_LINEAR)
+                    p=precise(q,self.reference(other))
+                    hits.append({'missingDexNo':original['dexNo'],'impostorDexNo':other['dexNo'],'score':s,'margin':d,'differentTargets':original['terminalCandidates']!=other['terminalCandidates'],'sameElement':original['element']==other['element'],'precise':p})
         return {'tested':n,'threshold':threshold,'margin':margin,'impostors':hits,'autoRegister':False}
 
 if __name__=='__main__':
