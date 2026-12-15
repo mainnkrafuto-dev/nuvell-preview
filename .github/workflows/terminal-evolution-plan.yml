@@ -29,6 +29,9 @@ on:
       - 'recognition-worker.js'
       - 'recognition-mixed.js'
       - 'recognition-staged.js'
+      - 'recognition-rows.js'
+      - 'tools/build-row-browser-parity.py'
+      - 'tests/recognition-rows-browser.test.cjs'
       - 'tests/recognition-staged.test.cjs'
       - 'recognition-badge.js'
       - 'tests/recognition-badge.test.cjs'
@@ -293,6 +296,10 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --ignore-scripts @techstark/opencv-js@4.12.0-release.1
           node tests/recognition-precision.test.cjs recognition-output
+      - name: Compare screenshot row alignment with Python
+        run: |
+          python tools/build-row-browser-parity.py /tmp/nuvell-row-parity
+          node tests/recognition-rows-browser.test.cjs /tmp/nuvell-row-parity
       - name: Compare complete ordered recognition pipeline
         run: |
           python tools/build-ordered-parity.py recognition-output/ordered-parity.json
