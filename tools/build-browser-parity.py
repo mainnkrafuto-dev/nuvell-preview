@@ -25,4 +25,16 @@ try:
             order=np.argsort(scores)[-30:][::-1]
             tests.append({'element':element,'expectedDexNo':row['dexNo'],'width':w,'height':h,'rgb':rgb.ravel().tolist(),'features':features,'ranked':[{'dexNo':index.rows[int(ids[j])]['dexNo'],'coarse':float(scores[j])} for j in order]})
     (root/'browser-parity.json').write_text(json.dumps(tests,separators=(',',':')))
+    precision=[]
+    for t in tests:
+        q=np.array(t['rgb'],dtype=np.uint8).reshape(106,106,3)
+        bgr=cv2.cvtColor(q,cv2.COLOR_RGB2BGR)
+        ns=list(dict.fromkeys([t['expectedDexNo']]+[r['dexNo'] for r in t['ranked'][:3]]))
+        refs=[]
+        for n in ns:
+            ref=index.reference(index.rows[index.by_dex[n]])
+            refs.append({'dexNo':n,'rgb':cv2.cvtColor(ref,cv2.COLOR_BGR2RGB).ravel().tolist(),
+                'tile':m.tile_score(bgr,ref),'verify':m.verify_score(bgr,ref),'retry':m.verify_weak_image(bgr,ref)})
+        precision.append({'query':t['rgb'],'references':refs})
+    (root/'precision-parity.json').write_text(json.dumps(precision,separators=(',',':')))
 finally:index.close()
