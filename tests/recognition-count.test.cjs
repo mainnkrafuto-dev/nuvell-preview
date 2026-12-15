@@ -24,6 +24,7 @@ assert.ok(long.occlusion[2]>=654);
 assert.deepEqual(reader.occlusion(null),[332,1290,671,1337]);
 assert.equal(reader.batch([a,a]).status,'agrees');assert.equal(reader.batch([a,b]).status,'conflict');
 const blank={...a,rgb:new Uint8Array(a.rgb.length)};
-assert.equal(reader.batch([a,blank]).status,'uncertain');
+assert.equal(reader.batch([a,blank]).status,'partial');assert.equal(reader.batch([a,blank]).count,24);assert.equal(reader.batch([blank,blank]).status,'uncertain');
+const native=new Uint8Array(317*37*3);for(let y=0;y<37;y++)native.set(a.rgb.subarray(((1293+y)*707+350)*3,((1293+y)*707+667)*3),y*317*3);assert.equal(reader.detect({...blank,labelRgb:native})?.count,24);assert.equal(reader.detect({...b,labelRgb:native}),null);
 assert.equal(reader.detect(fixture('24/3757',true)),null);assert.equal(reader.detect(blank),null);assert.throws(()=>reader.detect({width:1,height:1}));
 console.log('Count label reader: agreeing, conflicting and unreadable frames passed');

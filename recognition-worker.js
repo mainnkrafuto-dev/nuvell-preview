@@ -66,13 +66,16 @@ self.onmessage=async({data:m})=>{
    const strategy=m.strategy??'attribute-first';
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
+   let labels=null;
    const report=await engine.runRGB({crops,observations,revision:m.revision,cv,
-    loadGroup:element=>assetSession.load(element),
+    loadGroup:async element=>{const g=await assetSession.load(element);if(!labels)labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation}]));return g},
     onProgress:p=>self.postMessage({id,type:'progress',...p})});
    const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs:performance.now()-recognitionStart,assets:{...assetSession.stats}};
    // Return the selected source crops separately for local visual review.
    // They are never included in the JSON report or persisted.
-   const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics}};
+   const ids=new Set(report.registrationReview.slots.flatMap(s=>[s.sourceDexNo,...s.targetCandidates]).filter(Number.isSafeInteger));
+   const reviewLabels=Object.fromEntries([...ids].filter(n=>labels?.has(n)).map(n=>[n,labels.get(n)]));
+   const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics,reviewLabels}};
    if(m.type==='run-screenshots'&&m.reviewImages===true){
     result.reviewImages=crops;
     self.postMessage(result,[...new Set(crops.filter(Boolean).map(q=>q.buffer))]);

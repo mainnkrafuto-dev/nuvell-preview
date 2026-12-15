@@ -11,4 +11,8 @@ assert.throws(()=>api.prepare({...report,terminalRevision:'stale'},manifest));
 const bad=structuredClone(report);bad.registrationReview.slots[1].slot=0;assert.throws(()=>api.prepare(bad,manifest));
 const forged=structuredClone(report);forged.registrationReview.slots[3].decision='registration_preview';assert.equal(api.prepare(forged,manifest).slots[3].confirmed,false);
 const stale=structuredClone(report);stale.registrationReview.slots[2].targetCandidates.push(999);assert.equal(api.prepare(stale,manifest).slots[2].choices.length,0);
+const single=structuredClone(report);single.registrationReview.slots[2]=slot(2,2,[12],12,'single_target_review','mapping_review');
+const auto=api.prepare(single,manifest);assert.equal(auto.slots[2].confirmed,true);assert.equal(auto.slots[2].target,12);assert.equal(auto.slots[3].target,11);assert.equal(auto.slots[3].confirmed,false);
+const weakSingle=structuredClone(single);weakSingle.results[2].passesExperimentalDoubleCheck=false;assert.equal(api.prepare(weakSingle,manifest).slots[2].confirmed,false);
+const choice=api.change(api.prepare(report,manifest),2,'choose',12);assert.equal(choice.slots[2].confirmed,true);
 console.log('recognition review regression passed');

@@ -18,7 +18,7 @@ const patterns=Object.entries(sketches).map(([c,s])=>[c,Array.from(s.replaceAll(
 function read(im,threshold){
  if(im?.width!==707||im.height!==1536||!(im.rgb instanceof Uint8Array)||im.rgb.length!==707*1536*3)throw Error('invalid count frame');
  const X=350,Y=1293,W=317,H=37,mask=new Uint8Array(W*H),columns=new Uint8Array(W);
- for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=((Y+y)*707+X+x)*3;if(Math.min(im.rgb[i],im.rgb[i+1],im.rgb[i+2])>threshold){mask[y*W+x]=1;columns[x]++}}
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const source=im.labelRgb??im.rgb,i=im.labelRgb?(y*W+x)*3:((Y+y)*707+X+x)*3;if(Math.min(source[i],source[i+1],source[i+2])>threshold){mask[y*W+x]=1;columns[x]++}}
  const runs=[];for(let x=0;x<W;x++){if(columns[x]<3)continue;const start=x;while(x+1<W&&columns[x+1]>=3)x++;runs.push([start,x])}
  if(!runs.length||runs.at(-1)[1]+X<650||runs.at(-1)[1]+X>657)return null;
  const glyphs=[];
@@ -44,16 +44,24 @@ function read(im,threshold){
  if(!Number.isInteger(count)||count<1||count>2000||total<count)return null;
  return {count,total,error:Math.max(...glyphs.map(g=>g.error)),margin:Math.min(...glyphs.map(g=>g.gap)),unverified:/[18]/.test(value),left:glyphs[0].start+X,right:runs.at(-1)[1]+X};
 }
-function detect(im){
+function detectOne(im){
  const a=read(im,180),b=read(im,200);
  if(!a||!b||a.count!==b.count||a.total!==b.total||a.unverified||b.unverified||a.error>.15||a.margin<.045||b.error>.23)return null;
  return {count:a.count,total:a.total,error:a.error,margin:a.margin,occlusion:[Math.max(0,Math.min(a.left,b.left)-18),1290,Math.min(707,Math.max(a.right,b.right)+14),1337]};
+}
+function detect(im){
+ const a=detectOne({...im,labelRgb:null});
+ if(!(im.labelRgb instanceof Uint8Array)||im.labelRgb.length!==317*37*3)return a;
+ const b=detectOne(im);
+ if(a&&b&&(a.count!==b.count||a.total!==b.total))return null;
+ return a&&b?{...a,occlusion:[Math.min(a.occlusion[0],b.occlusion[0]),1290,Math.max(a.occlusion[2],b.occlusion[2]),1337]}:a??b;
 }
 function batch(images){
  if(!Array.isArray(images)||!images.length)throw Error('empty count batch');
  const readings=images.map(detect),known=readings.filter(Boolean);
  if(known.some(r=>r.count!==known[0].count||r.total!==known[0].total))return {status:'conflict',count:null,readings};
- if(known.length!==images.length)return {status:'uncertain',count:null,readings};
+ if(!known.length)return {status:'uncertain',count:null,readings};
+ if(known.length!==images.length)return {status:'partial',count:known[0].count,total:known[0].total,readings};
  return {status:'agrees',count:known[0].count,total:known[0].total,readings};
 }
 // Unreadable text does not prove the counter is absent. Preserve all

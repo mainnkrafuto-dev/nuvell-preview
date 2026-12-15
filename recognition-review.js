@@ -22,9 +22,10 @@ function prepare(report,manifest){
   const exact=x.mappingDecision==='exact_active'&&x.targetCandidates.length===1&&validTargets[0]===x.sourceDexNo&&x.suggestedDexNo===x.sourceDexNo;
   const successor=x.mappingDecision==='approved_successor'&&x.targetCandidates.length===1&&validTargets[0]===x.suggestedDexNo&&manifest.retiredTo?.[x.sourceDexNo]===x.suggestedDexNo;
   const clean=validTargets.length===x.targetCandidates.length&&!x.mappingReasons?.length;
-  const ready=audited&&clean&&x.decision==='registration_preview'&&(exact||successor);
+  const single=x.mappingDecision==='single_target_review'&&x.targetCandidates.length===1&&validTargets[0]===x.suggestedDexNo;
+  const ready=audited&&clean&&((x.decision==='registration_preview'&&(exact||successor))||(x.decision==='mapping_review'&&single));
   const choices=clean&&x.mappingDecision!=='unresolved'?validTargets:[];
-  return {slot:x.slot,sourceDexNo:x.sourceDexNo,sourceName:r.stage1?.candidate?.name||'',choices,decision:ready?'ready':choices.length?'review':'unresolved',target:ready?x.suggestedDexNo:null,confirmed:ready,excluded:false};
+  return {slot:x.slot,sourceDexNo:x.sourceDexNo,sourceName:r.stage1?.candidate?.name||'',choices,recognitionAudited:audited,decision:ready?'ready':!audited?'recognition_review':choices.length>1?'choose_target':'mapping_unresolved',target:ready?x.suggestedDexNo:choices.length===1?choices[0]:null,confirmed:ready,excluded:false};
  }).sort((a,b)=>a.slot-b.slot);
  if(slots.some((x,i)=>x.slot!==i))throw Error('連続した個体枠ではありません');
  return {revision:report.terminalRevision,slots};
@@ -35,10 +36,14 @@ function change(plan,slot,action,value){
  if(action==='select'){
   if(!old.choices.includes(value))throw Error('選べない進化先です');
   next.target=value;next.confirmed=false;next.excluded=false;
+ }else if(action==='choose'){
+  if(!old.recognitionAudited||old.choices.length<2||!old.choices.includes(value))throw Error('選べない進化先です');
+  next.target=value;next.confirmed=true;next.excluded=false;
  }else if(action==='confirm'){
   if(!old.choices.includes(old.target)||old.excluded)throw Error('進化先を選んでください');
   next.confirmed=true;
  }else if(action==='exclude'){next.excluded=!!value;next.confirmed=false}
+ else if(action==='restore'){next.excluded=false;next.confirmed=old.decision==='ready'&&old.choices.includes(old.target)}
  else throw Error('不明な操作です');
  return {...plan,slots:plan.slots.map(x=>x.slot===slot?next:x)};
 }

@@ -102,7 +102,7 @@ def package(root,out,fixture=False):
                 r=sorted([r for r in rows if r['element']==element],key=lambda r:-r['dexNo'])[1]
                 q=cv2.resize(index.reference(r)[5:115,5:115],(106,106),interpolation=cv2.INTER_AREA)
                 cv2.circle(q,(17,18),14,colors[element],-1)
-                for _ in range(7):
+                for _ in range(6):
                     k=len(expected);x=(40,168,296,424,552)[k%5];y=465+round(k//5*125.9)
                     screenshot[y:y+106,x:x+106]=q;expected.append(r['dexNo'])
             cv2.imwrite(str(out/'fixture-screen.png'),screenshot)
