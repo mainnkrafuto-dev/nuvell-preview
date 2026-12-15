@@ -17,6 +17,8 @@ on:
       - 'tools/recognition-match.py'
       - 'tools/recognition_order.py'
       - 'tools/test-recognition-order.py'
+      - 'tools/recognition_rows.py'
+      - 'tools/test-recognition-rows.py'
       - 'tools/test-recognition-index.py'
       - 'tools/test-provisional-catalog.py'
       - 'tools/build-character-classification.py'
@@ -240,6 +242,7 @@ jobs:
       - run: python tools/test-recognition-index.py
       - run: python -m py_compile tools/recognition-match.py tools/recognition_order.py
       - run: python tools/test-recognition-order.py
+      - run: python tools/test-recognition-rows.py
       - name: Build all-form recognition snapshot
         run: |
           python tools/build-recognition-index.py catalog/terminal-candidate recognition-collector/catalog recognition-base/catalog catalog/manual recognition-output

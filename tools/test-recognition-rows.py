@@ -1,0 +1,31 @@
+import unittest
+import numpy as np
+from recognition_rows import Geometry, align_rows
+
+class RowTests(unittest.TestCase):
+    def setUp(self):
+        self.g=Geometry((5,45,85,125,165),10,40,30,0,130,(8,8,23,22))
+        rng=np.random.default_rng(42)
+        self.world=np.zeros((250,200,3),np.uint8)
+        for k in range(5):
+            for x in self.g.xs:
+                self.world[10+k*40:40+k*40,x:x+30]=rng.integers(0,256,(30,30,3),dtype=np.uint8)
+        # Two physically separate copies of exactly the same icon.
+        self.world[10:40,45:75]=self.world[10:40,5:35]
+    def test_overlap_and_duplicate_copies(self):
+        a=self.world[:130].copy();b=self.world[80:210].copy()
+        result=align_rows([a,b],self.g,23)
+        self.assertEqual(len(result['slots']),23)
+        self.assertEqual(result['observations'],28)
+        self.assertEqual(len(result['slots'][10]['observations']),2)
+        self.assertEqual(result['slots'][0]['column'],0)
+        self.assertEqual(result['slots'][1]['column'],1)
+        self.assertFalse(result['autoRegister'])
+    def test_missing_overlap_rejected(self):
+        with self.assertRaises(ValueError):
+            align_rows([self.world[:130].copy(),np.zeros((130,200,3),np.uint8)],self.g,23)
+    def test_incomplete_coverage_rejected(self):
+        with self.assertRaises(ValueError):
+            align_rows([self.world[:130].copy()],self.g,23)
+
+if __name__=='__main__':unittest.main()
