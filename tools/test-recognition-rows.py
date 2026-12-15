@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from recognition_rows import Geometry, align_rows
+from recognition_rows import Geometry, align_rows, select_box_crops
 
 class RowTests(unittest.TestCase):
     def setUp(self):
@@ -21,6 +21,21 @@ class RowTests(unittest.TestCase):
         self.assertEqual(result['slots'][0]['column'],0)
         self.assertEqual(result['slots'][1]['column'],1)
         self.assertFalse(result['autoRegister'])
+    def test_obstructed_observation_is_replaced_not_deduplicated(self):
+        a=self.world[:130].copy();b=self.world[80:210].copy()
+        crops,source,held,aligned=select_box_crops([a,b],self.g,23,[[(5,90,35,120),(45,10,75,40)],[]])
+        self.assertEqual(len(crops),23)
+        self.assertEqual(aligned['observations'],28)
+        self.assertEqual(source[10]['selected']['image'],1)
+        self.assertTrue(source[10]['observations'][0]['occluded'])
+        self.assertEqual(held,[1])
+        self.assertIsNone(crops[1])
+        self.assertEqual(source[0]['column'],0)
+        self.assertEqual(source[1]['column'],1)
+        np.testing.assert_array_equal(crops[10],self.world[90:120,5:35])
+    def test_occlusion_manifest_must_match_images(self):
+        with self.assertRaises(ValueError):
+            select_box_crops([self.world[:130]],self.g,15,[])
     def test_missing_overlap_rejected(self):
         with self.assertRaises(ValueError):
             align_rows([self.world[:130].copy(),np.zeros((130,200,3),np.uint8)],self.g,23)

@@ -11,6 +11,7 @@ import zipfile
 import numpy as np
 import cv2
 from PIL import Image
+from recognition_rows import Geometry, select_box_crops
 from recognition_order import ELEMENT_ORDER, order_key, anchor_ranges, ordered_proposals, recheck_windows, recheck_result, may_retry_weak_image, apply_weak_image_retry
 MASK=np.ones((12,12),bool)
 MASK[:2,:2]=MASK[-2:,:2]=MASK[:2,-2:]=False
@@ -223,16 +224,27 @@ class Index:
             result.append({'dexNo':row['dexNo'],'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':float(score_by_index[j]),'precise':scorer(crop,ref)})
         result.sort(key=lambda x:(-x['precise'],-x['coarse'],x['dexNo']))
         return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'expectedAcquisition':'gacha','lookalikeDexNos':sorted(n for n in neighbors.get(result[0]['dexNo'],()) if self.by_dex[n] in allowed),'candidates':result}
-    def identify_ordered(self,crops,expected_count,expected_element):
+    def identify_box(self,images,geometry,expected_count,expected_element,occlusions):
+        crops,provenance,held,aligned=select_box_crops(images,geometry,expected_count,occlusions)
+        result=self.identify_ordered(crops,expected_count,expected_element,capture_holds=held)
+        for item,source in zip(result['results'],provenance):
+            item['capture']=source
+        result['capture']={'observations':aligned['observations'],'slots':len(crops),'occludedHolds':len(held),'alignments':aligned['alignments']}
+        return result
+
+    def identify_ordered(self,crops,expected_count,expected_element,*,capture_holds=()):
         # Explicit ordered mode: input is already de-duplicated icon crops in
         # game BOX order; count validation does not certify screenshot coverage.
         if expected_count!=len(crops) or not crops:raise ValueError('BOX count mismatch')
+        holds=set(capture_holds)
+        if holds!={i for i,crop in enumerate(crops) if crop is None}:raise ValueError('invalid or undeclared missing crop')
         gallery=[self.rows[int(i)] for i in self.attribute_indices(expected_element)]
         allowed={r['dexNo'] for r in gallery}
-        results=[self.identify(crop,scorer=tile_score,expected_element=expected_element)['candidates'] for crop in crops]
+        results=[[] if i in holds else self.identify(crop,scorer=tile_score,expected_element=expected_element)['candidates'] for i,crop in enumerate(crops)]
         windows,consistent=anchor_ranges(results)
         expanded={}
         for i,(lo,hi) in windows.items():
+            if i in holds:continue
             ids=[r['dexNo'] for r in gallery if lo<=order_key(r)<=hi]
             # Retain earlier same-attribute candidates outside the interval. Full interval comparison,
             # limited to ordinary gacha. No threshold lowering on order.
@@ -253,6 +265,11 @@ class Index:
         neighbors=self.load_risk_neighbors()
         checked=[]
         for i,(lo,hi) in enumerate(bounds):
+            if i in holds:
+                item=recheck_result(proposals[i],[],(lo,hi),expected_element)
+                item['reasons'].append('occluded_capture')
+                item.update({'rangeSize':0,'compared':0,'passesExperimentalDoubleCheck':False})
+                checked.append(item);continue
             domain={r['dexNo'] for r in gallery if lo<=order_key(r)<=hi}
             pool=domain|{r['dexNo'] for r in results[i]}
             pool.update(n for k in list(pool) for n in neighbors.get(k,()) if n in allowed)
@@ -339,17 +356,25 @@ if __name__=='__main__':
     parser.add_argument('--known-reference-audit',action='store_true')
     parser.add_argument('--unknown-reference-audit',action='store_true')
     parser.add_argument('--ordered',action='store_true')
+    parser.add_argument('--box-config',type=Path,help='JSON containing geometry and per-image occlusions; positional paths are ordered BOX screenshots')
     parser.add_argument('--expected-count',type=int)
     parser.add_argument('--attribute',choices=list(ELEMENT_ORDER),help='Required for crop recognition; only ordinary gacha of this attribute is searched')
     args=parser.parse_args()
-    if (args.ordered or args.crops) and args.attribute is None:parser.error('--attribute is required for crop recognition')
+    if (args.ordered or args.box_config or args.crops) and args.attribute is None:parser.error('--attribute is required for crop recognition')
+    if args.box_config and (args.ordered or args.missing_reference_audit or args.risk_pairs or args.known_reference_audit or args.unknown_reference_audit):parser.error('--box-config is a separate recognition mode')
+    if (args.box_config or args.ordered) and (not args.expected_count or not args.crops):parser.error('ordered BOX modes require images and a positive --expected-count')
     index=Index(args.index)
     try:
         if args.missing_reference_audit:print(json.dumps(index.missing_reference_audit(),ensure_ascii=False))
         if args.risk_pairs:print(json.dumps(index.risk_pairs(),ensure_ascii=False))
         if args.known_reference_audit:print(json.dumps(index.known_reference_audit(),ensure_ascii=False))
         if args.unknown_reference_audit:print(json.dumps(index.known_reference_audit(omit_correct=True),ensure_ascii=False))
-        if args.ordered:
+        if args.box_config:
+            config=json.loads(args.box_config.read_text())
+            g=Geometry(**config['geometry'])
+            images=[cv2.imread(str(p)) for p in args.crops]
+            print(json.dumps(index.identify_box(images,g,args.expected_count,args.attribute,config['occlusions']),ensure_ascii=False))
+        elif args.ordered:
             print(json.dumps(index.identify_ordered([cv2.imread(str(p)) for p in args.crops],args.expected_count,args.attribute),ensure_ascii=False))
         else:
             for p in args.crops:print(json.dumps({'input':str(p),**index.identify(cv2.imread(str(p)),expected_element=args.attribute)},ensure_ascii=False))

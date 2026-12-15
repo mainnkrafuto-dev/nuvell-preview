@@ -72,3 +72,38 @@ def align_rows(images,geometry,expected_count):
         for col in range(min(5,expected_count-row*5)):
             slots.append({'row':row,'column':col,'observations':[(i,g.xs[col],y) for i,y in observations]})
     return {'slots':slots,'alignments':alignments,'observations':sum(len(s['observations']) for s in slots),'autoRegister':False}
+
+def select_box_crops(images, geometry, expected_count, occlusions):
+    """Preserve row/column identity; prefer an unobstructed observation.
+    Occlusions are explicit per-frame pixel rectangles (x0,y0,x1,y1).
+    A completely obstructed slot is kept as None, not silently dropped.
+    """
+    if not images or any(im is None or im.ndim!=3 or im.shape[2]!=3 for im in images):
+        raise ValueError('invalid screenshot image')
+    if len(occlusions)!=len(images):
+        raise ValueError('one occlusion list is required per screenshot')
+    for im,rects in zip(images,occlusions):
+        h,w=im.shape[:2]
+        for rect in rects:
+            if len(rect)!=4 or not all(isinstance(v,int) for v in rect):
+                raise ValueError('invalid occlusion rectangle')
+            x0,y0,x1,y1=rect
+            if not (0<=x0<x1<=w and 0<=y0<y1<=h):
+                raise ValueError('occlusion outside screenshot')
+    aligned=align_rows(images,geometry,expected_count)
+    crops=[];provenance=[];held=[]
+    size=geometry.icon_size
+    for k,slot in enumerate(aligned['slots']):
+        choices=[]
+        for i,x,y in slot['observations']:
+            blocked=any(x<a1 and x+size>a0 and y<b1 and y+size>b0 for a0,b0,a1,b1 in occlusions[i])
+            choices.append({'image':i,'x':x,'y':y,'occluded':blocked})
+        usable=[v for v in choices if not v['occluded']]
+        selected=max(usable,key=lambda v:(min(v['y']-geometry.top,geometry.bottom-v['y']-size),-v['image'])) if usable else None
+        if selected is None:
+            held.append(k);crops.append(None)
+        else:
+            i,x,y=selected['image'],selected['x'],selected['y']
+            crops.append(images[i][y:y+size,x:x+size].copy())
+        provenance.append({'slot':k,'row':slot['row'],'column':slot['column'],'observations':choices,'selected':selected})
+    return crops,provenance,held,aligned

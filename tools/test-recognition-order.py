@@ -136,6 +136,34 @@ class AttributePipelineTest(unittest.TestCase):
             self.assertTrue(all(x['weakImageRetry']['passed'] for x in result['results']))
             self.assertFalse(result['autoRegister'])
             self.assertEqual(set(calls),{100,95,90})
+            # An obstructed physical slot remains an unknown gap and never
+            # becomes a proposal or a candidate comparison.
+            calls.clear()
+            with self.assertRaises(ValueError):idx.identify_ordered([None],1,'火')
+            result=idx.identify_ordered([crop,None,crop],3,'火',capture_holds=[1])
+            self.assertEqual([x['slot'] for x in result['results']],[0,1,2])
+            gap=result['results'][1]
+            self.assertIsNone(gap['proposal'])
+            self.assertIn('occluded_capture',gap['reasons'])
+            self.assertEqual(gap['compared'],0)
+            self.assertFalse(gap['passesExperimentalDoubleCheck'])
+            self.assertTrue(result['results'][0]['passesExperimentalDoubleCheck'])
+            self.assertTrue(result['results'][2]['passesExperimentalDoubleCheck'])
+            # End-to-end entry point: actual geometry -> same-position crop
+            # selection -> ordered matcher -> provenance. Keep duplicate copies.
+            from recognition_rows import Geometry
+            rng=np.random.default_rng(19)
+            frame=rng.integers(0,256,(60,250,3),dtype=np.uint8)
+            frame[5:45,55:95]=frame[5:45,5:45]
+            g=Geometry((5,55,105,155,205),5,50,40,0,60,(12,8,27,22))
+            result=idx.identify_box([frame],g,3,'火',[[(55,5,95,45)]])
+            self.assertEqual(result['capture']['slots'],3)
+            self.assertEqual(result['capture']['occludedHolds'],1)
+            self.assertEqual([v['capture']['column'] for v in result['results']],[0,1,2])
+            self.assertEqual(result['results'][1]['compared'],0)
+            self.assertTrue(result['results'][0]['passesExperimentalDoubleCheck'])
+            self.assertTrue(result['results'][2]['passesExperimentalDoubleCheck'])
+
             self.assertEqual(idx.identify(crop,topk=1,scorer=first,expected_element='火')['lookalikeDexNos'],[95])
             for n in (200,300,97,96):
                 with self.assertRaises(ValueError):idx.identify(crop,scorer=first,extra_dex=[n],expected_element='火')
