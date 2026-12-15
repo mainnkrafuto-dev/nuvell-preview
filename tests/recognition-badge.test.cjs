@@ -38,5 +38,31 @@ assert.throws(()=>badge.detect(new Uint8Array(1)));
  assert.equal(rankCalls,6);assert.equal(tileCalls,10);assert.equal(verifyCalls,2);
  assert.equal(result.results[0].passesExperimentalDoubleCheck,true);
  assert.equal(result.autoRegister,false);
- console.log('badge color, mixed probe and cached initial evidence regression passed');
+ // Adjacent and skipped attributes, inclusive boundary numbers, complete
+ // interval, all old competitors and independent final comparison.
+ const ev=(e,n,b=e)=>({badge:b,images:mixed.ORDER.map((x,k)=>({element:x,dexNo:x===e?n:500+k,score:x===e?.96:.20,runnerUpScore:.25}))});
+ const left=ev('火',100),right=ev('水',200),gap=ev('水',210,null);
+ const entries={'火':[90,100,110], '水':[190,200,210], '木':[300], '光':[400], '闇':[500]};
+ const loadBoundary=async element=>({gallery:{element,revision:'r',refs:entries[element].map(dexNo=>({dexNo}))},neighbors:{}});
+ const evidence2=[left,gap,right];
+ assert.deepEqual(mixed.dexBounds(evidence2).get(1),[[0,-100],[1,-200]]);
+ assert.deepEqual(mixed.dexBounds([left,gap,ev('木',300)]).get(1),[[0,-100],[2,-300]]);
+ assert.equal(mixed.dexBounds([ev('火',100),gap,ev('火',110)]).size,0);
+ const old=(e,i)=>new Map([[entries[e].at(-1),e==='水'?.92:.2]]);
+ const evaluated=[];
+ const resolve=async(bad=false,secondBad=false,skip=false)=>mixed.resolveBoundaries({evidence:skip?[left,gap,ev('木',300)]:evidence2,revision:'r',loadGroup:loadBoundary,
+  initialScores:(e,i)=>bad&&e==='火'?new Map([[110,.99]]):old(e,i),
+  score:async(g,i,n,mode)=>{evaluated.push([g.gallery.element,n,mode]);return mode==='verify'&&secondBad&&n===110?.99:n===210?.96:.2}});
+ let p2=await resolve();
+ assert.equal(p2.slots[1].element,'水');
+ assert.equal(p2.slots[1].boundaryEvidence.candidate.dexNo,210);
+ assert.equal(p2.slots[1].boundaryEvidence.rangeSize,4);
+ assert.equal(p2.slots[1].boundaryEvidence.compared,8);
+ assert.ok(evaluated.some(x=>x[1]===100&&x[2]==='tile'));
+ assert.ok(evaluated.some(x=>x[1]===200&&x[2]==='tile'));
+ assert.ok(evaluated.some(x=>x[1]===110&&x[2]==='verify'));
+ assert.equal((await resolve(true)).slots[1].element,null);
+ assert.equal((await resolve(false,true)).slots[1].element,null);
+ assert.equal((await resolve(false,false,true)).slots[1].boundaryEvidence.rangeSize,6);
+ console.log('badge color, mixed probe, cached evidence and cross-attribute dex boundary regression passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
