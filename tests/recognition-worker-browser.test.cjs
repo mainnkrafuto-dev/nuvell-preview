@@ -8,9 +8,9 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
    const writes=[];page.on('request',r=>{if(r.method()!=='GET')writes.push(r.url())});
    const result=await page.evaluate(async f=>{
     const w=new Worker('recognition-worker.js');let seq=0;
-    const send=(data)=>new Promise((resolve,reject)=>{const id=++seq;const timer=setTimeout(()=>reject(Error('worker timeout')),120000);
+    const send=(data)=>new Promise((resolve,reject)=>{const id=++seq;let phase=data.type;const timer=setTimeout(()=>reject(Error('worker timeout at '+phase)),120000);
      w.onerror=e=>{clearTimeout(timer);reject(Error(e.message))};
-     w.onmessage=({data:m})=>{if(m.id!==id||m.type==='progress')return;clearTimeout(timer);m.type==='error'?reject(Error(m.message)):resolve(m)};
+     w.onmessage=({data:m})=>{if(m.id!==id)return;if(m.type==='progress'){phase=m.phase;return;}clearTimeout(timer);m.type==='error'?reject(Error(m.message)):resolve(m)};
      w.postMessage({...data,id});
     });
     try{

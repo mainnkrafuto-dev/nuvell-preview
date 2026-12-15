@@ -4,12 +4,22 @@ const base=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null;
 async function opencv(){
  if(!cvPromise)cvPromise=(async()=>{
-  self.Module={locateFile:name=>new URL(name,base).href};
+  // Do not await an Emscripten module object directly: legacy builds can
+  // expose a self-resolving thenable. Wrap the initialized module instead.
+  let runtime=null;
+  const options={locateFile:name=>new URL(name,base).href,onRuntimeInitialized(){runtime=self.cv?.Mat?self.cv:this}};
+  self.Module=options;
   importScripts(new URL('opencv.js',base).href);
   const mod=self.cv;if(!mod)throw Error('OpenCV unavailable');
-  if(mod instanceof Promise)return await mod;
-  if(mod.Mat)return mod;
-  await new Promise(resolve=>{mod.onRuntimeInitialized=resolve});return mod;
+  if(mod instanceof Promise)mod.then(v=>{runtime=v},e=>{runtime={error:String(e)}});
+  const until=Date.now()+30000;
+  while(Date.now()<until){
+   if(runtime?.error)throw Error(runtime.error);
+   const ready=runtime?.Mat?runtime:mod.Mat?mod:null;
+   if(ready)return {cv:ready};
+   await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  throw Error('OpenCV runtime initialization timeout');
  })();
  return cvPromise;
 }
@@ -19,7 +29,7 @@ self.onmessage=async({data:m})=>{
  busy=true;
  try{
   if(m.type==='load'){
-   current=null;const data=await NuvellRecognitionAssets.load(base,m.element,m.revision);const cv=await opencv();
+   current=null;self.postMessage({id,type:'progress',phase:'asset-load'});const data=await NuvellRecognitionAssets.load(base,m.element,m.revision);self.postMessage({id,type:'progress',phase:'wasm-init'});const {cv}=await opencv();
    if(!cv.Mat)throw Error('OpenCV initialization failed');
    current={...data,cv};self.postMessage({id,type:'loaded',count:data.gallery.refs.length,revision:data.gallery.revision});
   }else if(m.type==='run'){
