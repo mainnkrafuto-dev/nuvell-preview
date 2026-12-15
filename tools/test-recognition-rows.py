@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from recognition_rows import Geometry, align_rows, select_box_crops
+from recognition_rows import Geometry, align_rows, select_box_crops, detect_row_phase
 
 class RowTests(unittest.TestCase):
     def setUp(self):
@@ -36,6 +36,19 @@ class RowTests(unittest.TestCase):
     def test_occlusion_manifest_must_match_images(self):
         with self.assertRaises(ValueError):
             select_box_crops([self.world[:130]],self.g,15,[])
+    def test_phase_follows_scroll_not_attribute(self):
+        # Synthetic icon outlines, random artwork and different starting heights.
+        g=Geometry((40,168,296,424,552),None,126,106,80,800,(36,20,78,33))
+        rng=np.random.default_rng(52)
+        world=np.full((1000,707,3),25,np.uint8)
+        for y in range(100,900,126):
+            for x in g.xs:
+                world[y:y+106,x:x+106]=rng.integers(100,256,(106,106,3),dtype=np.uint8)
+        for shift in (0,13,31,53):
+            frame=world[shift:shift+850].copy()
+            actual,_=detect_row_phase(frame,g)
+            self.assertLessEqual(abs((actual-(100-shift)+63)%126-63),3)
+        with self.assertRaises(ValueError):detect_row_phase(np.zeros((850,707,3),np.uint8),g)
     def test_missing_overlap_rejected(self):
         with self.assertRaises(ValueError):
             align_rows([self.world[:130].copy(),np.zeros((130,200,3),np.uint8)],self.g,23)

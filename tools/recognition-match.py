@@ -229,7 +229,7 @@ class Index:
         result=self.identify_ordered(crops,expected_count,expected_element,capture_holds=held)
         for item,source in zip(result['results'],provenance):
             item['capture']=source
-        result['capture']={'observations':aligned['observations'],'slots':len(crops),'occludedHolds':len(held),'alignments':aligned['alignments']}
+        result['capture']={'observations':aligned['observations'],'slots':len(crops),'occludedHolds':len(held),'alignments':aligned['alignments'],'rowPhases':aligned['rowPhases']}
         return result
 
     def identify_ordered(self,crops,expected_count,expected_element,*,capture_holds=()):
@@ -356,7 +356,7 @@ if __name__=='__main__':
     parser.add_argument('--known-reference-audit',action='store_true')
     parser.add_argument('--unknown-reference-audit',action='store_true')
     parser.add_argument('--ordered',action='store_true')
-    parser.add_argument('--box-config',type=Path,help='JSON containing geometry and per-image occlusions; positional paths are ordered BOX screenshots')
+    parser.add_argument('--box-config',type=Path,help='JSON containing geometry (first_y null for automatic phase) and per-image occlusions; positional paths are ordered BOX screenshots')
     parser.add_argument('--expected-count',type=int)
     parser.add_argument('--attribute',choices=list(ELEMENT_ORDER),help='Required for crop recognition; only ordinary gacha of this attribute is searched')
     args=parser.parse_args()

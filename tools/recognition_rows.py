@@ -1,4 +1,4 @@
-"""Experimental five-column BOX row alignment. Geometry must be calibrated externally.
+"""Experimental five-column BOX row alignment. Horizontal geometry must be calibrated externally; vertical phase is detected per frame.
 No image or ownership persistence. Input images must be in capture order, same filter.
 """
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ import numpy as np
 @dataclass(frozen=True)
 class Geometry:
     xs: tuple
-    first_y: float
+    first_y: float | None  # None: detect per image; explicit value is for calibrated legacy tests
     pitch: float
     icon_size: int
     top: int
@@ -17,6 +17,40 @@ class Geometry:
     # Patch coordinates relative to icon: avoid attribute badge, fruits, lock,
     # and bottom-right count. These are calibrated, not device constants.
     patch: tuple
+
+def detect_row_phase(im,g):
+    """Find the vertical grid phase from icon outlines, independent of attribute.
+    Normalize the icon scale, not the scroll offset. Phase is not an absolute row ID.
+    """
+    scale=106/g.icon_size
+    gray=cv2.cvtColor(im,cv2.COLOR_BGR2GRAY)
+    gray=cv2.resize(gray,None,fx=scale,fy=scale,interpolation=cv2.INTER_AREA if scale<1 else cv2.INTER_LINEAR).astype(np.float32)
+    xs=[round(x*scale) for x in g.xs]
+    top=round(g.top*scale);bottom=round(g.bottom*scale);pitch=g.pitch*scale;period=round(pitch);size=106
+    if period<=size or top<0 or bottom>gray.shape[0] or any(x<2 or x+size+3>gray.shape[1] for x in xs):
+        raise ValueError('invalid phase geometry')
+    dx=np.pad(np.abs(gray[:,2:]-gray[:,:-2]),((0,0),(1,1)))
+    dy=np.pad(np.abs(gray[2:]-gray[:-2]),((1,1),(0,0)))
+    side=np.stack([np.maximum(dx[:,x-2:x+4].max(1),dx[:,x+size-4:x+size+3].max(1)) for x in xs],axis=1)
+    edge=np.stack([dy[:,x+32:x+98].mean(1) for x in xs],axis=1)
+    scores=[];tops=[]
+    for y0 in range(top,top+period):
+        ys=[round(y0+k*pitch) for k in range(int((bottom-top)/pitch)+1) if round(y0+k*pitch)+size<=bottom and round(y0+k*pitch)-13>=top]
+        if len(ys)<2:
+            scores.append(-np.inf);tops.append(-np.inf);continue
+        a=np.array([side[y+10:y+size-10].mean(0) for y in ys])
+        b=np.array([side[y-13:y-3].mean(0) for y in ys])
+        scores.append(float(np.median(a-b)))
+        tops.append(float(np.median([edge[y-1:y+3].max(0) for y in ys])))
+    peak=int(np.argmax(scores))
+    if not np.isfinite(scores[peak]):raise ValueError('insufficient visible rows for automatic phase')
+    dist=lambda j:min(abs(j-peak),period-abs(j-peak))
+    best=max((j for j in range(period) if dist(j)<=8),key=lambda j:tops[j])
+    rival=max((v for j,v in enumerate(scores) if dist(j)>12),default=-np.inf)
+    margin=scores[peak]-rival
+    if scores[peak]<15 or margin<8 or not np.isfinite(tops[best]):
+        raise ValueError('weak or ambiguous row phase')
+    return (top+best)/scale,{'sideScore':scores[peak],'phaseMargin':float(margin) if np.isfinite(margin) else None}
 
 def align_offset(previous, current, offset, geometry, count):
     """Match complete horizontal rows at identical column indices, never by identity.
@@ -57,10 +91,17 @@ def align_rows(images,geometry,expected_count):
     g=geometry;shape=images[0].shape
     if any(im.shape!=shape for im in images) or not 0<=g.top<g.bottom<=shape[0] or any(x<0 or x+g.icon_size>shape[1] for x in g.xs):raise ValueError('geometry mismatch')
     if not 0<g.icon_size<g.pitch:raise ValueError('invalid pitch')
-    offset=g.first_y;rows={};alignments=[]
+    auto=g.first_y is None
+    phases=[detect_row_phase(im,g) for im in images] if auto else []
+    offset=phases[0][0] if auto else g.first_y
+    rows={};alignments=[]
     for i,im in enumerate(images):
         if i:
             offset,evidence=align_offset(images[i-1],im,offset,g,expected_count)
+            if auto:
+                delta=abs((offset-phases[i][0]+g.pitch/2)%g.pitch-g.pitch/2)
+                if delta>6*g.icon_size/106:raise ValueError('row overlap contradicts independently detected phase')
+                evidence['phaseDifference']=delta
             alignments.append(evidence)
         for k in range(ceil(expected_count/5)):
             y=round(offset+k*g.pitch)
@@ -71,7 +112,7 @@ def align_rows(images,geometry,expected_count):
     for row,observations in sorted(rows.items()):
         for col in range(min(5,expected_count-row*5)):
             slots.append({'row':row,'column':col,'observations':[(i,g.xs[col],y) for i,y in observations]})
-    return {'slots':slots,'alignments':alignments,'observations':sum(len(s['observations']) for s in slots),'autoRegister':False}
+    return {'slots':slots,'alignments':alignments,'rowPhases':[{'y':y,**ev} for y,ev in phases],'observations':sum(len(s['observations']) for s in slots),'autoRegister':False}
 
 def select_box_crops(images, geometry, expected_count, occlusions):
     """Preserve row/column identity; prefer an unobstructed observation.
