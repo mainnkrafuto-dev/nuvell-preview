@@ -94,3 +94,19 @@ def recheck_result(provisional, verified, bounds, expected_element=None, floor=.
     if not top or top['precise']<floor:reasons.append('second_weak_image')
     if len(scores)<2 or scores[0]['precise']-scores[1]['precise']<margin:reasons.append('second_ambiguous_image')
     return {'slot':provisional['slot'],'proposal':first,'imageTop':provisional['imageTop'],'secondImageTop':top,'secondMargin':scores[0]['precise']-scores[1]['precise'] if len(scores)>=2 else None,'bounds':[lo,hi],'reasons':reasons,'passesExperimentalDoubleCheck':not reasons,'autoRegister':False}
+
+def may_retry_weak_image(primary):
+    """Only a low second score is eligible. Never rescue conflicts or first-pass failures."""
+    return primary['reasons']==['second_weak_image'] and not primary['passesExperimentalDoubleCheck']
+
+def apply_weak_image_retry(provisional,primary,alternate,bounds,expected_element=None):
+    if not may_retry_weak_image(primary):
+        raise ValueError('weak-image retry not permitted')
+    result=recheck_result(provisional,alternate,bounds,expected_element)
+    # Keep the primary evidence even when the fixed alternate comparison passes.
+    primary=dict(primary)
+    primary['weakImageRetry']={'imageTop':result['secondImageTop'],'margin':result['secondMargin'],'reasons':result['reasons'],'passed':result['passesExperimentalDoubleCheck']}
+    if result['passesExperimentalDoubleCheck']:
+        primary['reasons']=[]
+        primary['passesExperimentalDoubleCheck']=True
+    return primary

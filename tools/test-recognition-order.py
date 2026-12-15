@@ -1,5 +1,5 @@
 import unittest
-from recognition_order import anchor_ranges, ordered_proposals, recheck_windows, recheck_result
+from recognition_order import anchor_ranges, ordered_proposals, recheck_windows, recheck_result, may_retry_weak_image, apply_weak_image_retry
 
 def r(n,s,element='火'):
     return {'dexNo':n,'element':element,'precise':s}
@@ -55,4 +55,24 @@ class OrderTest(unittest.TestCase):
     def test_explicit_attribute_conflict(self):
         p=ordered_proposals([[r(100,.96,'水'),r(80,.1)]])
         self.assertIn('attribute_conflict',recheck_result(p[0],[r(100,.96,'水'),r(80,.1)],recheck_windows(p)[0],'火')['reasons'])
+    def test_weak_image_retry_only(self):
+        p=ordered_proposals([[r(100,.96),r(80,.1)],[r(90,.95),r(80,.1)],[r(80,.96),r(70,.2)]])
+        w=recheck_windows(p)[1]
+        primary=recheck_result(p[1],[r(90,.81),r(95,.4)],w)
+        self.assertTrue(may_retry_weak_image(primary))
+        retry=apply_weak_image_retry(p[1],primary,[r(90,.94),r(95,.4)],w)
+        self.assertTrue(retry['passesExperimentalDoubleCheck'])
+        self.assertEqual(retry['secondImageTop']['precise'],.81)
+        self.assertFalse(retry['autoRegister'])
+        self.assertEqual(primary['reasons'],['second_weak_image'])
+        for rival in (r(95,.96),r(150,.96),r(90,.84)):
+            alternatives=[r(90,.91),rival] if rival['dexNo']!=90 else [rival,r(95,.4)]
+            retry=apply_weak_image_retry(p[1],primary,alternatives,w)
+            self.assertFalse(retry['passesExperimentalDoubleCheck'])
+        for alternatives in ([r(90,.81),r(95,.79)],[r(95,.95),r(90,.81)],[r(90,.95),r(95,.3)]):
+            other=recheck_result(p[1],alternatives,w)
+            self.assertFalse(may_retry_weak_image(other))
+            with self.assertRaises(ValueError):apply_weak_image_retry(p[1],other,[r(90,.94),r(95,.4)],w)
+        primary['reasons'].append('initial_anchor_conflict')
+        self.assertFalse(may_retry_weak_image(primary))
 if __name__=='__main__':unittest.main()

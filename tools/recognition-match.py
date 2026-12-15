@@ -11,7 +11,7 @@ import zipfile
 import numpy as np
 import cv2
 from PIL import Image
-from recognition_order import ELEMENT_ORDER, order_key, anchor_ranges, ordered_proposals, recheck_windows, recheck_result
+from recognition_order import ELEMENT_ORDER, order_key, anchor_ranges, ordered_proposals, recheck_windows, recheck_result, may_retry_weak_image, apply_weak_image_retry
 MASK=np.ones((12,12),bool)
 MASK[:2,:2]=MASK[-2:,:2]=MASK[:2,-2:]=False
 INNER=np.zeros((12,12),bool); INNER[2:10,2:10]=True
@@ -100,6 +100,24 @@ def verify_score(q,ref):
         mx=(X-36+.5)*(w/45)+xx+7.5;my=(Y-30+.5)*(h/31)+yy+7.5
         valid=(mx>=13)&(mx<107)&(my>=13)&(my<107);hm=HELD2&valid;mm=VISIBLE&valid
         if hm.sum()<700:continue
+        aligned=cv2.remap(ref,mx,my,cv2.INTER_LINEAR);hc,_=correlation(q[hm],aligned[hm]);fc,fd=correlation(q[mm],aligned[mm])
+        best=max(best,.35*central+.45*hc+.2*fc-.12*fd/75)
+    return float(best)
+
+# A fixed, narrower visible mask and finer alignment search for weak-image
+# retries. Do not select an arbitrary mask per candidate or reduce thresholds.
+RETRY_MASK=(X>=20)&(X<91)&(Y>=12)&(Y<76)&~((X<34)&(Y<36))&~((X>74)&(Y<27))&~((X<34)&(Y>63))
+RETRY_HELD=RETRY_MASK&~((X>=36)&(X<81)&(Y>=30)&(Y<61))
+def verify_weak_image(q,ref):
+    t=q[30:61,36:81];canvas=ref[8:-8,8:-8];hyp=[]
+    for scale in np.arange(.82,1.401,.04):
+        p=cv2.resize(t,None,fx=scale,fy=scale,interpolation=cv2.INTER_LINEAR);h,w=p.shape[:2]
+        co=cv2.matchTemplate(canvas,p,cv2.TM_CCOEFF_NORMED);_,sc,_,(xx,yy)=cv2.minMaxLoc(co);hyp.append((sc,xx,yy,w,h))
+    best=-2.
+    for central,xx,yy,w,h in sorted(hyp,reverse=True)[:3]:
+        mx=(X-36+.5)*(w/45)+xx+7.5;my=(Y-30+.5)*(h/31)+yy+7.5
+        valid=(mx>=13)&(mx<107)&(my>=13)&(my<107);hm=RETRY_HELD&valid;mm=RETRY_MASK&valid
+        if hm.sum()<500:continue
         aligned=cv2.remap(ref,mx,my,cv2.INTER_LINEAR);hc,_=correlation(q[hm],aligned[hm]);fc,fd=correlation(q[mm],aligned[mm])
         best=max(best,.35*central+.45*hc+.2*fc-.12*fd/75)
     return float(best)
@@ -230,6 +248,14 @@ class Index:
             if not consistent:
                 item['reasons'].append('initial_anchor_conflict')
                 item['passesExperimentalDoubleCheck']=False
+            if may_retry_weak_image(item):
+                # Compare exactly the SAME full candidate pool. No winner-only
+                # rescoring, no removing stronger outside-range competitors.
+                alternate=[]
+                for row in verified:
+                    n=row['dexNo']
+                    alternate.append({**row,'precise':verify_weak_image(crop,self.reference(self.rows[self.by_dex[n]]))})
+                item=apply_weak_image_retry(proposals[i],item,alternate,(lo,hi),expected_element)
             checked.append(item)
         return {'status':'experimental_review_only','autoRegister':False,'anchorOrderConsistent':consistent,'rangeSizes':expanded,'results':checked}
     def missing_reference_audit(self,threshold=.94,margin=.20):
