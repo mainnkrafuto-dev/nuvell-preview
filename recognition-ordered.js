@@ -144,20 +144,32 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
   if(backgroundEligible&&backgroundSlot&&win.consistent&&dir[i].head&&dir[i].tail&&ev[i]?.rangeWinnerAgrees&&p.proposal?.dexNo===candidates[i]?.dexNo&&item.secondImageTop?.dexNo===p.proposal?.dexNo&&item.reasons.length&&item.reasons.every(r=>r==='weak_image'||r==='second_weak_image')&&await backgroundEligible(i,p.proposal.dexNo)){
    const target=p.proposal.dexNo,attempts=[];
    const modes=[...(item.reasons.includes('weak_image')?['tile']:[]),...(item.reasons.includes('second_weak_image')?['verify']:[])];
-   for(const mode of modes){
-    const prior=new Map((mode==='tile'?results[i]:verified).map(r=>[r.dexNo,r]));
-    const all=[];
-    for(const n of nums(pool)){
+   async function rescueMode(mode){
+    const prior=new Map((mode==='tile'?results[i]:mode==='verify'?verified:[]).map(r=>[r.dexNo,r]));
+    async function adjust(n){
      const base=prior.get(n)??await score(i,n,mode),adjusted=await backgroundSlot(i,n,mode);
      if(adjusted!==null&&!Number.isFinite(adjusted))throw Error('invalid background score');
-     all.push({...base,precise:adjusted===null?base.precise:Math.max(base.precise,adjusted)});
+     return {...base,precise:adjusted===null?base.precise:Math.max(base.precise,adjusted)}
     }
+    // If the original leader still fails the absolute gate, no rival
+    // calculation can make it pass. Never skip rivals on a potential pass.
+    const first=await adjust(target);
+    if(first.precise<.85)return {mode,compared:1,top:first,margin:null,passed:false,stop:'target_below_threshold'};
+    const all=[first];for(const n of nums(pool))if(n!==target)all.push(await adjust(n));
     const rankedAll=ranked(all),top=rankedAll[0],gap=rankedAll.length>=2?top.precise-rankedAll[1].precise:null;
-    const passed=top?.dexNo===target&&top.precise>=.85&&gap!==null&&gap>=.12;
-    attempts.push({mode,compared:all.length,top,margin:gap,passed});
-    if(!passed)break;
+    return {mode,compared:all.length,top,margin:gap,passed:top?.dexNo===target&&top.precise>=.85&&gap!==null&&gap>=.12}
    }
-   const passed=attempts.length===modes.length&&attempts.every(a=>a.passed);
+   let passed=true;
+   for(const mode of modes){
+    let a=await rescueMode(mode);attempts.push(a);
+    // Finer-scale held-region retry already exists for normal images.
+    // Use it with the same background correction only if verify itself
+    // is too weak, never to override a changed or ambiguous rival winner.
+    if(mode==='verify'&&a.stop==='target_below_threshold'){
+     a=await rescueMode('retry');attempts.push(a)
+    }
+    if(!a.passed){passed=false;break}
+   }
    item.backgroundRecovery={passed,attempts,originalReasons:[...item.reasons]};
    if(passed){item.reasons=[];item.passesExperimentalDoubleCheck=true}
   }

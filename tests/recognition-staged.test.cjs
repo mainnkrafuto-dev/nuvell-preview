@@ -44,14 +44,20 @@ async function run(spec){
  // A background correction is allowed only for the same original weak
  // candidate, with all competitors retained and both score gates satisfied.
  const rowsFire=rows.filter(r=>r.element==='火'),expected=[40,30,20];
- async function backgroundCase(rival){
+ async function backgroundCase(rival,variant='normal'){
   return NuvellRecognitionOrdered.run({rows:rowsFire,element:'火',revision:'r',count:3,
    rankSlot:i=>rowsFire.map(r=>({dexNo:r.dexNo,coarse:r.dexNo===expected[i]?.99:.25})),
    scoreSlot:(i,n,mode)=>n===expected[i]?(i===1?.81:.96):.25,
-   backgroundEligible:async i=>i===1,backgroundSlot:async(i,n,mode)=>i!==1?null:n===30?.92:n===20?rival:null});
+   backgroundEligible:async i=>i===1,backgroundSlot:async(i,n,mode)=>i!==1?null:n===30?(variant==='weak'?.82:variant==='retry'&&mode==='verify'?.82:.92):n===20?rival:null});
  }
  const recovered=await backgroundCase(.30);assert.equal(recovered.results[1].backgroundRecovery.passed,true);assert.equal(recovered.results[1].backgroundRecovery.attempts.length,2);assert.equal(recovered.results[1].passesExperimentalDoubleCheck,true);
  for(const rival of [.88,.98]){const held=await backgroundCase(rival);assert.equal(held.results[1].passesExperimentalDoubleCheck,false);assert.equal(held.results[1].backgroundRecovery.passed,false)}
+ const retryRecovered=await backgroundCase(.30,'retry');
+ assert.equal(retryRecovered.results[1].backgroundRecovery.passed,true);
+ assert.deepEqual(retryRecovered.results[1].backgroundRecovery.attempts.map(a=>[a.mode,a.compared]),[['tile',4],['verify',1],['retry',4]]);
+ const weakBackground=await backgroundCase(.30,'weak');
+ assert.equal(weakBackground.results[1].backgroundRecovery.passed,false);
+ assert.equal(weakBackground.results[1].backgroundRecovery.attempts[0].compared,1);
  assert.equal(a.fast.autoRegister,false);
  console.log('Coarse ranking reuse: staged',a.fastRank,'vs exhaustive',a.oldRank,'; reused',a.fast.stagedStats.rankReused,'; cached bytes',a.fast.stagedStats.rankCachedBytes);
  console.log('Attribute-first synthetic parity: normal slots tile',a.fastTile,'vs',a.oldTile,'; boundary slots tile',b.fastTile,'vs',b.oldTile,'; skipped element tile',c.fastTile,'vs',c.oldTile);

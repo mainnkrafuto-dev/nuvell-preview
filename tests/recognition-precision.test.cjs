@@ -32,6 +32,7 @@ require('../recognition-precision.js');
  const mask=NuvellRecognitionPrecision.backgroundMask(ref);
  assert.ok(mask);assert.equal(mask[30*120+15],1);assert.equal(mask[50*120+55],0);
  assert.equal(NuvellRecognitionPrecision.backgroundMask(new Uint8Array(43200).fill(255)),null);
+ const fringe=NuvellRecognitionPrecision.expandMask(mask);assert.equal(fringe[30*120+9],1);assert.equal(fringe[30*120+8],0);assert.equal(fringe[50*120+55],0);assert.equal(mask[30*120+9],0);
  const sample=fixtures[0],q=Uint8Array.from(sample.query),publicRef=Uint8Array.from(sample.references[0].rgb);
  const b=NuvellRecognitionPrecision.backgroundMask(publicRef);
  if(b){for(const mode of ['tile','verify']){const value=NuvellRecognitionPrecision.scoreBackground(cv,q,publicRef,mode,b);assert.ok(value===null||Number.isFinite(value))}}

@@ -43,6 +43,19 @@ function backgroundMask(reference){
  }
  return count>=60&&count<=n*.30?out:null;
 }
+// Include just one surrounding source pixel to account for the
+// interpolation fringe of an already qualified white region. This is
+// not additional background detection; the original coverage caps apply.
+const expandedMasks=new WeakMap();
+function expandMask(mask){
+ if(expandedMasks.has(mask))return expandedMasks.get(mask);
+ const out=mask.slice();let count=0;
+ for(let y=0;y<120;y++)for(let x=0;x<120;x++)if(mask[y*120+x]){
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const nx=x+dx,ny=y+dy;if(nx>=0&&nx<120&&ny>=0&&ny<120)out[ny*120+nx]=1}
+ }
+ for(const v of out)count+=v;
+ const result=count<=120*120*.30?out:null;expandedMasks.set(mask,result);return result;
+}
 // Only the worker's immutable, serial batch enables this cache. It holds
 // scaled patches for ONE query, and weakly keyed alignment results for its
 // already decoded reference blocks. No extra full gallery is retained.
@@ -109,21 +122,22 @@ function score(cv,query,reference,mode,background=null){
    // Correlations cannot exceed one and distance penalties cannot be
    // negative. This exact bound does not apply after background masking.
    if(!background&&.35*rawCentral+.65+1e-9<best){if(active)batch.stats.skippedRemaps++;continue}
-   let central=rawCentral;
-   const mx=mapX.data32F,my=mapY.data32F,valid=new Uint8Array(N);
+   const mx=mapX.data32F,my=mapY.data32F,baseValid=new Uint8Array(N);
    // The map is separable. Preserve Float32 rounding and the original
    // arithmetic order while calculating only 106 values per axis.
    const xs=new Float32Array(W),ys=new Float32Array(W),xValid=new Uint8Array(W);
    for(let x=0;x<W;x++){xs[x]=(x-x0+.5)*(w/pw)+xx+7.5;xValid[x]=xs[x]>=13&&xs[x]<107?1:0}
    for(let y=0;y<W;y++)ys[y]=(y-y0+.5)*(h/ph)+yy+7.5;
-   for(let y=0;y<W;y++){const start=y*W;mx.set(xs,start);my.fill(ys[y],start,start+W);if(ys[y]>=13&&ys[y]<107)valid.set(xValid,start)}
+   for(let y=0;y<W;y++){const start=y*W;mx.set(xs,start);my.fill(ys[y],start,start+W);if(ys[y]>=13&&ys[y]<107)baseValid.set(xValid,start)}
    cv.remap(ref,aligned,mapX,mapY,cv.INTER_LINEAR,cv.BORDER_CONSTANT,new cv.Scalar(0,0,0,0));
    const pixels=aligned.data;
-   if(background){
+   for(const mask of background||[null]){
+   let central=rawCentral;const valid=mask?baseValid.slice():baseValid;
+   if(mask){
     let original=0,removed=0;
-    for(const i of visible)if(valid[i]){original++;if(background[Math.round(my[i])*120+Math.round(mx[i])])removed++}
+    for(const i of visible)if(valid[i]){original++;if(mask[Math.round(my[i])*120+Math.round(mx[i])])removed++}
     if(removed<40||removed>original*.30)continue;
-    for(let i=0;i<N;i++)if(valid[i]&&background[Math.round(my[i])*120+Math.round(mx[i])])valid[i]=0;
+    for(let i=0;i<N;i++)if(valid[i]&&mask[Math.round(my[i])*120+Math.round(mx[i])])valid[i]=0;
     const cp=corr(query,pixels,centralIndices,valid,Math.floor(pw*ph*.70));if(!cp)continue;
     central=cp[0];
    }
@@ -136,10 +150,11 @@ function score(cv,query,reference,mode,background=null){
     const fc=corr(query,pixels,weak?retry:visible,valid,1);
     if(hc&&fc)best=Math.max(best,.35*central+.45*hc[0]+.2*fc[0]-.12*fc[1]/75);
    }
+   }
   }
   if(!Number.isFinite(best))throw Error('nonfinite precision score');
   return background&&best===-2?null:best;
  }finally{for(let i=owned.length-1;i>=0;i--)owned[i].delete()}
 }
-root.NuvellRecognitionPrecision=Object.freeze({score,beginBatch,endBatch,backgroundMask,scoreBackground:(cv,q,r,mode,mask)=>mask?score(cv,q,r,mode,mask):null});
+root.NuvellRecognitionPrecision=Object.freeze({score,beginBatch,endBatch,backgroundMask,expandMask,scoreBackground:(cv,q,r,mode,mask)=>mask?score(cv,q,r,mode,[mask,expandMask(mask)].filter(Boolean)):null});
 })(globalThis);
