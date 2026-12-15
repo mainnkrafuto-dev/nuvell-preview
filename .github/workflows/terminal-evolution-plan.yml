@@ -41,6 +41,7 @@ on:
       - 'tests/recognition-badge.test.cjs'
       - 'tests/recognition-mixed.test.cjs'
       - 'tools/build-recognition-browser.py'
+      - 'tools/publish-recognition-assets.py'
       - 'tests/recognition-worker-browser.test.cjs'
       - 'tools/build-ordered-parity.py'
       - 'tests/recognition-ordered.test.cjs'
@@ -357,3 +358,29 @@ jobs:
           path: recognition-output/
           if-no-files-found: error
           retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || contains(github.event.head_commit.message || '', '[publish recognition]'))
+        with:
+          name: recognition-browser-pack
+          path: recognition-output/browser-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-recognition:
+    # Separate generated branch; never modify main or Pages settings.
+    needs: recognition-index
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || contains(github.event.head_commit.message || '', '[publish recognition]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          name: recognition-browser-pack
+          path: /tmp/nuvell-recognition-pack
+      - run: python3 tools/publish-recognition-assets.py /tmp/nuvell-recognition-pack

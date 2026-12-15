@@ -1,14 +1,32 @@
-/* Same-origin, revision-bound public reference assets. No player data requests. */
+/* Revision-bound public reference assets. Only local fixtures or the dedicated preview asset branch. No player data requests. */
 (function(root){'use strict';
 const elements={'火':'fire','水':'water','木':'wood','光':'light','闇':'dark'};
 const validId=n=>Number.isSafeInteger(n)&&n>0;
+const rawRoot='https://raw.githubusercontent.com/mainnkrafuto-dev/nuvell-preview/';
+const sha=/^[0-9a-f]{64}$/,commit=/^[0-9a-f]{40}$/;
+const remoteBase=b=>b.origin==='https://raw.githubusercontent.com'&&/^\/mainnkrafuto-dev\/nuvell-preview\/[0-9a-f]{40}\/$/.test(b.pathname)&&!b.search&&!b.hash;
+const permitted=b=>b.origin===location.origin||remoteBase(b);
+const opts={credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'};
+async function digest(bytes){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('')}
+async function release(revision,localBase){
+ if(!sha.test(revision)&&location.hostname==='mainnkrafuto-dev.github.io')throw Error('invalid catalog revision');
+ if(location.hostname!=='mainnkrafuto-dev.github.io'||!location.pathname.startsWith('/nuvell-preview/'))return {base:localBase,manifest:null,runtime:null};
+ const response=await fetch(rawRoot+'recognition-assets/release.json',{...opts,cache:'no-store'});
+ if(!response.ok)throw Error('認識データはまだ配布されていません');
+ const p=await response.json();
+ if(p.schema!==1||p.revision!==revision||!commit.test(p.commit)||p.manifest?.path!=='manifest.json'||p.runtime?.js?.path!=='opencv.js'||!Array.isArray(p.runtime.wasm)||p.runtime.wasm.some(x=>!/^[-a-zA-Z0-9_.]+\.wasm$/.test(x.path)))throw Error('認識データとカタログの版が一致しません');
+ const base=new URL(rawRoot+p.commit+'/');
+ const manifest=parse(await verified(base,p.manifest));
+ if(manifest.terminalRevision!==revision||manifest.index?.terminalRevision!==revision)throw Error('recognition revision mismatch');
+ return {base,manifest,runtime:p.runtime};
+}
 function url(base,name){
  if(typeof name!=='string'||!/^[a-zA-Z0-9_.-]+$/.test(name)||name==='.'||name==='..')throw Error('invalid asset path');
  return new URL(name,base);
 }
 async function verified(base,info){
- if(!info||!Number.isSafeInteger(info.bytes)||info.bytes<1||info.bytes>64*1024*1024||!/^[0-9a-f]{64}$/.test(info.sha256))throw Error('invalid asset descriptor');
- const response=await fetch(url(base,info.path),{credentials:'same-origin',redirect:'error'});
+ if(!permitted(base)||!info||!Number.isSafeInteger(info.bytes)||info.bytes<1||info.bytes>64*1024*1024||!/^[0-9a-f]{64}$/.test(info.sha256))throw Error('invalid asset descriptor');
+ const response=await fetch(url(base,info.path),opts);
  if(!response.ok)throw Error('asset HTTP '+response.status);
  const bytes=new Uint8Array(await response.arrayBuffer());
  if(bytes.length!==info.bytes)throw Error('asset size mismatch');
@@ -31,11 +49,12 @@ function decodeRGB(encoded,b){
  }
  return raw;
 }
-async function load(base,element,revision){
- if(base.origin!==location.origin||!elements[element]||typeof revision!=='string'||!revision)throw Error('invalid asset request');
- const res=await fetch(url(base,'manifest.json'),{cache:'no-store',credentials:'same-origin',redirect:'error'});
- if(!res.ok)throw Error('manifest unavailable');
- const m=await res.json(),key=elements[element]+'-gacha';
+async function load(base,element,revision,manifest=null){
+ if(!permitted(base)||!elements[element]||typeof revision!=='string'||!revision)throw Error('invalid asset request');
+ if(!manifest&&remoteBase(base))throw Error('remote manifest must be verified');
+ let m=manifest;
+ if(!m){const res=await fetch(url(base,'manifest.json'),{...opts,cache:'no-store'});if(!res.ok)throw Error('manifest unavailable');m=await res.json()}
+ const key=elements[element]+'-gacha';
  if(m.schema!==1||m.terminalRevision!==revision||m.index?.terminalRevision!==revision)throw Error('recognition revision mismatch');
  const shard=m.shards?.find(s=>s.key===key),blocks=m.blocks?.[key];
  if(!shard||!Array.isArray(blocks)||!blocks.length)throw Error('missing attribute pack');
@@ -76,5 +95,5 @@ async function load(base,element,revision){
  }
  return {gallery,rows,neighbors,getReference};
 }
-root.NuvellRecognitionAssets=Object.freeze({load});
+root.NuvellRecognitionAssets=Object.freeze({load,release,verified});
 })(globalThis);

@@ -1,15 +1,27 @@
 'use strict';
 importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js','recognition-staged.js','recognition-rows.js');
-const base=new URL('recognition-browser/',self.location.href);
-let current=null,busy=false,cvPromise=null;
-async function opencv(){
+const localBase=new URL('recognition-browser/',self.location.href);
+let current=null,busy=false,cvPromise=null,cvSource=null;
+async function opencv(release){
+ const base=release.base,key=base.href;
+ if(cvSource!==null&&cvSource!==key)throw Error('recognition runtime changed; restart worker');
+ cvSource=key;
  if(!cvPromise)cvPromise=(async()=>{
   // Do not await an Emscripten module object directly: legacy builds can
   // expose a self-resolving thenable. Wrap the initialized module instead.
   let runtime=null;
   const options={locateFile:name=>new URL(name,base).href,onRuntimeInitialized(){runtime=self.cv?.Mat?self.cv:this}};
-  self.Module=options;
-  importScripts(new URL('opencv.js',base).href);
+  const urls=[];
+  try{
+   let script=new URL('opencv.js',base).href;
+   if(release.runtime){
+    const files=new Map();
+    for(const f of release.runtime.wasm){const u=URL.createObjectURL(new Blob([await NuvellRecognitionAssets.verified(base,f)],{type:'application/wasm'}));urls.push(u);files.set(f.path,u)}
+    options.locateFile=name=>{if(!files.has(name))throw Error('unverified runtime dependency');return files.get(name)};
+    script=URL.createObjectURL(new Blob([await NuvellRecognitionAssets.verified(base,release.runtime.js)],{type:'application/javascript'}));urls.push(script);
+   }
+   self.Module=options;
+   importScripts(script);
   const mod=self.cv;if(!mod)throw Error('OpenCV unavailable');
   if(mod instanceof Promise)mod.then(v=>{runtime=v},e=>{runtime={error:String(e)}});
   const until=Date.now()+30000;
@@ -20,6 +32,7 @@ async function opencv(){
    await new Promise(resolve=>setTimeout(resolve,25));
   }
   throw Error('OpenCV runtime initialization timeout');
+  }finally{for(const u of urls)URL.revokeObjectURL(u)}
  })();
  return cvPromise;
 }
@@ -29,14 +42,14 @@ self.onmessage=async({data:m})=>{
  busy=true;
  try{
   if(m.type==='load'){
-   current=null;self.postMessage({id,type:'progress',phase:'asset-load'});const data=await NuvellRecognitionAssets.load(base,m.element,m.revision);self.postMessage({id,type:'progress',phase:'wasm-init'});const {cv}=await opencv();
+   current=null;self.postMessage({id,type:'progress',phase:'asset-load'});const release=await NuvellRecognitionAssets.release(m.revision,localBase);const data=await NuvellRecognitionAssets.load(release.base,m.element,m.revision,release.manifest);self.postMessage({id,type:'progress',phase:'wasm-init'});const {cv}=await opencv(release);
    if(!cv.Mat)throw Error('OpenCV initialization failed');
    current={...data,cv};self.postMessage({id,type:'loaded',count:data.gallery.refs.length,revision:data.gallery.revision});
   }else if(m.type==='run-mixed'||m.type==='run-screenshots'){
    // Experimental path: normalized, deduplicated physical slots only.
    // No public UI or automatic registration; performance is not yet qualified.
    if(!m.revision||!Number.isSafeInteger(m.count)||m.count<1||m.count>2000)throw Error('invalid mixed crop count');
-   current=null;const {cv}=await opencv();
+   current=null;self.postMessage({id,type:'progress',phase:'asset-load'});const release=await NuvellRecognitionAssets.release(m.revision,localBase);self.postMessage({id,type:'progress',phase:'wasm-init'});const {cv}=await opencv(release);
    let crops,observations,capture=null;
    if(m.type==='run-screenshots'){
     self.postMessage({id,type:'progress',phase:'row-alignment'});
@@ -53,7 +66,7 @@ self.onmessage=async({data:m})=>{
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
    const report=await engine.runRGB({crops,observations,revision:m.revision,cv,
-    loadGroup:element=>NuvellRecognitionAssets.load(base,element,m.revision),
+    loadGroup:element=>NuvellRecognitionAssets.load(release.base,element,m.revision,release.manifest),
     onProgress:p=>self.postMessage({id,type:'progress',...p})});
    self.postMessage({id,type:'result',report:capture?{...report,capture}:report});
   }else if(m.type==='run'){

@@ -42,6 +42,34 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
    assert.deepEqual(actual.map(t=>Number(t.split('元No. ')[1])),f.expected);
    assert.deepEqual(writes,[]);
    console.log(engine.name(),'real five-attribute screenshot-to-review smoke passed:',actual.length,'slots');
+   // Exercise remote release resolution and digest validation without publishing
+   // test fixtures or contacting an external service.
+   const crypto=require('node:crypto'),path=require('node:path'),dir='recognition-browser';
+   const desc=name=>{const b=fs.readFileSync(path.join(dir,name));return {path:name,bytes:b.length,sha256:crypto.createHash('sha256').update(b).digest('hex')}};
+   const pointer={schema:1,revision:f.revision,commit:'a'.repeat(40),manifest:desc('manifest.json'),runtime:{js:desc('opencv.js'),wasm:fs.readdirSync(dir).filter(x=>x.endsWith('.wasm')).map(desc)}};
+   const remote='https://raw.githubusercontent.com/mainnkrafuto-dev/nuvell-preview/';
+   await page.route('https://mainnkrafuto-dev.github.io/nuvell-preview/**',async r=>{
+    const name=new URL(r.request().url()).pathname.split('/').at(-1);
+    if(!/^[a-z0-9.-]+$/.test(name)||!fs.existsSync(name)||!fs.statSync(name).isFile())return r.abort();
+    await r.fulfill({path:name,contentType:name.endsWith('.js')?'application/javascript':'text/html'});
+   });
+   await page.route(remote+'**',async r=>{
+    const u=r.request().url(),headers={'access-control-allow-origin':'*'};
+    if(u===remote+'recognition-assets/release.json')return r.fulfill({json:pointer,headers});
+    if(!u.startsWith(remote+pointer.commit+'/'))return r.abort();
+    const name=u.split('/').at(-1);if(!/^[a-zA-Z0-9_.-]+$/.test(name)||!fs.existsSync(path.join(dir,name)))return r.abort();
+    await r.fulfill({path:path.join(dir,name),headers,contentType:'application/octet-stream'});
+   });
+   await page.goto('https://mainnkrafuto-dev.github.io/nuvell-preview/recognition-review.html');
+   const remoteResult=await page.evaluate(async f=>{
+    const w=new Worker('recognition-worker.js');let id=0;
+    const send=data=>new Promise((resolve,reject)=>{const token=++id;const timer=setTimeout(()=>reject(Error('remote worker timeout')),120000);w.onerror=e=>{clearTimeout(timer);reject(Error(e.message))};w.onmessage=({data:m})=>{if(m.id!==token||m.type==='progress')return;clearTimeout(timer);m.type==='error'?reject(Error(m.message)):resolve(m)};w.postMessage({...data,id:token})});
+    try{const loaded=await send({type:'load',element:'火',revision:f.revision});const {report}=await send({type:'run',element:'火',revision:f.revision,count:1,crops:[Uint8Array.from(f.rgb)]});return {loaded,id:report.results[0].stage1.candidate?.dexNo}}
+    finally{w.terminate()}
+   },fixture);
+   assert.equal(remoteResult.loaded.count,5);assert.equal(remoteResult.id,fixture.dexNo);
+   assert.deepEqual(writes,[]);
+   console.log(engine.name(),'pinned remote reference and verified WASM runtime passed');
   }finally{await browser.close()}
  }
 })().catch(e=>{console.error(e);process.exitCode=1});
