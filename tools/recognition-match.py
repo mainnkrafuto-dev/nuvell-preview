@@ -11,6 +11,7 @@ import zipfile
 import numpy as np
 import cv2
 from PIL import Image
+from recognition_order import ELEMENT_ORDER, order_key, anchor_ranges, ordered_proposals
 MASK=np.ones((12,12),bool)
 MASK[:2,:2]=MASK[-2:,:2]=MASK[:2,-2:]=False
 INNER=np.zeros((12,12),bool); INNER[2:10,2:10]=True
@@ -61,6 +62,29 @@ def precise(q,ref):
             hc,_=correlation(q[hm],aligned[hm]);fc,fd=correlation(q[mm],aligned[mm])
             score=.45*float(co[yy,xx])+.35*hc+.2*fc-.12*fd/75
             best=max(best,score)
+    return best
+
+# Robust tile score used for ordered real-BOX experiments. At most two lowest
+# visible tile scores may be omitted; geometry is shared by all tiles.
+TILES=[(X>=x)&(X<x+18)&(Y>=y)&(Y<y+18)&VISIBLE for y in (10,28,46,64) for x in (12,30,48,66,84)]
+def tile_score(q,ref):
+    t=q[20:65,30:78];canvas=ref[8:-8,8:-8];hyp=[]
+    for scale in np.arange(.82,1.361,.04):
+        p=cv2.resize(t,None,fx=scale,fy=scale,interpolation=cv2.INTER_LINEAR)
+        h,w=p.shape[:2]
+        co=cv2.matchTemplate(canvas,p,cv2.TM_CCOEFF_NORMED)
+        _,score,_,(xx,yy)=cv2.minMaxLoc(co);hyp.append((score,xx,yy,w,h))
+    best=-2.
+    for central,xx,yy,w,h in sorted(hyp,reverse=True)[:3]:
+        mx=(X-30+.5)*(w/48)+xx+7.5;my=(Y-20+.5)*(h/45)+yy+7.5
+        valid=(mx>=13)&(mx<107)&(my>=13)&(my<107)
+        aligned=cv2.remap(ref,mx,my,cv2.INTER_LINEAR);ts=[]
+        for tile in TILES:
+            m=tile&valid
+            if m.sum()<130:continue
+            c,d=correlation(q[m],aligned[m]);ts.append(c-.12*d/75)
+        if len(ts)>=8:
+            best=max(best,float(.35*central+.65*np.mean(sorted(ts)[2:])))
     return best
 
 class Index:
@@ -127,7 +151,7 @@ class Index:
                 self.risk_neighbors.setdefault(a,set()).add(b)
                 self.risk_neighbors.setdefault(b,set()).add(a)
         return self.risk_neighbors
-    def identify(self,crop,topk=30):
+    def identify(self,crop,topk=30,scorer=precise,extra_dex=()):
         if crop is None or crop.ndim!=3 or min(crop.shape[:2])<32:raise ValueError('invalid or incomplete crop')
         crop=cv2.resize(crop,(106,106),interpolation=cv2.INTER_AREA)
         scores=self.rank(crop)
@@ -136,7 +160,7 @@ class Index:
         # expected group can expose wrong assumptions. Never treat top-k as proof.
         top=np.argsort(scores)[-min(topk,len(scores)):][::-1]
         neighbors=self.load_risk_neighbors()
-        indices=set(map(int,top))
+        indices=set(map(int,top))|{self.by_dex[n] for n in extra_dex}
         # Force direct lookalike competitors into the precise comparison even
         # if retrieval missed them. No fixed graph can prove open-set safety.
         for j in list(indices):
@@ -144,9 +168,29 @@ class Index:
         result=[]
         for j in sorted(indices):
             row=self.rows[j];ref=self.reference(row)
-            result.append({'dexNo':row['dexNo'],'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':float(scores[j]),'precise':precise(crop,ref)})
+            result.append({'dexNo':row['dexNo'],'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':float(scores[j]),'precise':scorer(crop,ref)})
         result.sort(key=lambda x:(-x['precise'],-x['coarse'],x['dexNo']))
         return {'status':'experimental_review_only','autoRegister':False,'lookalikeDexNos':sorted(neighbors.get(result[0]['dexNo'],())),'candidates':result}
+    def identify_ordered(self,crops,expected_count):
+        # Explicit ordered mode: input is already de-duplicated icon crops in
+        # game BOX order; count validation does not certify screenshot coverage.
+        if expected_count!=len(crops) or not crops:raise ValueError('BOX count mismatch')
+        results=[self.identify(crop,scorer=tile_score)['candidates'] for crop in crops]
+        windows,consistent=anchor_ranges(results)
+        expanded={}
+        for i,(lo,hi) in windows.items():
+            ids=[r['dexNo'] for r in self.rows if r.get('element') in ELEMENT_ORDER and lo<=order_key(r)<=hi]
+            # Never discard unconstrained candidates. Full interval comparison,
+            # including non-gacha competitors. No threshold lowering on order.
+            prior={r['dexNo']:r for r in results[i]}
+            crop=cv2.resize(crops[i],(106,106),interpolation=cv2.INTER_AREA)
+            for n in ids:
+                if n in prior:continue
+                row=self.rows[self.by_dex[n]]
+                prior[n]={'dexNo':n,'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':None,'precise':tile_score(crop,self.reference(row))}
+            results[i]=sorted(prior.values(),key=lambda r:(-r['precise'],r['dexNo']))
+            expanded[i]=len(ids)
+        return {'status':'experimental_review_only','autoRegister':False,'anchorOrderConsistent':consistent,'rangeSizes':expanded,'results':ordered_proposals(results)}
     def missing_reference_audit(self,threshold=.94,margin=.20):
         # Closed gallery cannot prove open-set safety. Remove each exact answer
         # from the competing gallery to count high-confidence impostor matches.
@@ -171,9 +215,14 @@ if __name__=='__main__':
     parser.add_argument('index',type=Path);parser.add_argument('crops',nargs='*',type=Path)
     parser.add_argument('--missing-reference-audit',action='store_true')
     parser.add_argument('--risk-pairs',action='store_true')
+    parser.add_argument('--ordered',action='store_true')
+    parser.add_argument('--expected-count',type=int)
     args=parser.parse_args();index=Index(args.index)
     try:
         if args.missing_reference_audit:print(json.dumps(index.missing_reference_audit(),ensure_ascii=False))
         if args.risk_pairs:print(json.dumps(index.risk_pairs(),ensure_ascii=False))
-        for p in args.crops:print(json.dumps({'input':str(p),**index.identify(cv2.imread(str(p)))},ensure_ascii=False))
+        if args.ordered:
+            print(json.dumps(index.identify_ordered([cv2.imread(str(p)) for p in args.crops],args.expected_count),ensure_ascii=False))
+        else:
+            for p in args.crops:print(json.dumps({'input':str(p),**index.identify(cv2.imread(str(p)))},ensure_ascii=False))
     finally:index.close()

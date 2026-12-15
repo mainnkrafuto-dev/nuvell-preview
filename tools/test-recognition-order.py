@@ -1,0 +1,29 @@
+import unittest
+from recognition_order import anchor_ranges, ordered_proposals
+
+def r(n,s,element='火'):
+    return {'dexNo':n,'element':element,'precise':s}
+def ids(rows):
+    return [x['proposal']['dexNo'] if x['proposal'] else None for x in rows]
+
+class OrderTest(unittest.TestCase):
+    def test_duplicates_and_attribute_reset(self):
+        c=[[r(100,.96),r(80,.1)],[r(100,.93),r(80,.3)],[r(90,.94),r(80,.2)],[r(200,.95,'水'),r(70,.2)]]
+        self.assertEqual(ids(ordered_proposals(c)),[100,100,90,200])
+    def test_conflicting_high_candidate_does_not_force_neighbors(self):
+        c=[[r(100,.96),r(80,.1)],[r(150,.999),r(90,.92)],[r(80,.96),r(70,.2)]]
+        self.assertEqual(ids(ordered_proposals(c)),[100,90,80])
+        self.assertIn('order_conflicts_with_image',ordered_proposals(c)[1]['reasons'])
+        self.assertFalse(anchor_ranges([[r(100,.96),r(80,.1)],[r(150,.999),r(90,.2)]])[1])
+    def test_unknown_and_weak_remain_review(self):
+        c=[[r(100,.96),r(80,.1)],[r(90,.3),r(85,.2)],[r(80,.96),r(70,.2)],[r(70,.81),r(60,.3)]]
+        result=ordered_proposals(c)
+        self.assertEqual(ids(result),[100,None,80,70])
+        self.assertIn('weak_image',result[-1]['reasons'])
+        self.assertFalse(any(x['autoRegister'] for x in result))
+        self.assertEqual(anchor_ranges(c)[0][1],((0,-100),(0,-80)))
+    def test_no_multiple_candidates_per_slot(self):
+        self.assertEqual(len(ordered_proposals([[r(100,.95),r(99,.94)]])),1)
+    def test_empty(self):
+        self.assertEqual(ordered_proposals([]),[])
+if __name__=='__main__':unittest.main()
