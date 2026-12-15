@@ -109,8 +109,18 @@ const referenceThumbnail=n=>thumbnail(reviewReferences[n],reviewReferences[n]?.l
 const name=n=>report?.reviewLabels?.[n]?.name||'No. '+n;
 const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ja',{granularity:'word'}):null;
 function nameNode(value){
- const strong=el('strong');const parts=segmenter?[...segmenter.segment(value)].map(x=>x.segment):value.split(/(\s+)/);
- for(const part of parts){if(/^\s+$/.test(part)){strong.append(document.createTextNode(part));continue}const word=el('span',part);word.className='name-word';strong.append(word)}
+ const strong=el('strong');
+ // Prefer explicit spaces in official names. Each space-delimited phrase
+ // stays intact if it fits on an empty line; only an oversized phrase
+ // wraps internally at Japanese word boundaries.
+ for(const group of value.split(/(\s+)/u)){
+  if(!group)continue;
+  if(/^\s+$/u.test(group)){strong.append(document.createTextNode(group));continue}
+  const phrase=el('span');phrase.className='name-phrase';
+  const words=segmenter?[...segmenter.segment(group)].map(x=>x.segment):[group];
+  for(const part of words){const word=el('span',part);word.className='name-word';phrase.append(word)}
+  strong.append(phrase)
+ }
  return strong
 }
 function identity(n){const box=el('div');box.className='identity';box.append(nameNode(n===null?'候補なし':report?.reviewLabels?.[n]?.name||'名称不明'));if(n!==null){const no=el('small','No. '+n);no.className='dex';box.append(no)}return box}

@@ -21,7 +21,7 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
     }
     const reviewReferences=Object.fromEntries([101,102,103].map(n=>[n,new Uint8Array(64*64*3).fill(n)]));
     setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'progress',phase:'initial',overall:.6,done:1,total:2}})},5);
-    setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'result',reviewImages:results.map(()=>new Uint8Array(106*106*3).fill(128)),reviewReferences,report:{status:'experimental_review_only',autoRegister:false,terminalRevision:'r',results,reviewLabels:{101:{name:'テストキャラ'},102:{name:'進化先A'},103:{name:'進化先B'}},registrationReview:{slots,autoRegister:false}}}})},10);
+    setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'result',reviewImages:results.map(()=>new Uint8Array(106*106*3).fill(128)),reviewReferences,report:{status:'experimental_review_only',autoRegister:false,terminalRevision:'r',results,reviewLabels:{101:{name:'武なる炎の天下五剣 鬼丸国網'},102:{name:'進化先A'},103:{name:'進化先B'}},registrationReview:{slots,autoRegister:false}}}})},10);
    }}
  });
  await page.goto('http://127.0.0.1:8765/recognition-capture.html');
@@ -33,7 +33,10 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  assert.equal(calls.length,1);assert.equal(calls[0].type,'run-screenshots');assert.equal(calls[0].reviewImages,true);assert.equal(calls[0].transfer,2);assert.equal(calls[0].geometry.first_y,null);assert.equal(calls[0].strategy,'attribute-first');assert.deepEqual(calls[0].occlusions,[[[332,1290,671,1337]],[[332,1290,671,1337]]]);assert.deepEqual(calls[0].images,[[707,1536,707*1536*3],[707,1536,707*1536*3]]);
  assert.equal(await page.locator('#stats').textContent(),'全 2 体 / 確定 2 / 進化先選択 0 / 要認識確認 0');
  assert.equal(await page.locator('#pending').count(),0);assert.equal(await page.locator('#rows canvas.source-thumb').count(),2);assert.equal(await page.locator('#rows button').count(),0);assert.equal(await page.locator('#progress-percent').textContent(),'100%（目安）');assert.equal(await page.locator('#rows canvas.source-thumb').first().evaluate(c=>c.getContext('2d').getImageData(0,0,1,1).data[0]),128);
- await page.locator('#preview').click();assert.equal(await page.locator('#output').textContent(),'テストキャラ × 2');assert.deepEqual(writes,[]);
+ const phrases=page.locator('.confirmed-card').first().locator('.name-phrase');
+ assert.deepEqual(await phrases.allTextContents(),['武なる炎の天下五剣','鬼丸国網']);
+ assert.equal(await phrases.nth(1).evaluate(e=>{const r=document.createRange();r.selectNodeContents(e);return new Set([...r.getClientRects()].filter(x=>x.width>0).map(x=>Math.round(x.top))).size}),1);
+ await page.locator('#preview').click();assert.equal(await page.locator('#output').textContent(),'武なる炎の天下五剣 鬼丸国網 × 2');assert.deepEqual(writes,[]);
  await page.locator('#count').fill('4');await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});
  assert.equal(await page.locator('#stats').textContent(),'全 4 体 / 確定 2 / 進化先選択 1 / 要認識確認 1');
  assert.equal(await page.locator('.pending-group .result-card').count(),2);
