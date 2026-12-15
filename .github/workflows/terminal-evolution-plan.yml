@@ -14,6 +14,7 @@ on:
       - 'tools/build-terminal-search.py'
       - 'tools/stage-terminal-images.py'
       - 'tools/build-recognition-index.py'
+      - 'tools/recognition-match.py'
       - 'tools/test-recognition-index.py'
       - 'tools/test-provisional-catalog.py'
       - 'tools/build-character-classification.py'
@@ -233,8 +234,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install pillow
+      - run: pip install pillow numpy opencv-python-headless
       - run: python tools/test-recognition-index.py
+      - run: python -m py_compile tools/recognition-match.py
       - name: Build all-form recognition snapshot
         run: |
           python tools/build-recognition-index.py catalog/terminal-candidate recognition-collector/catalog recognition-base/catalog catalog/manual recognition-output
@@ -250,6 +252,12 @@ jobs:
           git rev-parse HEAD > recognition-output/preview-commit.txt
           git -C recognition-collector rev-parse HEAD > recognition-output/collector-commit.txt
           git -C recognition-base rev-parse HEAD > recognition-output/base-commit.txt
+      - name: Audit high-confidence false matches without the correct reference
+        env:
+          OPENBLAS_NUM_THREADS: '2'
+        run: |
+          python tools/recognition-match.py recognition-output --missing-reference-audit > recognition-output/missing-reference-audit.json
+          python -c "import json; p=json.load(open('recognition-output/missing-reference-audit.json')); print('Missing-reference trials:',p['tested'],'high-confidence impostors:',len(p['impostors']),'different targets:',sum(x['differentTargets'] for x in p['impostors']))"
       - uses: actions/upload-artifact@v4
         with:
           name: recognition-index

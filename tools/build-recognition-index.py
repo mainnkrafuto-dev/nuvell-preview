@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import re
+import zipfile
 from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -135,6 +136,7 @@ def build(candidate,collector,base,manual,out):
     buffers=defaultdict(bytearray)
     review=[]
     counts=Counter()
+    references={}
     for n in sorted(set(records)|set(icons)):
         row=records.get(n)
         if not row or n not in icons:
@@ -168,6 +170,7 @@ def build(candidate,collector,base,manual,out):
         offset=len(buffers[key])
         buffers[key].extend(vector)
         shards[key].append({'dexNo':n,'name':row.get('fullName') or row.get('name'),'element':row.get('element'),'formation':row.get('formation'),'rarity':row.get('rarity'),'acquisition':kind,'sourceAcquisition':raw,'sourcePage':source(row),'familyId':cl.get('familyId'),'artworkId':cl.get('artworkId'),'terminalCandidates':targets,'mappingStatus':status,'imageSource':label,'imageSha256':digest,'offset':offset})
+        references[n]=(path,digest)
         counts['indexed']+=1
         counts['mapping_'+status]+=1
         counts['acquisition_'+kind]+=1
@@ -181,8 +184,16 @@ def build(candidate,collector,base,manual,out):
         (out/(key+'.bin')).write_bytes(data)
         entries.append({'key':key,'count':len(rows),'metadata':key+'.json','features':key+'.bin','sha256':hashlib.sha256(data).hexdigest()})
     counts.update({'imageDexNos':len(icons),'metadataDexNos':len(records),'reviewItems':len(review),'activeDexNos':len(active),'historicalDexNos':len(historical)})
+    # Exact same verified source images as the feature vectors, for offline precision trials.
+    # Not a public app resource; generated only in the experimental artifact.
+    with zipfile.ZipFile(out/'references.zip','w',compression=zipfile.ZIP_STORED) as archive:
+        for n,(path,digest) in sorted(references.items()):
+            data=path.read_bytes()
+            if hashlib.sha256(data).hexdigest()!=digest:raise ValueError('Reference changed during generation')
+            archive.writestr(f'{n}.webp',data)
+        if len(archive.namelist())!=counts['indexed']:raise ValueError('Reference coverage mismatch')
     write(out/'review.json',review)
-    write(out/'manifest.json',{'schema':SCHEMA,'terminalRevision':manifest.get('contentRevision'),'feature':{'algorithm':'central-rgb12-multicrop-v1','crops':CROPS,'stride':STRIDE},'counts':dict(counts),'shards':entries,'reviewCounts':dict(Counter(x['reason'] for x in review))})
+    write(out/'manifest.json',{'schema':SCHEMA,'terminalRevision':manifest.get('contentRevision'),'feature':{'algorithm':'central-rgb12-multicrop-v1','crops':CROPS,'stride':STRIDE},'counts':dict(counts),'referenceArchive':'references.zip','shards':entries,'reviewCounts':dict(Counter(x['reason'] for x in review))})
     print(json.dumps({'counts':dict(counts),'reviewCounts':dict(Counter(x['reason'] for x in review))},ensure_ascii=False))
     return counts
 
