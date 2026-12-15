@@ -17,6 +17,20 @@ async function verified(base,info){
  return bytes;
 }
 const parse=b=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(b));
+function decodeRGB(encoded,b){
+ if(b.codec==='rgb-raw-v1'||!b.codec){if(encoded.length!==b.rawBytes)throw Error('raw reference size mismatch');return encoded}
+ if(b.codec!=='rgb-predict-v1'||encoded.length!==b.dexNos.length*120*361)throw Error('invalid predictor encoding');
+ const raw=new Uint8Array(b.rawBytes);
+ for(let i=0;i<b.dexNos.length;i++)for(let y=0;y<120;y++){
+  const src=(i*120+y)*361,dst=(i*120+y)*360,mode=encoded[src];
+  if(mode>2)throw Error('invalid RGB predictor');
+  for(let x=0;x<360;x++){
+   const v=mode===1&&x>=3?raw[dst+x-3]:mode===2&&y>0?raw[dst+x-360]:0;
+   raw[dst+x]=encoded[src+1+x]+v;
+  }
+ }
+ return raw;
+}
 async function load(base,element,revision){
  if(base.origin!==location.origin||!elements[element]||typeof revision!=='string'||!revision)throw Error('invalid asset request');
  const res=await fetch(url(base,'manifest.json'),{cache:'no-store',credentials:'same-origin',redirect:'error'});
@@ -36,7 +50,7 @@ async function load(base,element,revision){
  const gallery=await root.NuvellRecognitionCoarse.verifiedGallery(m.index,element,ordered,features);
  const lookup=new Map();
  for(const b of blocks){
-  if(!Array.isArray(b.dexNos)||!b.dexNos.length||b.dexNos.length>64||b.rawBytes!==b.dexNos.length*43200)throw Error('invalid reference block');
+  if(!Array.isArray(b.dexNos)||!b.dexNos.length||b.dexNos.length>64||b.rawBytes!==b.dexNos.length*43200||!['rgb-raw-v1','rgb-predict-v1'].includes(b.codec)||b.encodedBytes!==(b.codec==='rgb-predict-v1'?b.dexNos.length*120*361:b.rawBytes)||!/^[0-9a-f]{64}$/.test(b.rawSha256))throw Error('invalid reference block');
   b.dexNos.forEach((n,i)=>{if(!ids.has(n)||lookup.has(n))throw Error('invalid reference coverage');lookup.set(n,{block:b,index:i})});
  }
  if(lookup.size!==ids.size)throw Error('incomplete reference coverage');
@@ -52,10 +66,10 @@ async function load(base,element,revision){
   if(!cache.has(b.path)){
    const pending=(async()=>{const packed=await verified(base,b);
     const stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
-    const reader=stream.getReader(),out=new Uint8Array(b.rawBytes);let offset=0;
+    const reader=stream.getReader(),out=new Uint8Array(b.encodedBytes);let offset=0;
     try{for(;;){const r=await reader.read();if(r.done)break;if(offset+r.value.length>out.length)throw Error('reference block overflow');out.set(r.value,offset);offset+=r.value.length}}
     finally{await reader.cancel().catch(()=>{})}
-    if(offset!==out.length)throw Error('reference block size mismatch');return out})();
+    if(offset!==out.length)throw Error('reference block size mismatch');const raw=decodeRGB(out,b);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),x=>x.toString(16).padStart(2,'0')).join('');if(hash!==b.rawSha256)throw Error('decoded reference checksum mismatch');return raw})();
    cache.set(b.path,pending);pending.catch(()=>cache.delete(b.path));
   }
   const raw=await cache.get(b.path);return raw.subarray(entry.index*43200,(entry.index+1)*43200);

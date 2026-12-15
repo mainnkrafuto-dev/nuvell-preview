@@ -27,6 +27,21 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
    assert.ok(result.report.results[1].reasons.includes('occluded_capture'));
    assert.deepEqual(writes,[]);
    console.log(engine.name(),'real RGB worker smoke passed');
+   const f=JSON.parse(fs.readFileSync('recognition-browser/fixture-screen.json'));
+   await page.route('**/catalog/terminal-candidate/manifest.json',r=>r.fulfill({json:{schema:1,contentRevision:f.revision,activeDexNos:f.expected.filter((n,i,a)=>a.indexOf(n)===i),retiredTo:{}}}));
+   await page.goto('http://127.0.0.1:8765/recognition-capture.html');
+   await page.locator('#files').setInputFiles('recognition-browser/fixture-screen.png');
+   await page.locator('#count').fill(String(f.expected.length));
+   await page.getByLabel('1枚目の右下重なり').uncheck();
+   await page.locator('#run').click();
+   await page.waitForFunction(()=>!document.getElementById('review').hidden||document.getElementById('error').textContent,{},{timeout:180000});
+   assert.equal(await page.locator('#error').textContent(),'');
+   assert.ok(await page.locator('#review').isVisible());
+   await page.locator('#pending').uncheck();
+   const actual=await page.locator('#rows strong').allTextContents();
+   assert.deepEqual(actual.map(t=>Number(t.split('元No. ')[1])),f.expected);
+   assert.deepEqual(writes,[]);
+   console.log(engine.name(),'real five-attribute screenshot-to-review smoke passed:',actual.length,'slots');
   }finally{await browser.close()}
  }
 })().catch(e=>{console.error(e);process.exitCode=1});
