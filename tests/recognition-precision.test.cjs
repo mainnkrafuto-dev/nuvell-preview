@@ -24,5 +24,16 @@ require('../recognition-precision.js');
    assert.equal(actual[mode]>=.85,expected[mode]>=.85,'strict score threshold drift');
   }
  }
+ // Synthetic opaque reference: large near-white region at the inner frame
+ // edge can be ignored, a small white highlight / isolated region cannot.
+ const ref=new Uint8Array(120*120*3).fill(80);
+ for(let y=12;y<90;y++)for(let x=10;x<24;x++)ref.fill(255,(y*120+x)*3,(y*120+x)*3+3);
+ for(let y=48;y<56;y++)for(let x=52;x<60;x++)ref.fill(255,(y*120+x)*3,(y*120+x)*3+3);
+ const mask=NuvellRecognitionPrecision.backgroundMask(ref);
+ assert.ok(mask);assert.equal(mask[30*120+15],1);assert.equal(mask[50*120+55],0);
+ assert.equal(NuvellRecognitionPrecision.backgroundMask(new Uint8Array(43200).fill(255)),null);
+ const sample=fixtures[0],q=Uint8Array.from(sample.query),publicRef=Uint8Array.from(sample.references[0].rgb);
+ const b=NuvellRecognitionPrecision.backgroundMask(publicRef);
+ if(b){for(const mode of ['tile','verify']){const value=NuvellRecognitionPrecision.scoreBackground(cv,q,publicRef,mode,b);assert.ok(value===null||Number.isFinite(value))}}
  console.log('Precision parity:',fixtures.length,'pairs x modes:',compared,'max score error:',max);
 })().catch(e=>{console.error(e);process.exitCode=1});

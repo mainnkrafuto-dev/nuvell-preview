@@ -44,6 +44,14 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  await page.getByRole('button',{name:'候補と一致している'}).click();await page.getByRole('button',{name:'進化先A No. 102',exact:true}).click();
  assert.equal(await page.locator('.pending-group').count(),0);assert.equal(await page.locator('#preview').isDisabled(),false);
  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);await page.getByRole('button',{name:'1枚目を削除'}).click();await page.locator('#count').waitFor({state:'visible'});assert.equal(await page.locator('#frames img').count(),1);
- console.log(engine.name(),'capture file decode, worker contract and review passed');
+ // Three complete thumbnails; only adjacent images are clipped.
+ await page.locator('#files').setInputFiles(Array.from({length:6},(_,i)=>({name:i+'.png',mimeType:'image/png',buffer:png()})));
+ await page.locator('#count').waitFor({state:'visible'});await page.waitForFunction(()=>!document.getElementById('files').disabled);
+ const coverage=()=>page.locator('#frames').evaluate(list=>{const v=list.getBoundingClientRect();return [...list.children].map(e=>{const b=e.getBoundingClientRect();return Math.max(0,Math.min(v.right,b.right)-Math.max(v.left,b.left))/b.width})});
+ const first=await coverage();assert.ok(first.slice(0,3).every(x=>x>.99)&&first[3]>.05&&first[3]<.4&&first[4]===0,JSON.stringify(first));
+ await page.locator('#frames').evaluate(list=>{const c=list.children[2],v=list.getBoundingClientRect(),b=c.getBoundingClientRect();list.scrollLeft+=b.left+b.width/2-v.left-v.width/2});
+ await page.waitForFunction(()=>{const l=document.getElementById('frames'),r=l.getBoundingClientRect(),b=l.children[2].getBoundingClientRect();return Math.abs(b.left+b.width/2-r.left-r.width/2)<2});
+ const middle=await coverage();assert.ok(middle[0]>.03&&middle[0]<.4&&middle.slice(1,4).every(x=>x>.99)&&middle[4]>.03&&middle[4]<.4,JSON.stringify(middle));
+ console.log(engine.name(),'capture file decode, worker contract, review and thumbnail peeking passed');
  }finally{await browser.close()}
 }})().catch(e=>{console.error(e);process.exitCode=1});

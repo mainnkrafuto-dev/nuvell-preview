@@ -88,7 +88,7 @@ function registration(results,byDex){
  const counts={},mappingCounts={};for(const x of slots){counts[x.decision]=(counts[x.decision]||0)+1;mappingCounts[x.mappingDecision]=(mappingCounts[x.mappingDecision]||0)+1}
  return {slots,counts,mappingCounts,autoRegister:false};
 }
-async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,onProgress=()=>{}}){
+async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,onProgress=()=>{}}){
  if(!elements.includes(element)||!revision||!Number.isSafeInteger(count)||count<1||!Array.isArray(rows))throw Error('invalid recognition batch');
  const byDex=new Map(rows.map(r=>[r.dexNo,r]));if(byDex.size!==rows.length||rows.some(r=>!Number.isSafeInteger(r.dexNo)||r.dexNo<1))throw Error('invalid catalog identity');
  const gallery=rows.filter(r=>r.element===element&&r.acquisition==='gacha'),allowed=new Set(gallery.map(r=>r.dexNo)),hold=new Set(holds);
@@ -138,17 +138,46 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
    item.weakImageRetry={imageTop:alt.secondImageTop,margin:alt.secondMargin,reasons:alt.reasons,passed:alt.passesExperimentalDoubleCheck};
    if(alt.passesExperimentalDoubleCheck){item.reasons=[];item.passesExperimentalDoubleCheck=true}
   }
+  // Only rescue an already-consistent original identity with weak absolute
+  // image scores. Never rescue a different winner, insufficient separation,
+  // a missing slot, order contradiction or a failed attribute assignment.
+  if(backgroundEligible&&backgroundSlot&&win.consistent&&dir[i].head&&dir[i].tail&&ev[i]?.rangeWinnerAgrees&&p.proposal?.dexNo===candidates[i]?.dexNo&&item.secondImageTop?.dexNo===p.proposal?.dexNo&&item.reasons.length&&item.reasons.every(r=>r==='weak_image'||r==='second_weak_image')&&await backgroundEligible(i,p.proposal.dexNo)){
+   const target=p.proposal.dexNo,attempts=[];
+   const modes=[...(item.reasons.includes('weak_image')?['tile']:[]),...(item.reasons.includes('second_weak_image')?['verify']:[])];
+   for(const mode of modes){
+    const prior=new Map((mode==='tile'?results[i]:verified).map(r=>[r.dexNo,r]));
+    const all=[];
+    for(const n of nums(pool)){
+     const base=prior.get(n)??await score(i,n,mode),adjusted=await backgroundSlot(i,n,mode);
+     if(adjusted!==null&&!Number.isFinite(adjusted))throw Error('invalid background score');
+     all.push({...base,precise:adjusted===null?base.precise:Math.max(base.precise,adjusted)});
+    }
+    const rankedAll=ranked(all),top=rankedAll[0],gap=rankedAll.length>=2?top.precise-rankedAll[1].precise:null;
+    const passed=top?.dexNo===target&&top.precise>=.85&&gap!==null&&gap>=.12;
+    attempts.push({mode,compared:all.length,top,margin:gap,passed});
+    if(!passed)break;
+   }
+   const passed=attempts.length===modes.length&&attempts.every(a=>a.passed);
+   item.backgroundRecovery={passed,attempts,originalReasons:[...item.reasons]};
+   if(passed){item.reasons=[];item.passesExperimentalDoubleCheck=true}
+  }
   checked.push({...item,rangeRecovery:recovered[i]??null,stage1,headTail:dir[i]});onProgress({phase:'final',done:i+1,total:count});
  }
  return {status:'experimental_review_only',autoRegister:false,expectedElement:element,expectedAcquisition:'gacha',gallerySize:gallery.length,anchorOrderConsistent:win.consistent,rangeSizes:expanded,terminalRevision:revision,registrationReview:registration(checked,byDex),recognitionStages:{candidateIdentified:candidates.filter(Boolean).length,rangeWinnerAgrees:Object.values(ev).filter(x=>x.rangeWinnerAgrees).length,rangeSeparated:Object.values(ev).filter(x=>x.rangeSeparated).length,rangeSingletons:Object.values(ev).filter(x=>x.singleCandidate).length,headTailConsistent:dir.filter(x=>x.head&&x.tail).length,initialPasses:initial.filter(x=>!x.reasons.length).length,rangePasses:ps.filter(x=>!x.reasons.length).length,rangeRecoveryAttempts:Object.keys(recovered).length,rangeRecoveryPasses:Object.values(recovered).filter(x=>x.passed).length,finalPasses:checked.filter(x=>x.passesExperimentalDoubleCheck).length},results:checked};
 }
 async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress,initialEvidence=null}){
  if(!gallery||!Array.isArray(crops)||typeof getReference!=='function')throw Error('invalid pixel pipeline inputs');
- const count=crops.length,holds=[];
+ const count=crops.length,holds=[],precision=root.NuvellRecognitionPrecision,maskCache=new Map();
+ async function referenceMask(n){
+  const ref=await getReference(n);
+  if(!maskCache.has(n)){if(maskCache.size>=64)maskCache.delete(maskCache.keys().next().value);maskCache.set(n,precision.backgroundMask(ref))}
+  return {ref,mask:maskCache.get(n)}
+ }
  if(initialEvidence!==null&&(!Array.isArray(initialEvidence)||initialEvidence.length!==count))throw Error('invalid initial evidence count');
  crops.forEach((q,i)=>{if(q===null)holds.push(i);else if(!(q instanceof Uint8Array)||q.length!==106*106*3)throw Error('invalid normalized crop')});
  if(gallery.refs.length!==rows.filter(r=>r.element===gallery.element&&r.acquisition==='gacha').length)throw Error('gallery/catalog mismatch');
  return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,
+  ...(precision.backgroundMask&&precision.scoreBackground?{backgroundEligible:async(i,n)=>!!(await referenceMask(n)).mask,backgroundSlot:async(i,n,mode)=>{const {ref,mask}=await referenceMask(n);return mask?precision.scoreBackground(cv,crops[i],ref,mode,mask):null}}:{}),
   rankSlot:i=>{
    const cached=initialEvidence?.[i]?.ranking;
    if(!cached)return root.NuvellRecognitionCoarse.rankRGB(gallery,crops[i],106,106,gallery.refs.length);
