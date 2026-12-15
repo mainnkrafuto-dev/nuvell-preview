@@ -247,4 +247,36 @@ class RangeRecoveryTest(unittest.TestCase):
         self.assertNotIn('weakImageRetry',result['results'][0])
         self.assertIn('second_weak_image',result['results'][0]['reasons'])
 
+class RangeEvidenceTest(unittest.TestCase):
+    def test_every_slot_has_leave_one_out_interval(self):
+        from recognition_order import all_anchor_windows
+        a=[[r(100,.96),r(99,.2)],[r(90,.80),r(89,.1)],[r(80,.95),r(79,.1)]]
+        w,ok=all_anchor_windows(a)
+        self.assertTrue(ok)
+        self.assertEqual(w,{0:((-1,0),(0,-80)),1:((0,-100),(0,-80)),2:((0,-100),(5,0))})
+    def test_conditional_competitor_and_singleton_are_separate(self):
+        from recognition_order import range_evidence
+        a=[r(90,.81),r(110,.80),r(85,.50)]
+        b=((0,-100),(0,-80))
+        e=range_evidence(a,{90,85},b)
+        self.assertTrue(e['rangeWinnerAgrees'])
+        self.assertTrue(e['rangeSeparated'])
+        self.assertAlmostEqual(e['rangeMargin'],.31)
+        self.assertAlmostEqual(e['globalMargin'],.01)
+        single=range_evidence(a,{90},b)
+        self.assertTrue(single['singleCandidate'])
+        self.assertIsNone(single['rangeMargin'])
+        self.assertFalse(range_evidence(a,{85},b)['rangeWinnerAgrees'])
+        with self.assertRaises(ValueError):range_evidence(a,{90,89},b)
+    def test_head_tail_reads_frozen_candidates_without_repair(self):
+        from recognition_order import directional_audit
+        a=[r(100,.9),r(90,.9),r(95,.9),None,r(80,.9),r(80,.9)]
+        d=directional_audit(a)
+        self.assertFalse(d[1]['tail'])
+        self.assertFalse(d[2]['head'])
+        self.assertFalse(d[3]['head'])
+        self.assertTrue(d[4]['head'] and d[4]['tail'])
+        self.assertTrue(d[5]['head'] and d[5]['tail'])
+        self.assertEqual([x['dexNo'] if x else None for x in a],[100,90,95,None,80,80])
+
 if __name__=='__main__':unittest.main()

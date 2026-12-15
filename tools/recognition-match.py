@@ -12,7 +12,7 @@ import numpy as np
 import cv2
 from PIL import Image
 from recognition_rows import Geometry, select_box_crops
-from recognition_order import ELEMENT_ORDER, order_key, anchor_ranges, ordered_proposals, recheck_windows, recheck_result, may_retry_weak_image, apply_weak_image_retry, ranked, range_recovery
+from recognition_order import ELEMENT_ORDER, order_key, anchor_ranges, ordered_proposals, recheck_windows, recheck_result, may_retry_weak_image, apply_weak_image_retry, ranked, range_recovery, all_anchor_windows, range_evidence, directional_audit
 MASK=np.ones((12,12),bool)
 MASK[:2,:2]=MASK[-2:,:2]=MASK[:2,-2:]=False
 INNER=np.zeros((12,12),bool); INNER[2:10,2:10]=True
@@ -242,8 +242,9 @@ class Index:
         allowed={r['dexNo'] for r in gallery}
         results=[[] if i in holds else self.identify(crop,scorer=tile_score,expected_element=expected_element)['candidates'] for i,crop in enumerate(crops)]
         initial=ordered_proposals(results)
-        windows,consistent=anchor_ranges(results)
-        expanded={};recovered={}
+        weak_windows,consistent=anchor_ranges(results)
+        windows,_=all_anchor_windows(results)
+        expanded={};recovered={};evidence={}
         neighbors=self.load_risk_neighbors()
         for i,(lo,hi) in windows.items():
             if i in holds:continue
@@ -258,12 +259,13 @@ class Index:
                 prior[n]={'dexNo':n,'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'coarse':None,'precise':tile_score(crop,self.reference(row))}
             results[i]=sorted(prior.values(),key=lambda r:(-r['precise'],r['dexNo']))
             expanded[i]=len(ids)
+            evidence[i]=range_evidence(results[i],ids,(lo,hi))
             # Recover weak images at the recognition stage, not in the final
             # check. Compare the complete frozen interval plus prior rivals
             # and same-attribute lookalikes, using the alternate image mask.
             primary=results[i]
             tops=ranked(primary)
-            if len(tops)>=2 and tops[0]['precise']<.85 and tops[0]['precise']-tops[1]['precise']>=.12:
+            if i in weak_windows and len(tops)>=2 and tops[0]['precise']<.85 and tops[0]['precise']-tops[1]['precise']>=.12:
                 pool=set(prior)
                 pool.update(n for k in list(pool) for n in neighbors.get(k,()) if n in allowed)
                 alternate=[]
@@ -272,22 +274,32 @@ class Index:
                     alternate.append({'dexNo':n,'element':row['element'],'acquisition':row['acquisition'],'terminalCandidates':row['terminalCandidates'],'mappingStatus':row['mappingStatus'],'precise':verify_weak_image(crop,self.reference(row))})
                 passed=range_recovery(primary,alternate,(lo,hi),set(ids))
                 recovered[i]={'passed':passed,'rangeSize':len(ids),'compared':len(pool),'bounds':[lo,hi],'initialTop':tops[0],'alternateTop':ranked(alternate)[:2]}
-                if passed:results[i]=alternate
+                if passed:
+                    results[i]=alternate
+                    evidence[i]=range_evidence(alternate,ids,(lo,hi))
         # Stage 3: leave-one-out bounds for EVERY slot, including initial passes.
         # Compare all interval references, all previous candidates (including
         # outside the interval), and their same-attribute ordinary-gacha lookalikes.
         # Freeze the stage-2 sequence so corrections cannot propagate.
         proposals=ordered_proposals(results)
+        # Freeze image winners separately from sequence optimization and score gates.
+        candidates=[p['imageTop'] for p in proposals]
+        directions=directional_audit(candidates)
+        for i,p in enumerate(proposals):
+            ev=evidence.get(i)
+            if ev is not None and not ev['rangeWinnerAgrees']:p['reasons'].append('range_image_disagreement')
+            if not directions[i]['head'] or not directions[i]['tail']:p['reasons'].append('directional_order_conflict')
         # Only stage-2 image/sequence passes may constrain the final check.
         # Keep unresolved proposals for diagnostics, never as final anchors.
         final_anchors=[{**p,'proposal':None} if p['reasons'] else p for p in proposals]
         bounds=recheck_windows(final_anchors)
         checked=[]
         for i,(lo,hi) in enumerate(bounds):
+            stage1={'candidate':candidates[i],'strictPass':not proposals[i]['reasons'],'rangeEvidence':evidence.get(i),'reasons':list(proposals[i]['reasons'])}
             if i in holds:
                 item=recheck_result(proposals[i],[],(lo,hi),expected_element)
                 item['reasons'].append('occluded_capture')
-                item.update({'rangeSize':0,'compared':0,'passesExperimentalDoubleCheck':False})
+                item.update({'rangeSize':0,'compared':0,'passesExperimentalDoubleCheck':False,'stage1':stage1,'headTail':directions[i]})
                 checked.append(item);continue
             domain={r['dexNo'] for r in gallery if lo<=order_key(r)<=hi}
             pool=domain|{r['dexNo'] for r in results[i]}
@@ -313,8 +325,10 @@ class Index:
                     alternate.append({**row,'precise':verify_weak_image(crop,self.reference(self.rows[self.by_dex[n]]))})
                 item=apply_weak_image_retry(proposals[i],item,alternate,(lo,hi),expected_element)
             item['rangeRecovery']=recovered.get(i)
+            item['stage1']=stage1
+            item['headTail']=directions[i]
             checked.append(item)
-        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'expectedAcquisition':'gacha','gallerySize':len(gallery),'anchorOrderConsistent':consistent,'rangeSizes':expanded,'recognitionStages':{'initialPasses':sum(not p['reasons'] for p in initial),'rangePasses':sum(not p['reasons'] for p in proposals),'rangeRecoveryAttempts':len(recovered),'rangeRecoveryPasses':sum(v['passed'] for v in recovered.values()),'finalPasses':sum(x['passesExperimentalDoubleCheck'] for x in checked)},'results':checked}
+        return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'expectedAcquisition':'gacha','gallerySize':len(gallery),'anchorOrderConsistent':consistent,'rangeSizes':expanded,'recognitionStages':{'candidateIdentified':sum(x is not None for x in candidates),'rangeWinnerAgrees':sum(x['rangeWinnerAgrees'] for x in evidence.values()),'rangeSeparated':sum(x['rangeSeparated'] for x in evidence.values()),'rangeSingletons':sum(x['singleCandidate'] for x in evidence.values()),'headTailConsistent':sum(x['head'] and x['tail'] for x in directions),'initialPasses':sum(not p['reasons'] for p in initial),'rangePasses':sum(not p['reasons'] for p in proposals),'rangeRecoveryAttempts':len(recovered),'rangeRecoveryPasses':sum(v['passed'] for v in recovered.values()),'finalPasses':sum(x['passesExperimentalDoubleCheck'] for x in checked)},'results':checked}
     def known_reference_audit(self,omit_correct=False):
         """Deterministic known-label image trials, not real BOX screenshots.
         Check actual retrieval and both image scorers with degraded source icons.

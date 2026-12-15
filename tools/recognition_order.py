@@ -74,6 +74,54 @@ def ordered_proposals(results, proposal_floor=.75, image_floor=.85, margin=.12):
         output.append({'slot':i,'proposal':r,'imageTop':top,'reasons':reasons,'autoRegister':False})
     return output
 
+def all_anchor_windows(results, floor=.85, margin=.12):
+    """Leave each slot out of its own frozen initial-anchor interval."""
+    windows,consistent=anchor_ranges(results,floor,margin)
+    if not consistent:return {},False
+    anchors=[(i,ranked(rs)[0]) for i,rs in enumerate(results) if i not in windows]
+    positions=[i for i,_ in anchors];out={}
+    for i in range(len(results)):
+        j=bisect_right(positions,i)
+        left=j-1
+        if left>=0 and positions[left]==i:left-=1
+        lo=order_key(anchors[left][1]) if left>=0 else (-1,0)
+        hi=order_key(anchors[j][1]) if j<len(anchors) else (5,0)
+        out[i]=(lo,hi)
+    return out,True
+
+def range_evidence(candidates, domain_ids, bounds, margin=.12):
+    """Conditional evidence, not calibrated probability; no threshold override."""
+    ids=set(domain_ids)
+    if not ids<={r['dexNo'] for r in candidates}:raise ValueError('incomplete range comparison')
+    scores=ranked(candidates);inside=[r for r in scores if r['dexNo'] in ids]
+    outside=[r for r in scores if r['dexNo'] not in ids]
+    if invalid_scores(candidates) or len(inside)!=len(ids):
+        return {'rangeSize':len(ids),'rangeWinnerAgrees':False,'invalidScores':True,'rangeMargin':None,'singleCandidate':False,'rangeSeparated':False}
+    top=scores[0] if scores else None
+    winner=inside[0] if inside else None
+    gap=inside[0]['precise']-inside[1]['precise'] if len(inside)>1 else None
+    agrees=bool(top and winner and top['dexNo']==winner['dexNo'] and valid_order(winner) and bounds[0]<=order_key(winner)<=bounds[1])
+    return {'rangeSize':len(ids),'bounds':[bounds[0],bounds[1]],'bothAnchors':bounds[0]!=(-1,0) and bounds[1]!=(5,0),
+        'imageTop':top,'rangeTop':winner,'rangeRunnerUp':inside[1] if len(inside)>1 else None,'outsideTop':outside[0] if outside else None,
+        'rangeMargin':gap,'globalMargin':scores[0]['precise']-scores[1]['precise'] if len(scores)>1 else None,
+        'rangeWinnerAgrees':agrees,'singleCandidate':len(ids)==1,'rangeSeparated':agrees and (len(ids)==1 or (gap is not None and gap>=margin)),'invalidScores':False}
+
+def directional_audit(candidates):
+    """Read-only independent head/tail sweeps over frozen original dex candidates.
+    No re-selection. A missing slot is explicitly unresolved; identical IDs are legal.
+    """
+    result=[{'head':False,'tail':False,'previousDexNo':None,'nextDexNo':None} for _ in candidates]
+    for reverse,field,neighbor in ((False,'head','previousDexNo'),(True,'tail','nextDexNo')):
+        previous=None
+        indices=range(len(candidates)-1,-1,-1) if reverse else range(len(candidates))
+        for i in indices:
+            row=candidates[i]
+            result[i][neighbor]=previous['dexNo'] if previous else None
+            if not valid_order(row):continue
+            result[i][field]=previous is None or (order_key(row)<=order_key(previous) if reverse else order_key(previous)<=order_key(row))
+            previous=row
+    return result
+
 def range_recovery(primary, alternate, bounds, domain_ids, floor=.85, margin=.12):
     """A stage-2 image recovery, not a final check. Frozen bounds only.
     Require agreement with the original winner, complete interval coverage,
