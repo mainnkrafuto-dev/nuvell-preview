@@ -8,6 +8,7 @@ on:
       - 'catalog/**'
       - 'tests/team-*.cjs'
       - 'tests/recognition-review.test.cjs'
+      - 'tests/recognition-review-browser.test.cjs'
       - 'recognition-review.html'
       - 'tests/catalog-browser.test.cjs'
       - 'tests/character-*.cjs'
@@ -55,3 +56,4 @@ jobs:
           for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8765/ > /dev/null && break; sleep 1; done
           node tests/team-browser.test.cjs
           node tests/catalog-browser.test.cjs
+          node tests/recognition-review-browser.test.cjs
