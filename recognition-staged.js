@@ -24,7 +24,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  const slots=badge.map((b,i)=>({slot:i,element:null,possible:hints[i].possible,reason:b?'attribute_ambiguous':'occluded_capture',evidence:b,badgeBounds:hints[i]}));
  const guessed=badge.map((b,i)=>b&&!b.badgeConflict?(b.badge??hints[i].suggested):null);
  const fallback=async reason=>{
-  stats.fallback=reason;
+  stats.fallback=reason;onProgress({phase:'fallback',reason});
   const r=await root.NuvellRecognitionMixed.runRGB({crops,observations,revision,loadGroup,cv,onProgress});
   return {...r,recognitionStrategy:'exhaustive_fallback',stagedStats:stats};
  };
@@ -63,14 +63,14 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   }
   return rank([...entry.scores].map(([dexNo,score])=>({element,dexNo,score})));
  }
- const initial=Array(crops.length).fill(null);
+ const initial=Array(crops.length).fill(null),initialTotal=guessed.filter(Boolean).length;let initialDone=0;
  for(const element of order){
   const indices=guessed.flatMap((e,i)=>e===element?[i]:[]);
   if(!indices.length)continue;
   const {g,ids}=await group(element);
   for(const i of indices){
    initial[i]=await evaluate(g,ids,i,[],'initial');
-   onProgress({phase:'attribute-first',element,slot:i});
+   onProgress({phase:'attribute-first',element,slot:i,done:++initialDone,total:initialTotal,overall:.08+.34*initialDone/Math.max(1,initialTotal)});
   }
  }
  // Only strong image matches with independently observed badges anchor
@@ -99,6 +99,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   if(s.element)stats.assignedBeforeBoundary++;
  }
  stats.boundaryJobs=jobs.size;
+ const boundaryTotal=[...jobs].reduce((s,[i,j])=>s+order.filter(e=>j.possible.includes(e)||memo.has(e+':'+i)).length,0);let boundaryDone=0;
  // Process only the deferred slots in their possible attribute ranges.
  // Preserve all previously compared competitors, even outside the interval.
  for(const element of order){
@@ -110,7 +111,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
    for(const n of domain)j.domain.add(n);
    const rs=await evaluate(g,ids,i,domain,'boundary');
    for(const r of rs){if(j.all.has(r.dexNo))throw Error('duplicate boundary identity');j.all.set(r.dexNo,r)}
-   onProgress({phase:'boundary-range',element,slot:i});
+   onProgress({phase:'boundary-range',element,slot:i,done:++boundaryDone,total:boundaryTotal,overall:.42+.08*boundaryDone/Math.max(1,boundaryTotal)});
   }
  }
  const eligible=new Map();
@@ -120,6 +121,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   slots[i].boundaryEvidence=d;
   if(candidate&&all[0].dexNo===candidate.dexNo&&strong(all)&&!badge[i].badgeConflict&&(!badge[i].badge||badge[i].badge===candidate.element))eligible.set(i,j);
  }
+ const verifyTotal=[...eligible.values()].reduce((s,j)=>s+new Set([...j.all.values()].map(r=>r.element)).size,0);let verifyDone=0;
  for(const element of order){
   const active=[...eligible].filter(([,j])=>[...j.all.values()].some(r=>r.element===element));
   if(!active.length)continue;
@@ -131,7 +133,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
     if(!Number.isFinite(s))throw Error('invalid boundary verify score');
     j.verified.set(r.dexNo,{...r,score:s});stats.boundaryVerify++;
    }
-   onProgress({phase:'boundary-verify',element,slot:i});
+   onProgress({phase:'boundary-verify',element,slot:i,done:++verifyDone,total:verifyTotal,overall:.50+.05*verifyDone/Math.max(1,verifyTotal)});
   }
  }
  for(const [i,j] of eligible){
@@ -145,12 +147,12 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  // Guard against multiple deferred solutions whose order conflicts.
  const assigned=slots.filter(s=>s.element);
  if(assigned.some((s,i)=>i&&order.indexOf(assigned[i-1].element)>order.indexOf(s.element)))return fallback('staged_attribute_order_conflict');
- const prepared={consistent:true,anchors,slots};
+ const prepared={consistent:true,anchors,slots};let processed=0;const groupTotal=assigned.length;
  const report=await root.NuvellRecognitionMixed.recognize({evidence:badge,revision,prepared,runGroup:async(element,indices)=>{
   const {g}=await group(element);
   const initialEvidence=indices.map(i=>memo.get(element+':'+i));
   stats.rankReused+=initialEvidence.filter(e=>e?.ranking).length;
-  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence,onProgress:p=>onProgress({...p,element})});
+  const r=await root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence,onProgress:p=>{const stage={initial:0,range:1,final:2}[p.phase]??0;const fraction=(stage+(p.total?p.done/p.total:0))/3;onProgress({...p,element,overall:.55+.38*(processed+indices.length*fraction)/Math.max(1,groupTotal)})}});processed+=indices.length;return r;
  }});
  // Any discovered sequence or identity contradiction must not be silently
  // accepted. The exhaustive strategy remains the fail-closed comparison path.

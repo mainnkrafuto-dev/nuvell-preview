@@ -68,17 +68,35 @@ self.onmessage=async({data:m})=>{
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
    let labels=null;
    const report=await engine.runRGB({crops,observations,revision:m.revision,cv,
-    loadGroup:async element=>{const g=await assetSession.load(element);if(!labels)labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation}]));return g},
+    loadGroup:async element=>{const g=await assetSession.load(element);if(!labels)labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation,element:r.element}]));return g},
     onProgress:p=>self.postMessage({id,type:'progress',...p})});
-   const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs:performance.now()-recognitionStart,assets:{...assetSession.stats}};
+   const recognitionMs=performance.now()-recognitionStart;
    // Return the selected source crops separately for local visual review.
    // They are never included in the JSON report or persisted.
    const ids=new Set(report.registrationReview.slots.flatMap(s=>[s.sourceDexNo,...s.targetCandidates]).filter(Number.isSafeInteger));
    const reviewLabels=Object.fromEntries([...ids].filter(n=>labels?.has(n)).map(n=>[n,labels.get(n)]));
-   const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics,reviewLabels}};
+   // Review images are public, verified catalog RGB; never copy them into report JSON.
+   const reviewReferences={},missingReferenceImages=[];
    if(m.type==='run-screenshots'&&m.reviewImages===true){
-    result.reviewImages=crops;
-    self.postMessage(result,[...new Set(crops.filter(Boolean).map(q=>q.buffer))]);
+    const pending=report.registrationReview.slots.filter(s=>s.decision!=='registration_preview'&&!(s.decision==='mapping_review'&&s.mappingDecision==='single_target_review'));
+    const wanted=[...new Set(pending.flatMap(s=>[s.sourceDexNo,...s.targetCandidates]).filter(Number.isSafeInteger))];
+    let done=0;self.postMessage({id,type:'progress',phase:'review-images',done,total:wanted.length,overall:.94});
+    for(const e of ['火','水','木','光','闇']){
+     const ns=wanted.filter(n=>labels?.get(n)?.element===e);if(!ns.length)continue;
+     try{const g=await assetSession.load(e);
+      for(const n of ns){try{const q=await g.getReference(n),thumb=new Uint8Array(64*64*3);
+       for(let y=0;y<64;y++)for(let x=0;x<64;x++){const i=(Math.floor((y+.5)*120/64)*120+Math.floor((x+.5)*120/64))*3;thumb.set(q.subarray(i,i+3),(y*64+x)*3)}
+       reviewReferences[n]=thumb
+      }catch{missingReferenceImages.push(n)}finally{done++;self.postMessage({id,type:'progress',phase:'review-images',done,total:wanted.length,overall:.94+.05*done/Math.max(1,wanted.length)})}}
+     }catch{for(const n of ns)if(!reviewReferences[n]&&!missingReferenceImages.includes(n))missingReferenceImages.push(n)}
+    }
+    for(const n of wanted)if(!reviewReferences[n]&&!missingReferenceImages.includes(n))missingReferenceImages.push(n)
+   }
+   const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,assets:{...assetSession.stats}};
+   const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics,reviewLabels,missingReferenceImages}};
+   if(m.type==='run-screenshots'&&m.reviewImages===true){
+    result.reviewImages=crops;result.reviewReferences=reviewReferences;
+    self.postMessage(result,[...new Set([...crops.filter(Boolean),...Object.values(reviewReferences)].map(q=>q.buffer))]);
    }else self.postMessage(result);
   }else if(m.type==='run'){
    if(!current||m.revision!==current.gallery.revision||m.element!==current.gallery.element)throw Error('gallery not loaded or changed');

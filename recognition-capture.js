@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],read=null,selected=-1,drag=-1;
+let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=false;
 function status(s){$('progress').textContent=s}
 function controls(){
  const manual=$('count-wrap').hidden?null:Number($('count').value);
@@ -11,22 +11,20 @@ function controls(){
  $('cancel').disabled=!busy;$('files').disabled=busy;$('count').disabled=busy;
  for(const b of $('frames').querySelectorAll('button'))b.disabled=busy;
 }
-function clearReview(){plan=null;report=null;reviewImages=[];$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
+function clearReview(){plan=null;report=null;reviewImages=[];reviewReferences={};confirmedOpen=false;$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
 function releaseFrames(){for(const f of frames)URL.revokeObjectURL(f.url);frames=[];selected=-1;drag=-1;read=null}
-function move(from,to){if(busy||from===to||!frames[from]||!frames[to])return;frames.splice(to,0,frames.splice(from,1)[0]);selected=-1;if(read)read={...read,readings:frames.map(f=>f.reading)};clearReview();drawFrames()}
+function move(from,to){if(busy||from===to||!frames[from]||!frames[to])return;[frames[from],frames[to]]=[frames[to],frames[from]];selected=-1;if(read)read={...read,readings:frames.map(f=>f.reading)};clearReview();drawFrames()}
 function drawFrames(){
- const list=$('frames');list.replaceChildren();
+ const list=$('frames'),left=list.scrollLeft;list.replaceChildren();
  frames.forEach((f,i)=>{
   const card=el('div');card.className='frame'+(selected===i?' selected':'');
-  const b=el('button');b.type='button';b.className='frame-pick';b.setAttribute('aria-label',(i+1)+'枚目を移動');b.setAttribute('aria-pressed',String(selected===i));b.draggable=true;
+  const b=el('button');b.type='button';b.className='frame-pick';b.setAttribute('aria-label',(i+1)+'枚目を拡大');
   const img=el('img');img.src=f.url;img.alt='スクショ '+(i+1);img.draggable=false;b.append(img,el('span',String(i+1)));card.append(b);
-  b.onclick=()=>{if(busy)return;if(selected<0){selected=i;drawFrames();$('frame-hint').textContent='移動先の画像をタップ'}else if(selected===i){selected=-1;drawFrames()}else move(selected,i)};
-  b.ondragstart=e=>{if(busy){e.preventDefault();return}drag=i;e.dataTransfer.setData('text/plain',String(i));e.dataTransfer.effectAllowed='move'};
-  b.ondragover=e=>{if(!busy&&drag>=0)e.preventDefault()};
-  b.ondrop=e=>{e.preventDefault();if(drag>=0)move(drag,i);drag=-1};b.ondragend=()=>{drag=-1};
-  const zoom=el('button','拡大');zoom.type='button';zoom.className='zoom';zoom.onclick=()=>{$('zoom-image').src=f.url;$('zoom-dialog').showModal()};card.append(zoom);
-  list.append(card);
- });$('frame-hint').textContent=frames.length?'画像をタップして移動先を選択（ドラッグでも移動）':'';controls()
+  b.onclick=()=>{$('zoom-image').src=f.url;$('zoom-dialog').showModal()};
+  const swap=el('button',selected===i?'選択を解除':selected>=0?'ここに入れ替え':'入れ替え');swap.type='button';swap.className='zoom';swap.setAttribute('aria-label',(i+1)+'枚目を入れ替え');swap.setAttribute('aria-pressed',String(selected===i));
+  swap.onclick=()=>{if(busy)return;if(selected===i)selected=-1;else if(selected<0)selected=i;else{move(selected,i);return}drawFrames()};card.append(swap);list.append(card);
+ });list.scrollLeft=left;$('frame-hint').textContent=frames.length?(selected>=0?'入れ替える相手のボタンを押してください':'横にスクロール · 画像タップで拡大'):'';
+ controls()
 }
 $('zoom-close').onclick=()=>{$('zoom-dialog').close();$('zoom-image').removeAttribute('src')};
 function labelPixels(im){
@@ -72,38 +70,70 @@ async function prepareImages(token){
  if(!$('count-wrap').hidden)countPreview();status('');return true;
 }
 async function manifest(signal){const r=await fetch('./catalog/terminal-candidate/manifest.json',{cache:'no-store',signal});if(!r.ok)throw Error('カタログを読み込めません');const m=await r.json();if(m.schema!==1||!m.contentRevision||!Array.isArray(m.activeDexNos))throw Error('カタログが不正です');return m}
-const phases={'asset-load':'認識データを取得中','wasm-init':'認識を準備中','row-alignment':'画像の重複を整理中','attribute-first':'キャラクターを認識中','attribute-probe':'属性を確認中','boundary-range':'属性境界を確認中','boundary-verify':'属性境界を再確認中','initial':'初回照合','range':'前後のキャラクターを照合中','final':'最終確認中'};
-function progress(m){status((phases[m.phase]||'認識中')+(m.element?' / '+m.element+'属性':'')+(Number.isInteger(m.done)?' '+m.done+' / '+m.total:''))}
-function stop(){++generation;controller?.abort();controller=null;worker?.terminate();worker=null;busy=false;for(const f of frames)f.image=null;controls()}
-function sourceThumbnail(slot){
- const q=reviewImages[slot];if(!(q instanceof Uint8Array)||q.length!==106*106*3)return el('span','画像なし');
- const c=el('canvas');c.width=c.height=106;c.className='source-thumb';c.setAttribute('role','img');c.setAttribute('aria-label','個体 '+(slot+1)+' の元画像');
- const ctx=c.getContext('2d'),im=ctx.createImageData(106,106);for(let i=0,j=0;i<q.length;i+=3,j+=4){im.data[j]=q[i];im.data[j+1]=q[i+1];im.data[j+2]=q[i+2];im.data[j+3]=255}ctx.putImageData(im,0,0);return c
+const phases={'asset-load':'認識データを取得中','wasm-init':'認識を準備中','row-alignment':'画像の重複を整理中','attribute-first':'キャラクターを認識中','attribute-probe':'属性を確認中','boundary-range':'属性境界を確認中','boundary-verify':'属性境界を再確認中','initial':'初回照合','range':'前後のキャラクターを照合中','final':'最終確認中','fallback':'属性を再確認中','review-images':'候補画像を準備中'};
+function timeLabel(seconds){return seconds<60?Math.ceil(seconds)+'秒':Math.ceil(seconds/60)+'分'}
+function drawProgress(){
+ const elapsed=Math.max(0,(performance.now()-startedAt)/1000),p=progressValue;
+ $('elapsed').textContent='経過 '+timeLabel(elapsed);
+ $('progress-percent').textContent=p===null?'計測中':Math.floor(p*100)+'%（目安）';
+ $('progress-fill').style.width=p===null?'28%':(p*100)+'%';
+ $('progress-track').classList.toggle('indeterminate',p===null);
+ $('eta').textContent=p!==null&&p>=.12&&p<1&&elapsed>=4?'残り 約'+timeLabel(elapsed*(1-p)/p):p===1?'完了':'残り時間を計算中';
 }
-const name=n=>report?.reviewLabels?.[n]?.name||'No. '+n;
-function character(n){return n===null?'不明':report?.reviewLabels?.[n]?.name?name(n)+'（No. '+n+'）':'No. '+n}
+function beginProgress(){startedAt=performance.now();progressValue=null;$('progress-panel').hidden=false;$('progress-panel').classList.add('running');clearInterval(progressTimer);progressTimer=setInterval(drawProgress,1000);drawProgress()}
+function endProgress(ok=false){clearInterval(progressTimer);progressTimer=null;$('progress-panel').classList.remove('running');if(ok){progressValue=1;drawProgress()}else $('progress-panel').hidden=true}
+function progress(m){
+ status((phases[m.phase]||'認識中')+(m.element?' / '+m.element+'属性':'')+(Number.isInteger(m.done)?' '+m.done+' / '+m.total:''));
+ if(m.phase==='fallback'){startedAt=performance.now();progressValue=null}
+ else if(Number.isFinite(m.overall))progressValue=Math.max(progressValue??0,Math.min(.99,m.overall));
+ else if(m.phase==='attribute-probe'&&Number.isFinite(m.done)&&m.total){const k=['火','水','木','光','闇'].indexOf(m.element);progressValue=.08+.34*(Math.max(0,k)+m.done/m.total)/5}
+ else if(m.phase==='review-images'&&m.total)progressValue=.94+.05*m.done/m.total;
+ drawProgress()
+}
+function stop(){endProgress();++generation;controller?.abort();controller=null;worker?.terminate();worker=null;busy=false;for(const f of frames)f.image=null;controls()}
+function thumbnail(q,size,cls,alt){
+ if(!(q instanceof Uint8Array)||q.length!==size*size*3){const empty=el('span','画像なし');empty.className='missing-thumb';return empty}
+ const c=el('canvas');c.width=c.height=size;c.className=cls;c.setAttribute('role','img');c.setAttribute('aria-label',alt);
+ const ctx=c.getContext('2d'),im=ctx.createImageData(size,size);for(let i=0,j=0;i<q.length;i+=3,j+=4){im.data[j]=q[i];im.data[j+1]=q[i+1];im.data[j+2]=q[i+2];im.data[j+3]=255}ctx.putImageData(im,0,0);return c
+}
+const sourceThumbnail=slot=>thumbnail(reviewImages[slot],106,'source-thumb','スクショのキャラクター');
+const referenceThumbnail=n=>thumbnail(reviewReferences[n],64,'reference-thumb','候補キャラクターの画像');
+const name=n=>report?.reviewLabels?.[n]?.name||'名称不明';
+function identity(n){const box=el('div');box.className='identity';box.append(el('strong',n===null?'候補なし':name(n)));if(n!==null){const no=el('small','No. '+n);no.className='dex';box.append(no)}return box}
+function reason(slot){
+ const r=report.results[slot],rs=r?.reasons||[];
+ if(rs.some(s=>s.includes('occluded')))return '画像が重なっていて読み取れません';
+ if(rs.some(s=>s.includes('attribute')||s.includes('boundary')))return '属性または境界を特定できません';
+ if(rs.some(s=>s.includes('order')||s.includes('range_image')))return '前後の並び順と認識結果が一致しません';
+ if(rs.some(s=>s.includes('disagreement')))return '初回と最終確認の候補が一致しません';
+ if(rs.some(s=>s.includes('ambiguous')))return '似たキャラとの一致度の差が不足';
+ if(rs.some(s=>s.includes('weak')))return '画像の一致度が不足';
+ return '認識結果を確認してください'
+}
+function compareCard(x){
+ const section=el('section');section.className='result-card';
+ const recognition=!x.recognitionAudited,heading=el('p',recognition?reason(x.slot):x.choices.length>1?'進化先を選択':'登録先を特定できません');heading.className='review-reason';section.append(heading);
+ const comparison=el('div');comparison.className='comparison';
+ const original=el('div');original.className='compare-side';original.append(el('small','スクショ'),sourceThumbnail(x.slot));comparison.append(original);
+ const candidate=el('div');candidate.className='compare-side candidate';candidate.append(el('small','認識候補'),x.sourceDexNo===null?el('span','候補なし'):referenceThumbnail(x.sourceDexNo),identity(x.sourceDexNo));comparison.append(candidate);section.append(comparison);
+ if(x.choices.length>1){const label=el('p','進化先');label.className='review-reason';section.append(label);const choices=el('div');choices.className='choices';
+  for(const n of x.choices){const b=el('button');b.type='button';b.className='choice';b.append(referenceThumbnail(n),identity(n));b.setAttribute('aria-pressed',String(x.target===n));b.onclick=()=>{plan=api.change(plan,x.slot,x.recognitionAudited?'choose':'select',n);render()};choices.append(b)}section.append(choices)}
+ else if(x.target!==null&&x.target!==x.sourceDexNo){const target=el('div');target.className='target-row';target.append(el('small','登録先'),referenceThumbnail(x.target),identity(x.target));section.append(target)}
+ if(recognition&&x.target!==null){const b=el('button','候補と一致している');b.type='button';b.className='confirm-candidate';b.onclick=()=>{plan=api.change(plan,x.slot,'confirm');render()};section.append(b)}
+ if(recognition){const hint=el('small','一致しない場合は確認せず、そのままにしてください。');hint.className='review-hint';section.append(hint)}
+ return section
+}
 function render(){
  const s=api.summary(plan),branch=plan.slots.filter(x=>!x.excluded&&!x.confirmed&&x.recognitionAudited&&x.choices.length>1).length,uncertain=s.pending-branch;
- $('stats').textContent='全 '+s.total+' 体 / 確定 '+s.ready+' / 進化先選択 '+branch+' / 要認識確認 '+uncertain+' / 除外 '+s.excluded;
+ $('stats').textContent='全 '+s.total+' 体 / 確定 '+s.ready+' / 進化先選択 '+branch+' / 要認識確認 '+uncertain;
  $('preview').disabled=!s.canProceed;$('output').hidden=true;
- const frag=document.createDocumentFragment(),sections=[['確認が必要',x=>!x.confirmed&&!x.excluded],['確定済み',x=>x.confirmed&&!x.excluded],['除外済み',x=>x.excluded]];
- for(const [heading,filter] of sections){
-  const items=plan.slots.filter(filter);if(!items.length||($('pending').checked&&heading!=='確認が必要'))continue;
-  const group=el('div');group.className='result-group';group.append(el('h3',heading+' · '+items.length+'体'));
-  for(const x of items){
-   const section=el('section');section.className='result-card';const line=el('div');line.className='row';line.append(sourceThumbnail(x.slot));const detail=el('div');detail.className='grow';detail.append(el('strong','#'+(x.slot+1)+' '+character(x.sourceDexNo)));
-   if(x.target!==null&&x.target!==x.sourceDexNo)detail.append(el('small','登録先：'+character(x.target)));
-   const hint=x.excluded?'除外中':x.confirmed?'確定':!x.recognitionAudited?'認識結果を確認してください':x.choices.length>1?'進化先を選択':'登録先を特定できません';
-   detail.append(el('small',hint));line.append(detail);section.append(line);
-   if(!x.excluded&&!x.confirmed){
-    if(x.choices.length>1){const choices=el('div');choices.className='choices';for(const n of x.choices){const b=el('button',character(n));b.type='button';b.setAttribute('aria-pressed',String(x.target===n));b.onclick=()=>{plan=api.change(plan,x.slot,x.recognitionAudited?'choose':'select',n);render()};choices.append(b)}section.append(choices)}
-    if(!x.recognitionAudited&&x.target!==null){const b=el('button','このキャラで合っている');b.type='button';b.onclick=()=>{plan=api.change(plan,x.slot,'confirm');render()};section.append(b)}
-   }
-   if(x.excluded){const b=el('button','戻す');b.onclick=()=>{plan=api.change(plan,x.slot,'restore');render()};section.append(b)}
-   else if(!x.confirmed){const b=el('button','除外');b.className='quiet';b.onclick=()=>{plan=api.change(plan,x.slot,'exclude',true);render()};section.append(b)}
-   group.append(section)
-  }frag.append(group)
- }$('rows').replaceChildren(frag)
+ const frag=document.createDocumentFragment();
+ const pending=plan.slots.filter(x=>!x.confirmed&&!x.excluded);
+ if(pending.length){const group=el('div');group.className='result-group pending-group';group.append(el('h3','確認が必要 · '+pending.length+'体'));for(const x of pending)group.append(compareCard(x));frag.append(group)}
+ const ready=plan.slots.filter(x=>x.confirmed&&!x.excluded);
+ if(ready.length){const details=el('details');details.className='confirmed';details.open=confirmedOpen;details.ontoggle=()=>{confirmedOpen=details.open};details.append(el('summary','確定済み · '+ready.length+'体'));const grid=el('div');grid.className='confirmed-grid';
+  for(const x of ready){const card=el('div');card.className='confirmed-card';card.append(sourceThumbnail(x.slot),identity(x.target));grid.append(card)}details.append(grid);frag.append(details)}
+ $('rows').replaceChildren(frag)
 }
 $('files').onchange=async()=>{
  if(busy)return;const token=++generation;clearReview();releaseFrames();$('error').textContent='';$('count').value='';$('count-wrap').hidden=true;$('count-status').textContent='';
@@ -114,8 +144,8 @@ $('files').onchange=async()=>{
 $('count').oninput=()=>{clearReview();controls()};
 $('cancel').onclick=()=>{stop();clearReview();status('中止しました')};
 $('run').onclick=async()=>{
- if(busy||$('run').disabled)return;const token=++generation,started=performance.now();busy=true;controller=new AbortController();clearReview();$('error').textContent='';controls();
- const finish=()=>{if(token!==generation)return;worker?.terminate();worker=null;controller=null;busy=false;controls()};
+ if(busy||$('run').disabled)return;const token=++generation,started=performance.now();busy=true;beginProgress();controller=new AbortController();clearReview();$('error').textContent='';controls();
+ const finish=()=>{if(token!==generation)return;worker?.terminate();worker=null;controller=null;busy=false;controls();if(progressValue!==1)endProgress()};
  try{
   const manual=read.count===null?Number($('count').value):null;
   const count=read.count??manual;
@@ -127,13 +157,13 @@ $('run').onclick=async()=>{
   worker.onmessage=({data:r})=>{if(token!==generation||r.id!==token)return;
    if(r.type==='progress'){progress(r);return}
    if(r.type==='error'){$('error').textContent=({'incomplete row coverage':'画像が足りないか、総個体数が違います。先頭・末尾まで確認してください。','no full-row overlap':'隣り合う画像に同じ横一列がありません。画像の順序を確認してください。','ambiguous row overlap':'画像の重複位置が不明です。順序を確認してください。','weak or ambiguous row phase':'キャラクターの行を判別できませんでした。'})[r.message]||r.message;status('認識停止');finish();return}
-   if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);reviewImages=Array.isArray(r.reviewImages)&&r.reviewImages.length===count?r.reviewImages:[];report={...r.report,countEvidence:read,clientElapsedMs:performance.now()-started};$('review').hidden=false;$('pending').checked=false;render();status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒');$('review').scrollIntoView({behavior:'smooth',block:'start'})}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
+   if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);reviewImages=Array.isArray(r.reviewImages)&&r.reviewImages.length===count?r.reviewImages:[];reviewReferences=r.reviewReferences&&typeof r.reviewReferences==='object'?r.reviewReferences:{};report={...r.report,countEvidence:read,clientElapsedMs:performance.now()-started};$('review').hidden=false;render();endProgress(true);status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒');$('review').scrollIntoView({behavior:'smooth',block:'start'})}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
   };
   status('認識を開始');
   worker.postMessage({id:token,type:'run-screenshots',reviewImages:true,revision:m.contentRevision,count,strategy:'attribute-first',geometry,occlusions:frames.map(f=>[reader.occlusion(f.reading)]),images},images.map(im=>im.rgb.buffer));for(const f of frames)f.image=null;
  }catch(e){if(token===generation){$('error').textContent=e.message;status('認識停止');finish()}}
 };
-$('pending').onchange=()=>{if(plan)render()};
+
 $('preview').onclick=()=>{if(!plan)return;const s=api.summary(plan);if(!s.canProceed)return;$('output').textContent=Object.entries(s.counts).map(([n,c])=>name(n)+' × '+c).join('\n');$('output').hidden=false};
 $('export').onclick=()=>{if(!report)return;const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'}));a.href=url;a.download='nuvell-recognition-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 controls();
