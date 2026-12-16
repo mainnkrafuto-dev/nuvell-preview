@@ -31,6 +31,26 @@ static void fft1(Complex*a,int stride,int inverse){
 #ifdef __wasm_simd128__
 // Two complex butterflies across adjacent columns in parallel. All
 // operations and per-lane rounding follow the scalar butterfly.
+// Pair contiguous row butterflies too. Twiddle factors are different
+// for the two lanes; keep the same scalar multiplication/addition order.
+static void fft_row2(Complex*a,int inv){
+ for(int i=0;i<N;i++){int j=rev[i];if(i<j){Complex t=a[i];a[i]=a[j];a[j]=t;}}
+ for(int n=2;n<=N;n*=2){int half=n/2,step=N/n;
+  for(int i=0;i<N;i+=n){
+   if(half==1){Complex u=a[i],v=a[i+1];float r=cr[0],im=inv?-ci[0]:ci[0];float x=v.re*r-v.im*im,y=v.re*im+v.im*r;a[i]=(Complex){u.re+x,u.im+y};a[i+1]=(Complex){u.re-x,u.im-y};continue;}
+   for(int j=0;j<half;j+=2){
+    Complex *lo=a+i+j,*hi=lo+half;
+    v128_t u=wasm_v128_load(lo),v=wasm_v128_load(hi);
+    float r0=cr[j*step],r1=cr[(j+1)*step],i0=inv?-ci[j*step]:ci[j*step],i1=inv?-ci[(j+1)*step]:ci[(j+1)*step];
+    v128_t swap=wasm_i32x4_shuffle(v,v,1,0,3,2);
+    v128_t re=wasm_f32x4_mul(v,wasm_f32x4_make(r0,r0,r1,r1));
+    v128_t cross=wasm_f32x4_mul(swap,wasm_f32x4_make(-i0,i0,-i1,i1));
+    v128_t z=wasm_f32x4_add(re,cross);
+    wasm_v128_store(lo,wasm_f32x4_add(u,z));wasm_v128_store(hi,wasm_f32x4_sub(u,z));
+   }
+  }
+ }
+}
 static void fft_columns2(Complex*a,int inv){
  for(int x=0;x<N;x+=2){
   for(int i=0;i<N;i++){int j=rev[i];if(i<j){
@@ -53,10 +73,11 @@ static void fft_columns2(Complex*a,int inv){
 }
 #endif
 static void fft2(Complex*a,int inv){
- for(int y=0;y<N;y++)fft1(a+y*N,1,inv);
-#ifdef __wasm_simd128__
+ #ifdef __wasm_simd128__
+ for(int y=0;y<N;y++)fft_row2(a+y*N,inv);
  fft_columns2(a,inv);
 #else
+ for(int y=0;y<N;y++)fft1(a+y*N,1,inv);
  for(int x=0;x<N;x++)fft1(a+x,N,inv);
 #endif
 }
