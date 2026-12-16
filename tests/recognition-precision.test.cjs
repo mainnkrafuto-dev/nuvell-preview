@@ -78,7 +78,7 @@ require('../recognition-precision.js');
   for(let pass=0;pass<2;pass++)for(let j=0;j<refs.length;j++)for(let k=0;k<modes.length;k++)assert.equal(NuvellRecognitionPrecision.score(cv,q,refs[j],modes[k]),baseline[i][j][k]);
   for(const r of refs){const mask=NuvellRecognitionPrecision.backgroundMask(r);if(mask){const one=NuvellRecognitionPrecision.scoreBackground(cv,q,r,'verify',mask),two=NuvellRecognitionPrecision.scoreBackground(cv,q,r,'verify',mask);assert.equal(one,two)}}
  }}finally{NuvellRecognitionPrecision.endBatch()}
- assert.ok(cacheStats.patchHits>0&&cacheStats.alignmentHits>0);assert.equal(cacheStats.patchBuilds,probes.length*3);assert.ok(cacheStats.templateReusedAcrossModes>0);assert.ok(cacheStats.patchByteMatches>0);assert.ok(cacheStats.preferredBand.verify.comparisons>0);
+ assert.ok(cacheStats.patchHits>0&&cacheStats.alignmentHits>0);assert.ok(cacheStats.packedReferenceCopies>0&&cacheStats.packedCanvasCopies>0);assert.equal(cacheStats.patchBuilds,probes.length*3);assert.ok(cacheStats.templateReusedAcrossModes>0);assert.ok(cacheStats.patchByteMatches>0);assert.ok(cacheStats.preferredBand.verify.comparisons>0);
  console.log('Batch precision exact parity:',JSON.stringify(cacheStats));
  const dupStats=NuvellRecognitionPrecision.beginBatch(cv,new WeakSet([probes[0].q]));
  try{for(let pass=0;pass<2;pass++)for(let j=0;j<probes[0].refs.length;j++)for(let k=0;k<modes.length;k++)assert.equal(NuvellRecognitionPrecision.score(cv,probes[0].q,probes[0].refs[j],modes[k]),baseline[0][j][k]);assert.equal(dupStats.scoreCacheHits,probes[0].refs.length*modes.length)}finally{NuvellRecognitionPrecision.endBatch()}
