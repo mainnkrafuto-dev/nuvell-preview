@@ -60,6 +60,53 @@ module.exports=async function shadow(cv,fixtures){
     }
    }finally{for(const m of mats)m.delete();patch.delete();q.delete()}
   }
+  // Compare the actual final RGB scorer, not merely the NCC peak maps.
+  // Instantiate an isolated copy of the exact production source; replace
+  // just the two OpenCV alignment calls with a shadow provider. The worker
+  // never loads this code or its WASM.
+  if(variant==='simd'){
+   const source=fs.readFileSync(path.join(__dirname,'../recognition-precision.js'),'utf8');
+   const old="operation='matchTemplate:'+i;cv.matchTemplate(canvas,scaled,match,cv.TM_CCOEFF_NORMED);\n    operation='minMaxLoc:'+i;const m=cv.minMaxLoc(match);";
+   if(source.split(old).length!==2)throw Error('shadow scorer integration marker changed');
+   const state={reference:null,slots:new WeakMap(),owners:Array(16).fill(null),next:0},shadowMetrics={scores:0,maxScoreError:0,thresholdChanges:0,winnerChanges:0,marginGateChanges:0,backgroundScores:0,backgroundNullChanges:0,maxBackgroundError:0,fftCalls:0,referencePrepares:0,templatePrepares:0};
+   function shadowPeak(canvas,scaled){
+    const bytes=canvas.data;
+    if(bytes.length!==104*104*3)throw Error('shadow requires packed canvas');
+    if(!state.reference||bytes.some((v,i)=>v!==state.reference[i])){
+     state.reference=Uint8Array.from(bytes);copy(e.ref_ptr(),bytes);e.prepare_ref();shadowMetrics.referencePrepares++;
+    }
+    let slot=state.slots.get(scaled);
+    if(slot===undefined||state.owners[slot]?.deref()!==scaled){
+     slot=state.next++%16;state.slots.set(scaled,slot);state.owners[slot]=new WeakRef(scaled);
+     copy(e.tpl_ptr(),scaled.data);if(!e.prepare_tpl(slot,scaled.cols,scaled.rows))throw Error('shadow template prepare failed');shadowMetrics.templatePrepares++;
+    }
+    const n=e.match(slot),a=new Float32Array(mem,e.out_ptr(),n),width=105-scaled.cols;let best=-Infinity,idx=0;
+    for(let i=0;i<n;i++)if(a[i]>best){best=a[i];idx=i}
+    if(!Number.isFinite(best))throw Error('nonfinite shadow peak');shadowMetrics.fftCalls++;
+    return {maxVal:best,maxLoc:{x:idx%width,y:Math.floor(idx/width)}};
+   }
+   const isolated={};new Function('globalThis','performance','shadowPeak',source.replace(old,'const m=shadowPeak(canvas,scaled);'))(isolated,performance,shadowPeak);
+   const base=globalThis.NuvellRecognitionPrecision,experimental=isolated.NuvellRecognitionPrecision;
+   const summarize=rs=>{const rank=rs.slice().sort((a,b)=>b.score-a.score||a.dexNo-b.dexNo);return {winner:rank[0]?.dexNo,pass:rank.length>=2&&rank[0].score>=.85&&rank[0].score-rank[1].score>=.12}};
+   base.beginBatch(cv);experimental.beginBatch(cv);
+   try{
+    for(const f of fixtures){
+     const q=Uint8Array.from(f.query),refs=f.references.map(r=>({dexNo:r.dexNo,rgb:Uint8Array.from(r.rgb)}));
+     for(const [mode] of modes){
+      const before=[],after=[];
+      for(const ref of refs){
+       const a=base.score(cv,q,ref.rgb,mode),b=experimental.score(cv,q,ref.rgb,mode);
+       before.push({dexNo:ref.dexNo,score:a});after.push({dexNo:ref.dexNo,score:b});
+       shadowMetrics.scores++;shadowMetrics.maxScoreError=Math.max(shadowMetrics.maxScoreError,Math.abs(a-b));if((a>=.85)!==(b>=.85))shadowMetrics.thresholdChanges++;
+       const mask=base.backgroundMask(ref.rgb);
+       if(mask){const x=base.scoreBackground(cv,q,ref.rgb,mode,mask),y=experimental.scoreBackground(cv,q,ref.rgb,mode,mask);shadowMetrics.backgroundScores++;if((x===null)!==(y===null))shadowMetrics.backgroundNullChanges++;else if(x!==null)shadowMetrics.maxBackgroundError=Math.max(shadowMetrics.maxBackgroundError,Math.abs(x-y))}
+      }
+      const a=summarize(before),b=summarize(after);if(a.winner!==b.winner)shadowMetrics.winnerChanges++;if(a.pass!==b.pass)shadowMetrics.marginGateChanges++;
+     }
+    }
+   }finally{experimental.endBatch();base.endBatch()}
+   console.log('FFT final precision shadow:',JSON.stringify(shadowMetrics));
+  }
   // Shadow comparison is diagnostic. Mismatch is a blocker to adoption,
   // not permission to silently accept altered production scores.
   console.log('FFT alignment shadow:',JSON.stringify(metrics));
