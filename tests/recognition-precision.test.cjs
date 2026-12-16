@@ -71,5 +71,7 @@ require('../recognition-precision.js');
  }}finally{NuvellRecognitionPrecision.endBatch()}
  assert.ok(cacheStats.patchHits>0&&cacheStats.alignmentHits>0);assert.equal(cacheStats.patchBuilds,probes.length*3);
  console.log('Batch precision exact parity:',JSON.stringify(cacheStats));
+ const dupStats=NuvellRecognitionPrecision.beginBatch(cv,new WeakSet([probes[0].q]));
+ try{for(let pass=0;pass<2;pass++)for(let j=0;j<probes[0].refs.length;j++)for(let k=0;k<modes.length;k++)assert.equal(NuvellRecognitionPrecision.score(cv,probes[0].q,probes[0].refs[j],modes[k]),baseline[0][j][k]);assert.equal(dupStats.scoreCacheHits,probes[0].refs.length*modes.length)}finally{NuvellRecognitionPrecision.endBatch()}
  console.log('Precision parity:',fixtures.length,'pairs x modes:',compared,'max score error:',max);
 })().catch(e=>{console.error(e);process.exitCode=1});

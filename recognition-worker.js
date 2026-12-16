@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-1','recognition-precision.js?v=engine-metrics-1','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js?v=frame-motion-3','recognition-staged.js?v=frame-motion-3','recognition-rows.js?v=frame-motion-3');
+importScripts('recognition-coarse.js?v=engine-metrics-2','recognition-precision.js?v=engine-metrics-2','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js?v=frame-motion-3','recognition-staged.js?v=frame-motion-3','recognition-rows.js?v=frame-motion-3');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -36,6 +36,13 @@ async function opencv(release){
  })();
  return cvPromise;
 }
+// Share computation, never physical slot identities. Sampled hash only
+// selects a bucket; every reuse requires full byte equality.
+function canonicalize(crops){const buckets=new Map(),duplicates=new WeakSet();let reused=0,bytes=0;
+ for(let i=0;i<crops.length;i++){const q=crops[i];if(!q)continue;let hash=2166136261;for(let j=0;j<q.length;j+=16)hash=Math.imul(hash^q[j],16777619)>>>0;
+  const bucket=buckets.get(hash)??[];let same=null;for(const a of bucket){if(a.length!==q.length)continue;let equal=true;for(let j=0;j<q.length;j++)if(q[j]!==a[j]){equal=false;break}if(equal){same=a;break}}
+  if(same){crops[i]=same;duplicates.add(same);reused++;bytes+=q.byteLength}else if(bucket.length<8){bucket.push(q);buckets.set(hash,bucket)}
+ }return {duplicates,reused,bytes}}
 self.onmessage=async({data:m})=>{
  const id=m?.id,started=performance.now();
  if(busy){self.postMessage({id,type:'error',message:'recognition worker busy'});return}
@@ -65,7 +72,7 @@ self.onmessage=async({data:m})=>{
     crops=m.crops.map(q=>q===null?null:new Uint8Array(q));
     observations=m.observations?.map(a=>a.map(q=>new Uint8Array(q)));
    }
-   const rowMs=performance.now()-rowStart,recognitionStart=performance.now(),precisionStats=NuvellRecognitionPrecision.beginBatch(cv),coarseStats=NuvellRecognitionCoarse.beginBatch();
+   const rowMs=performance.now()-rowStart,recognitionStart=performance.now(),dedupStart=performance.now(),dedup=canonicalize(crops),dedupMs=performance.now()-dedupStart,precisionStats=NuvellRecognitionPrecision.beginBatch(cv,dedup.duplicates),coarseStats=NuvellRecognitionCoarse.beginBatch(dedup.duplicates);
    const strategy=m.strategy??'attribute-first';
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
@@ -119,7 +126,7 @@ self.onmessage=async({data:m})=>{
     }
     for(const n of wanted)if(!reviewReferences[n]&&!missingReferenceImages.includes(n))missingReferenceImages.push(n)
    }
-   const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
+   const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,exactCropReuse:{ms:dedupMs,duplicateSlots:dedup.reused,logicalBytesShared:dedup.bytes},precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
    const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics,reviewLabels,missingReferenceImages}};
    if(m.type==='run-screenshots'&&m.reviewImages===true){
     result.reviewImages=crops;result.reviewReferences=reviewReferences;

@@ -17,5 +17,8 @@ for(const t of tests){
  assert.ok(rgb.every(x=>rows.some(r=>r.dexNo===x.dexNo)));
  const bad=bytes.slice();bad[0]^=1;await assert.rejects(api.verifiedGallery(manifest,t.element,rows,bad));
 }
+const t=tests[0],shard=manifest.shards.find(s=>s.key===elements[t.element]+'-gacha'),rows=JSON.parse(fs.readFileSync(path.join(root,shard.metadata))),bytes=new Uint8Array(fs.readFileSync(path.join(root,shard.features))),g=await api.verifiedGallery(manifest,t.element,rows,bytes),q=Uint8Array.from(t.rgb);
+const baseline=api.rankFeatures(g,api.variants(g.rect).map(rect=>api.resizeCrop(q,t.width,t.height,rect)),g.refs.length);
+const stats=api.beginBatch(new WeakSet([q]));try{assert.deepEqual(api.rankRGB(g,q,t.width,t.height,30),baseline.slice(0,30));assert.deepEqual(api.rankRGB(g,q,t.width,t.height,g.refs.length),baseline);assert.ok(stats.horizontalHits>0);if(t.width===106&&t.height===106)assert.equal(stats.rankCacheHits,1)}finally{api.endBatch()}
 console.log('Browser coarse parity:',tests.length,'max direct score error:',max,'minimum RGB top30 overlap:',minOverlap);
 })().catch(e=>{console.error(e);process.exitCode=1});

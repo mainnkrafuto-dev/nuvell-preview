@@ -70,9 +70,9 @@ function clearQuery(){
  for(const mats of batch.patches.values())for(const m of mats)m.delete();
  batch.patches.clear();batch.hypotheses=new WeakMap();batch.query=null;
 }
-function beginBatch(cv){
+function beginBatch(cv,duplicates=null){
  endBatch();
- batch={cv,query:null,patches:new Map(),hypotheses:new WeakMap(),scratch:null,stats:{patchBuilds:0,patchHits:0,alignmentBuilds:0,alignmentHits:0,skippedRemaps:0,scratchBuilds:0,scratchHits:0,patchMs:0,alignmentMs:0,templateCalls:0,remapCalls:0,remapMs:0,scoreMs:0,modes:{tile:{calls:0,ms:0},verify:{calls:0,ms:0},retry:{calls:0,ms:0}},backgroundCalls:0,backgroundMs:0,tileStrongAlignment:{count:0,scaleX:{},scaleY:{},offsetX:{},offsetY:{}}}};
+ batch={cv,query:null,patches:new Map(),hypotheses:new WeakMap(),scratch:null,duplicates,scoreCache:new WeakMap(),stats:{patchBuilds:0,patchHits:0,alignmentBuilds:0,alignmentHits:0,skippedRemaps:0,scratchBuilds:0,scratchHits:0,scoreCacheHits:0,scoreCacheEntries:0,patchMs:0,alignmentMs:0,templateCalls:0,remapCalls:0,remapMs:0,scoreMs:0,modes:{tile:{calls:0,ms:0},verify:{calls:0,ms:0},retry:{calls:0,ms:0}},backgroundCalls:0,backgroundMs:0,tileStrongAlignment:{count:0,scaleX:{},scaleY:{},offsetX:{},offsetY:{}}}};
  return batch.stats
 }
 function endBatch(){if(batch){const old=batch;try{clearQuery()}finally{try{for(const m of old.scratch?.mats??[])m.delete()}finally{batch=null}}}}
@@ -101,6 +101,9 @@ function patchesFor(cv,query,mode,x0,y0,pw,ph,step,end){
 function score(cv,query,reference,mode,background=null){
  if(!(query instanceof Uint8Array)||query.length!==106*106*3||!(reference instanceof Uint8Array)||reference.length!==120*120*3)throw Error('invalid precision dimensions');
  if(!['tile','verify','retry'].includes(mode))throw Error('invalid precision mode');
+ // Only exact duplicate queries and immutable batch reference buffers.
+ const reusable=!background&&batch?.cv===cv&&batch.duplicates?.has(query);let cache=null,scoreKey=null;
+ if(reusable){let refs=batch.scoreCache.get(query);cache=refs?.get(reference.buffer);scoreKey=reference.byteOffset+':'+mode;if(cache?.has(scoreKey)){batch.stats.scoreCacheHits++;return cache.get(scoreKey)}if(batch.stats.scoreCacheEntries<32768&&!cache){if(!refs){refs=new WeakMap();batch.scoreCache.set(query,refs)}cache=new Map();refs.set(reference.buffer,cache)}}
  const tile=mode==='tile',weak=mode==='retry',x0=tile?30:36,y0=tile?20:30,pw=tile?48:45,ph=tile?45:31;
  const step=mode==='verify'?.08:.04,end=tile?1.361:1.401,owned=[];
  const centralIndices=background?Array.from({length:pw*ph},(_,i)=>(y0+Math.floor(i/pw))*W+x0+i%pw):null;
@@ -167,6 +170,7 @@ function score(cv,query,reference,mode,background=null){
   }
   if(!Number.isFinite(best))throw Error('nonfinite precision score');
   if(stats&&tile&&!background&&best>=.85&&bestHyp)recordAlignment(stats,bestHyp,pw,ph,x0,y0);
+  if(cache&&stats.scoreCacheEntries<32768){cache.set(scoreKey,best);stats.scoreCacheEntries++}
   return background&&best===-2?null:best;
  }finally{for(let i=owned.length-1;i>=0;i--)owned[i].delete();if(stats){const elapsed=performance.now()-start;stats.scoreMs+=elapsed;stats.modes[mode].ms+=elapsed;if(background)stats.backgroundMs+=elapsed}}
 }

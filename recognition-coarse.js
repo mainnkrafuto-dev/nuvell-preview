@@ -19,18 +19,23 @@ function weights(start,end,size){
  }return out;
 }
 // Geometry-only coefficients: independent of the player image. Bounded per worker.
-const plans=new Map();let metrics=null;
-function beginBatch(){plans.clear();metrics={rankCalls:0,rankMs:0,featureMs:0,variants:0,referenceVariantPairs:0,planBuilds:0,planHits:0};return metrics}
-function endBatch(){plans.clear();metrics=null}
-function resizeCrop(rgb,width,height,rect){
+const plans=new Map();let metrics=null,repeated=null,rankCache=null;
+const rankBudget=8*1024*1024;
+function beginBatch(duplicates=null){plans.clear();repeated=duplicates;rankCache=new WeakMap();metrics={rankCalls:0,rankMs:0,featureMs:0,variants:0,referenceVariantPairs:0,planBuilds:0,planHits:0,horizontalBuilds:0,horizontalHits:0,rankCacheHits:0,rankCacheBytes:0};return metrics}
+function endBatch(){plans.clear();metrics=null;repeated=null;rankCache=null}
+function resizeCrop(rgb,width,height,rect,horizontal=null){
  if(!(rgb instanceof Uint8Array)||rgb.length!==width*height*3||!Number.isInteger(width)||!Number.isInteger(height)||width<32||height<32)throw Error('invalid RGB crop');
  const [x0,y0,x1,y1]=rect.map((x,i)=>round(x*(i%2?height:width)));
  if(x1<=x0||y1<=y0)throw Error('empty feature crop');
  const key=[x0,y0,x1,y1].join(':');let plan=plans.get(key);
  if(!plan){plan={wx:weights(x0,x1,12),wy:weights(y0,y1,12)};if(plans.size>=256)plans.delete(plans.keys().next().value);plans.set(key,plan);if(metrics)metrics.planBuilds++}else if(metrics)metrics.planHits++;
- const {wx,wy}=plan,tmp=new Uint8Array((y1-y0)*36),out=new Uint8Array(432);
- for(let y=y0;y<y1;y++)for(let x=0;x<12;x++)for(let c=0;c<3;c++){let v=0;for(const [j,a] of wx[x])v+=rgb[(y*width+j)*3+c]*a;tmp[(y-y0)*36+x*3+c]=Math.round(v)}
- for(let y=0;y<12;y++)for(let x=0;x<36;x++){let v=0;for(const [j,a] of wy[y])v+=tmp[(j-y0)*36+x]*a;out[y*36+x]=Math.round(v)}
+ const {wx,wy}=plan,out=new Uint8Array(432),keyX=x0+':'+x1;
+ let h=horizontal?.get(keyX);
+ if(!h){const start=horizontal?0:y0,end=horizontal?height:y1,tmp=new Uint8Array((end-start)*36);
+  for(let y=start;y<end;y++)for(let x=0;x<12;x++)for(let c=0;c<3;c++){let v=0;for(const [j,a] of wx[x])v+=rgb[(y*width+j)*3+c]*a;tmp[(y-start)*36+x*3+c]=Math.round(v)}
+  h={start,tmp};if(horizontal){horizontal.set(keyX,h);if(metrics)metrics.horizontalBuilds++}
+ }else if(metrics)metrics.horizontalHits++;
+ for(let y=0;y<12;y++)for(let x=0;x<36;x++){let v=0;for(const [j,a] of wy[y])v+=h.tmp[(j-h.start)*36+x]*a;out[y*36+x]=Math.round(v)}
  return out;
 }
 function vector(data,mask){
@@ -74,6 +79,15 @@ function rankFeatures(gallery,features,limit=30){
   }return {dexNo:ref.dexNo,coarse:best}
  });return out.sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,limit);
 }
-function rankRGB(gallery,rgb,w,h,limit=30){const t=metrics?performance.now():0,features=variants(gallery.rect).map(v=>resizeCrop(rgb,w,h,v)),middle=metrics?performance.now():0;const result=rankFeatures(gallery,features,limit);if(metrics){metrics.rankCalls++;metrics.variants+=features.length;metrics.referenceVariantPairs+=features.length*gallery.refs.length;metrics.featureMs+=middle-t;metrics.rankMs+=performance.now()-middle}return result}
+function rankRGB(gallery,rgb,w,h,limit=30){
+ if(!Number.isInteger(limit)||limit<1)throw Error('invalid feature query');
+ const reusable=metrics&&w===106&&h===106&&repeated?.has(rgb);let entries=reusable?rankCache.get(gallery):null,cached=entries?.get(rgb);
+ if(cached){metrics.rankCacheHits++;return Array.from(cached.dexNos.subarray(0,limit),(dexNo,i)=>({dexNo,coarse:cached.scores[i]}))}
+ const t=metrics?performance.now():0,horizontal=new Map(),features=variants(gallery.rect).map(v=>resizeCrop(rgb,w,h,v,horizontal)),middle=metrics?performance.now():0;
+ const bytes=gallery.refs.length*16,save=reusable&&metrics.rankCacheBytes+bytes<=rankBudget;
+ const result=rankFeatures(gallery,features,save?gallery.refs.length:limit);
+ if(metrics){metrics.rankCalls++;metrics.variants+=features.length;metrics.referenceVariantPairs+=features.length*gallery.refs.length;metrics.featureMs+=middle-t;metrics.rankMs+=performance.now()-middle}
+ if(save){if(!entries){entries=new WeakMap();rankCache.set(gallery,entries)}entries.set(rgb,{dexNos:Float64Array.from(result,x=>x.dexNo),scores:Float64Array.from(result,x=>x.coarse)});metrics.rankCacheBytes+=bytes;return result.slice(0,limit)}return result
+}
 root.NuvellRecognitionCoarse=Object.freeze({variants,resizeCrop,createGallery,verifiedGallery,rankFeatures,rankRGB,beginBatch,endBatch});
 })(globalThis);
