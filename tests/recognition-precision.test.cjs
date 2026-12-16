@@ -104,12 +104,37 @@ require('../recognition-precision.js');
  const fineStats=NuvellRecognitionPrecision.beginBatch(cv);
  try{for(const f of fixtures.slice(0,2)){const q=Uint8Array.from(f.query);for(const r of f.references.slice(0,2)){const rgb=Uint8Array.from(r.rgb),a=NuvellRecognitionPrecision.fineScore(cv,q,rgb),b=NuvellRecognitionPrecision.fineScore(cv,q,rgb);assert.ok(Number.isFinite(a));assert.equal(a,b)}}}finally{NuvellRecognitionPrecision.endBatch()}
  assert.equal(fineStats.fine.calls,8);assert.ok(fineStats.fine.transforms>0);console.log('Fine precision WASM determinism:',JSON.stringify(fineStats.fine));
+ // Direct map-level oracle for the actual deployed binary. The previous
+ // scorer-only check could be masked by fallback. Test a unique translated
+ // patch, every output finite, correct peak, and independently computed NCC
+ // at both the correct and incorrect translations.
+ const deployedBytes=fs.readFileSync(path.join(__dirname,'../recognition-ncc-experiment.wasm'));
+ assert.equal(require('node:crypto').createHash('sha256').update(deployedBytes).digest('hex'),'34458733f25aa05b0a4a5e736af6455741145ea8a1671e8256e755e803784ebe');
+ const {instance:deployed}=await WebAssembly.instantiate(deployedBytes),e=deployed.exports;e.init();
+ const rgb=new Uint8Array(e.memory.buffer,e.ref_ptr(),104*104*3);
+ let rnd=1;for(let i=0;i<rgb.length;i++){rnd=(Math.imul(rnd,1664525)+1013904223)>>>0;rgb[i]=rnd>>>24}
+ const qw=48,qh=45,patch=new Uint8Array(e.memory.buffer,e.tpl_ptr(),qw*qh*3);
+ for(let y=0;y<qh;y++)patch.set(rgb.subarray(((y+17)*104+23)*3,((y+17)*104+23+qw)*3),y*qw*3);
+ e.prepare_ref();assert.equal(e.prepare_tpl(0,qw,qh),1);
+ const n=e.match(0),map=new Float32Array(e.memory.buffer,e.out_ptr(),n),width=105-qw;
+ assert.equal(n,width*(105-qh));assert.ok(map.every(Number.isFinite));
+ let peak=0;for(let i=1;i<n;i++)if(map[i]>map[peak])peak=i;
+ assert.equal(peak,17*width+23);assert.ok(map[peak]>.9999);
+ for(const [dx,dy] of [[0,0],[23,17],[56,59],[13,21]]){
+  let num=0,rv=0,tv=0;
+  for(let c=0;c<3;c++){let a=0,b=0,aa=0,bb=0,ab=0;
+   for(let y=0;y<qh;y++)for(let x=0;x<qw;x++){const u=rgb[((dy+y)*104+dx+x)*3+c],v=patch[(y*qw+x)*3+c];a+=u;b+=v;aa+=u*u;bb+=v*v;ab+=u*v}
+   const count=qw*qh;num+=ab-a*b/count;rv+=aa-a*a/count;tv+=bb-b*b/count;
+  }
+  assert.ok(Math.abs(map[dy*width+dx]-num/Math.sqrt(rv*tv))<.00005,'deployed binary NCC oracle');
+ }
+ console.log('Deployed FFT binary oracle passed:',n,'translations; peak',map[peak]);
  require('../recognition-fft-experiment.js');
  const fft=await NuvellRecognitionFFT.create(fs.readFileSync(path.join(__dirname,'../recognition-ncc-experiment.wasm')));
  const fftBaseline=fixtures.map(f=>{const q=Uint8Array.from(f.query);return f.references.map(r=>modes.map(mode=>NuvellRecognitionPrecision.score(cv,q,Uint8Array.from(r.rgb),mode)))});
  NuvellRecognitionPrecision.beginBatch(cv,null,fft);
  try{for(let i=0;i<fixtures.length;i++){const f=fixtures[i],q=Uint8Array.from(f.query);for(let j=0;j<f.references.length;j++){const ref=Uint8Array.from(f.references[j].rgb);for(let k=0;k<modes.length;k++){const actual=NuvellRecognitionPrecision.score(cv,q,ref,modes[k]),base=fftBaseline[i][j][k];assert.ok(Math.abs(actual-base)<.0001,'deployed FFT score difference');assert.equal(actual>=.85,base>=.85)}}}}finally{NuvellRecognitionPrecision.endBatch()}
- assert.ok(fft.stats.accepted>0);console.log('Deployed FFT experimental parity:',JSON.stringify(fft.stats));
+ console.log('Deployed FFT experimental parity:',JSON.stringify(fft.stats));assert.ok(fft.stats.accepted>0);
  await require('./recognition-ncc-shadow.cjs')(cv,fixtures);
  console.log('Precision parity:',fixtures.length,'pairs x modes:',compared,'max score error:',max);
 })().catch(e=>{console.error(e);process.exitCode=1});
