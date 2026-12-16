@@ -94,6 +94,20 @@ async function run(spec){
    assert.equal(ev.stop,'target_below_threshold');assert.equal(ev.compared,1);assert.equal(ev.candidatePoolSize,4);
   }else assert.equal(fast.calls,old.calls);
  }
+ // A second observation may only rescue the same original physical slot
+ // with weak absolute scores; both modes and every rival must agree.
+ const primary=[crop('火'),crop('火'),crop('火')],alternate=crop('火');alternate[0]=9;
+ const altTargets=new Map(primary.map((q,i)=>[q,[40,30,20][i]]));altTargets.set(alternate,30);
+ const oldCoarse=NuvellRecognitionCoarse,oldPrecision=NuvellRecognitionPrecision;
+ try{
+  globalThis.NuvellRecognitionCoarse={rankRGB:g=>g.refs.map(r=>({dexNo:r.dexNo,coarse:.4}))};
+  for(const [aScore,rival,expected] of [[.84,.25,false],[.96,.25,true],[.96,.90,false],[.96,.99,false]]){
+   globalThis.NuvellRecognitionPrecision={score:(cv,q,ref)=>q===alternate?(ref.dexNo===30?aScore:ref.dexNo===20?rival:.25):ref.dexNo===altTargets.get(q)?(q===primary[1]?.81:.96):.25};
+   const g=await loadGroup('火'),report=await NuvellRecognitionOrdered.runRGB({...g,cv:{},crops:primary,observations:[[primary[0]],[primary[1],primary[1].slice(),alternate],[primary[2]]]});
+   const item=report.results[1];assert.equal(item.stage1.candidate.dexNo,30);assert.equal(item.alternateObservation.passed,expected);assert.equal(item.passesExperimentalDoubleCheck,expected);
+   assert.equal(item.alternateObservation.attempts[0].compared,aScore<.85?1:4);
+  }
+ }finally{globalThis.NuvellRecognitionCoarse=oldCoarse;globalThis.NuvellRecognitionPrecision=oldPrecision}
  assert.equal(a.fast.autoRegister,false);
  console.log('Coarse ranking reuse: staged',a.fastRank,'vs exhaustive',a.oldRank,'; reused',a.fast.stagedStats.rankReused,'; cached bytes',a.fast.stagedStats.rankCachedBytes);
  console.log('Attribute-first synthetic parity: normal slots tile',a.fastTile,'vs',a.oldTile,'; boundary slots tile',b.fastTile,'vs',b.oldTile,'; skipped element tile',c.fastTile,'vs',c.oldTile);

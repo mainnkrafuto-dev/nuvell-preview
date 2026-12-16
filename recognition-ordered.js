@@ -92,7 +92,7 @@ function registration(results,byDex){
  const counts={},mappingCounts={};for(const x of slots){counts[x.decision]=(counts[x.decision]||0)+1;mappingCounts[x.mappingDecision]=(mappingCounts[x.mappingDecision]||0)+1}
  return {slots,counts,mappingCounts,autoRegister:false};
 }
-async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,fastRetries=false,onProgress=()=>{}}){
+async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,alternateObservation=null,fastRetries=false,onProgress=()=>{}}){
  if(!elements.includes(element)||!revision||!Number.isSafeInteger(count)||count<1||!Array.isArray(rows))throw Error('invalid recognition batch');
  const byDex=new Map(rows.map(r=>[r.dexNo,r]));if(byDex.size!==rows.length||rows.some(r=>!Number.isSafeInteger(r.dexNo)||r.dexNo<1))throw Error('invalid catalog identity');
  const gallery=rows.filter(r=>r.element===element&&r.acquisition==='gacha'),allowed=new Set(gallery.map(r=>r.dexNo)),hold=new Set(holds);
@@ -192,11 +192,15 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
    item.backgroundRecovery={passed,attempts,originalReasons:[...item.reasons]};
    if(passed){item.reasons=[];item.passesExperimentalDoubleCheck=true}
   }
+  if(alternateObservation&&win.consistent&&dir[i].head&&dir[i].tail&&ev[i]?.rangeWinnerAgrees&&p.proposal?.dexNo===candidates[i]?.dexNo&&item.secondImageTop?.dexNo===p.proposal?.dexNo&&item.reasons.length&&item.reasons.every(r=>r==='weak_image'||r==='second_weak_image')){
+   const target=p.proposal.dexNo,trial=await alternateObservation(i,target,[...pool],b);
+   if(trial){item.alternateObservation=trial;if(trial.passed){item.reasons=[];item.passesExperimentalDoubleCheck=true}}
+  }
   checked.push({...item,rangeRecovery:recovered[i]??null,stage1,headTail:dir[i]});onProgress({phase:'final',done:i+1,total:count});
  }
  return {status:'experimental_review_only',autoRegister:false,expectedElement:element,expectedAcquisition:'gacha',gallerySize:gallery.length,anchorOrderConsistent:win.consistent,rangeSizes:expanded,terminalRevision:revision,registrationReview:registration(checked,byDex),recognitionStages:{candidateIdentified:candidates.filter(Boolean).length,rangeWinnerAgrees:Object.values(ev).filter(x=>x.rangeWinnerAgrees).length,rangeSeparated:Object.values(ev).filter(x=>x.rangeSeparated).length,rangeSingletons:Object.values(ev).filter(x=>x.singleCandidate).length,headTailConsistent:dir.filter(x=>x.head&&x.tail).length,initialPasses:initial.filter(x=>!x.reasons.length).length,rangePasses:ps.filter(x=>!x.reasons.length).length,rangeRecoveryAttempts:Object.keys(recovered).length,rangeRecoveryPasses:Object.values(recovered).filter(x=>x.passed).length,finalPasses:checked.filter(x=>x.passesExperimentalDoubleCheck).length},results:checked};
 }
-async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress,initialEvidence=null}){
+async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors,onProgress,initialEvidence=null}){
  if(!gallery||!Array.isArray(crops)||typeof getReference!=='function')throw Error('invalid pixel pipeline inputs');
  const count=crops.length,holds=[],precision=root.NuvellRecognitionPrecision,maskCache=new Map(),retryCache=new Map();
  async function referenceMask(n){
@@ -204,10 +208,43 @@ async function runRGB({cv,gallery,rows,crops,getReference,neighbors,onProgress,i
   if(!maskCache.has(n)){if(maskCache.size>=64)maskCache.delete(maskCache.keys().next().value);maskCache.set(n,precision.backgroundMask(ref))}
   return {ref,mask:maskCache.get(n)}
  }
+ if(observations!==undefined&&(!Array.isArray(observations)||observations.length!==count||observations.some(a=>!Array.isArray(a)||a.some(q=>!(q instanceof Uint8Array)||q.length!==106*106*3))))throw Error('invalid alternate observations');
  if(initialEvidence!==null&&(!Array.isArray(initialEvidence)||initialEvidence.length!==count))throw Error('invalid initial evidence count');
  crops.forEach((q,i)=>{if(q===null)holds.push(i);else if(!(q instanceof Uint8Array)||q.length!==106*106*3)throw Error('invalid normalized crop')});
  if(gallery.refs.length!==rows.filter(r=>r.element===gallery.element&&r.acquisition==='gacha').length)throw Error('gallery/catalog mismatch');
+ const byDex=new Map(rows.map(r=>[r.dexNo,r])),allowed=new Set(gallery.refs.map(r=>r.dexNo));
+ const equal=(a,b)=>a===b||a.length===b.length&&a.every((x,i)=>x===b[i]);
+ async function alternateObservation(i,target,pool,bounds){
+  // A second clean crop from the same physical slot. Never borrow an
+  // image from an adjacent slot or from another copy of the character.
+  const source=observations?.[i]??[],others=[];
+  for(let j=0;j<source.length;j++){const q=source[j];if(!equal(q,crops[i])&&!others.some(x=>equal(x.q,q)))others.push({q,j})}
+  if(!others.length)return null;
+  const attempts=[];
+  // Best remaining observation by the row collector's fixed quality
+  // ordering. One attempt prevents uncontrolled multiple-testing rescue.
+  const {q,j}=others[0],row=byDex.get(target);
+  if(!row||!allowed.has(target)||!inside(row,bounds))return {passed:false,attempts:[{observation:j,stop:'invalid_original_identity'}]};
+  const targetRef=await getReference(target),tile=precision.score(cv,q,targetRef,'tile'),verify=precision.score(cv,q,targetRef,'verify');
+  const a={observation:j,target,tile,verify,passed:false,compared:1};
+  attempts.push(a);
+  if(!Number.isFinite(tile)||!Number.isFinite(verify))throw Error('invalid alternate target score');
+  if(tile<.85||verify<.85){a.stop='target_below_threshold';return {passed:false,attempts}}
+  const ranking=root.NuvellRecognitionCoarse.rankRGB(gallery,q,106,106,gallery.refs.length);
+  if(ranking.length!==allowed.size||new Set(ranking.map(r=>r.dexNo)).size!==allowed.size||ranking.some(r=>!allowed.has(r.dexNo)||!Number.isFinite(r.coarse)))throw Error('invalid alternate ranking');
+  const ids=new Set([...pool,...ranking.slice().sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,30).map(r=>r.dexNo)]);
+  for(const n of [...ids])for(const rival of neighbors[n]||[])if(allowed.has(rival))ids.add(rival);
+  let tileRival=-Infinity,verifyRival=-Infinity;
+  for(const n of ids){if(n===target)continue;if(!allowed.has(n))throw Error('alternate reference outside gallery');
+   const ref=await getReference(n),x=precision.score(cv,q,ref,'tile'),y=precision.score(cv,q,ref,'verify');
+   if(!Number.isFinite(x)||!Number.isFinite(y))throw Error('invalid alternate rival score');tileRival=Math.max(tileRival,x);verifyRival=Math.max(verifyRival,y);a.compared++;
+  }
+  a.tileMargin=ids.size>1?tile-tileRival:null;a.verifyMargin=ids.size>1?verify-verifyRival:null;
+  a.passed=a.tileMargin!==null&&a.tileMargin>=.12&&a.verifyMargin!==null&&a.verifyMargin>=.12;
+  return {passed:a.passed,attempts};
+ }
  return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,fastRetries:true,
+  ...(observations?{alternateObservation}:{}),
   ...(precision.backgroundMask&&precision.scoreBackground?{backgroundEligible:async(i,n)=>!!(await referenceMask(n)).mask,backgroundSlot:async(i,n,mode)=>{const {ref,mask}=await referenceMask(n);return mask?precision.scoreBackground(cv,crops[i],ref,mode,mask):null}}:{}),
   rankSlot:i=>{
    const cached=initialEvidence?.[i]?.ranking;

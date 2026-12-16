@@ -258,7 +258,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   score:async(g,i,n,mode)=>root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),mode),onProgress});
  return recognize({evidence,revision,prepared,runGroup:async(element,indices)=>{
   const g=await loadGroup(element);
-  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence:indices.map(i=>memo.get(element+':'+i)),onProgress:p=>onProgress({...p,element,slot:indices[p.done-1],frameScope:indices})});
+  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?indices.map(i=>observations[i]):undefined,initialEvidence:indices.map(i=>memo.get(element+':'+i)),onProgress:p=>onProgress({...p,element,slot:indices[p.done-1],frameScope:indices})});
  }});
 }
 root.NuvellRecognitionMixed=Object.freeze({ORDER,neighbors,badgeBounds,plan,dexBounds,boundaryRetry,resolveBoundaries,recognize,probe,runRGB});

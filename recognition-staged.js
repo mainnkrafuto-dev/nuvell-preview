@@ -169,7 +169,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   const {g}=await group(element);
   const initialEvidence=indices.map(i=>memo.get(element+':'+i));
   stats.rankReused+=initialEvidence.filter(e=>e?.ranking).length;
-  const r=await root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence,onProgress:p=>{const stage={initial:0,range:1,final:2}[p.phase]??0;const fraction=(stage+(p.total?p.done/p.total:0))/3;onProgress({...p,element,slot:indices[p.done-1],frameScope:indices,overall:.55+.38*(processed+indices.length*fraction)/Math.max(1,groupTotal)})}});processed+=indices.length;return r;
+  const r=await root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?.map?indices.map(i=>observations[i]):undefined,initialEvidence,onProgress:p=>{const stage={initial:0,range:1,final:2}[p.phase]??0;const fraction=(stage+(p.total?p.done/p.total:0))/3;onProgress({...p,element,slot:indices[p.done-1],frameScope:indices,overall:.55+.38*(processed+indices.length*fraction)/Math.max(1,groupTotal)})}});processed+=indices.length;return r;
  }});
  // Any discovered sequence or identity contradiction must not be silently
  // accepted. The exhaustive strategy remains the fail-closed comparison path.
