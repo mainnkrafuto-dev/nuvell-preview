@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-21','recognition-precision.js?v=engine-metrics-17b','recognition-ordered.js?v=engine-metrics-17b','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-18','recognition-staged.js?v=engine-metrics-18','recognition-rows.js?v=engine-metrics-19');
+importScripts('recognition-coarse.js?v=engine-metrics-21','recognition-precision.js?v=engine-metrics-17b','recognition-ordered.js?v=engine-metrics-22','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-22','recognition-staged.js?v=engine-metrics-22','recognition-rows.js?v=engine-metrics-19');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -118,7 +118,8 @@ self.onmessage=async({data:m})=>{
     }else if(p.phase==='fallback')meter=null;
     self.postMessage({id,type:'progress',...event})
    }
-   const report=await engine.runRGB({crops,observations,revision:m.revision,cv,
+   const finalPolicy=m.finalPolicy??'full';if(!['full','selective'].includes(finalPolicy))throw Error('invalid final policy');
+   const report=await engine.runRGB({crops,observations,revision:m.revision,cv,finalPolicy,
     loadGroup:async element=>{const g=await assetSession.load(element);if(!labels){metadata=new Map(g.rows.map(r=>[r.dexNo,r]));labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation,element:r.element}]))}return g},
     onProgress:sendProgress});
    // Preserve a visually comparable tentative candidate for unresolved attribute
@@ -155,7 +156,8 @@ self.onmessage=async({data:m})=>{
     }
     for(const n of wanted)if(!reviewReferences[n]&&!missingReferenceImages.includes(n))missingReferenceImages.push(n)
    }
-   const performanceMetrics={nccBackend:backend,workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,exactCropReuse:{ms:dedupMs,duplicateSlots:dedup.reused,logicalBytesShared:dedup.bytes},precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
+   const omitted=report.results.filter(r=>r.finalVerification?.mode==='stage1_only_experiment');
+   const performanceMetrics={nccBackend:backend,finalPolicy,finalVerification:{omittedSlots:omitted.length,omittedComparisons:omitted.reduce((n,r)=>n+r.finalVerification.omittedComparisons,0),fullOrHeldSlots:report.results.length-omitted.length},workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,exactCropReuse:{ms:dedupMs,duplicateSlots:dedup.reused,logicalBytesShared:dedup.bytes},precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
    const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics,reviewLabels,missingReferenceImages}};
    if(m.type==='run-screenshots'&&m.reviewImages===true){
     result.reviewImages=crops;result.reviewReferences=reviewReferences;

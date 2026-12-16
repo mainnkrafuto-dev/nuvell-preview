@@ -37,6 +37,32 @@ function same(a,b,path='root'){
    fineSlot:(i,n)=>{calls.push(n);return n===102?fineValue:rival}});
   assert.equal(report.results[0].passesExperimentalDoubleCheck,expected,kind);assert.equal(calls.length,callsExpected,kind);assert.equal(report.autoRegister,false);
  }
+ // Selective final policy: no second scores are fabricated; weak,
+ // risky, unbounded and incomplete evidence retain full verification.
+ {
+  const rows=Array.from({length:5},(_,i)=>({dexNo:101+i,element:'火',acquisition:'gacha',terminalCandidates:[101+i],mappingStatus:'active'}));
+  const expected=[105,104,103,102,101];
+  async function probe(finalPolicy,neighbors={},weak=-1){
+   const calls=[];
+   const report=await NuvellRecognitionOrdered.run({rows,element:'火',revision:'selective',count:5,finalPolicy,neighbors,
+    rankSlot:i=>rows.map(r=>({dexNo:r.dexNo,coarse:r.dexNo===expected[i]?.99:.1})),
+    scoreSlot:(i,n,mode)=>{calls.push([i,n,mode]);return n===expected[i]?(i===weak?.81:.96):.20}});
+   return {report,calls}
+  }
+  const full=await probe('full'),selective=await probe('selective');
+  assert.deepEqual(selective.report.results.map(r=>r.passesExperimentalDoubleCheck),full.report.results.map(r=>r.passesExperimentalDoubleCheck));
+  assert.deepEqual(selective.report.results.filter(r=>r.finalVerification?.mode==='stage1_only_experiment').map(r=>r.slot),[1,2,3]);
+  assert.equal(selective.calls.filter(x=>x[2]==='verify').length,10);
+  assert.equal(full.calls.filter(x=>x[2]==='verify').length,25);
+  for(const r of selective.report.results.filter(r=>r.finalVerification?.mode==='stage1_only_experiment')){assert.equal(r.secondImageTop,null);assert.equal(r.secondMargin,null);assert.equal(r.compared,0);assert.equal(r.autoRegister,false)}
+  const risk=await probe('selective',{101:[103]});
+  assert.equal(risk.report.results[2].finalVerification.mode,'full');
+  const weak=await probe('selective',{},2);
+  assert.equal(weak.report.results[2].finalVerification.mode,'full');
+  assert.equal(weak.report.results[2].passesExperimentalDoubleCheck,false);
+  assert.equal(selective.report.autoRegister,false);
+  console.log('Selective final verification: strict interior, risk, weak, endpoints and no fabricated score passed');
+ }
  console.log('Fine recovery strict gates: 5 cases');
  console.log('1500-slot / 4500-reference synthetic ordered scale regression passed');
  console.log('Ordered recognition Python/JS parity:',cases.length,'complete synthetic batches');

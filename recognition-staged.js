@@ -6,7 +6,7 @@ const key=r=>[order.indexOf(r.element),-r.dexNo],cmp=(a,b)=>a[0]-b[0]||a[1]-b[1]
 const inside=(r,b)=>cmp(b[0],key(r))<=0&&cmp(key(r),b[1])<=0;
 const rank=a=>[...a].sort((x,y)=>y.score-x.score||x.dexNo-y.dexNo);
 const strong=a=>a.length>=2&&a[0].score>=.85&&a[0].score-a[1].score>=.12;
-async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{}}){
+async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{},finalPolicy='full'}){
  if(!Array.isArray(crops)||!crops.length||!revision||typeof loadGroup!=='function')throw Error('invalid staged inputs');
  if(observations!==undefined&&(!Array.isArray(observations)||observations.length!==crops.length))throw Error('invalid observations');
  const badge=crops.map((q,i)=>{
@@ -25,7 +25,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  const guessed=badge.map((b,i)=>b&&!b.badgeConflict?(b.badge??hints[i].suggested):null);
  const fallback=async(reason,priorReport=null)=>{
   stats.fallback=reason;onProgress({phase:'fallback',reason});
-  const r=await root.NuvellRecognitionMixed.runRGB({crops,observations,revision,loadGroup,cv,onProgress,reuseInitial:memo,retained});
+  const r=await root.NuvellRecognitionMixed.runRGB({crops,observations,revision,loadGroup,cv,onProgress,reuseInitial:memo,retained,finalPolicy});
   if(priorReport){
    const conflicts=priorReport.results.filter(x=>x.reasons?.some(v=>v==='mixed_dex_order_conflict'||v==='boundary_identity_conflict')).map(x=>x.slot);
    const before=new Map(priorReport.results.map(x=>[x.slot,x]));
@@ -182,7 +182,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   const {g}=await group(element);
   const initialEvidence=indices.map(i=>memo.get(element+':'+i));
   stats.rankReused+=initialEvidence.filter(e=>e?.ranking).length;
-  const r=await root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?indices.map(i=>observations[i]):undefined,initialEvidence,retained,onProgress:p=>{const stage={initial:0,range:1,final:2}[p.phase]??0;const fraction=(stage+(p.total?p.done/p.total:0))/3;onProgress({...p,element,slot:indices[p.done-1],frameScope:assigned.map(s=>s.slot),framePass:'ordered-all',frameStep:stage+1,overall:.55+.38*(processed+indices.length*fraction)/Math.max(1,groupTotal)})}});processed+=indices.length;return r;
+  const r=await root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?indices.map(i=>observations[i]):undefined,initialEvidence,retained,finalPolicy,onProgress:p=>{const stage={initial:0,range:1,final:2}[p.phase]??0;const fraction=(stage+(p.total?p.done/p.total:0))/3;onProgress({...p,element,slot:indices[p.done-1],frameScope:assigned.map(s=>s.slot),framePass:'ordered-all',frameStep:stage+1,overall:.55+.38*(processed+indices.length*fraction)/Math.max(1,groupTotal)})}});processed+=indices.length;return r;
  }});
  // Any discovered sequence or identity contradiction must not be silently
  // accepted. The exhaustive strategy remains the fail-closed comparison path.

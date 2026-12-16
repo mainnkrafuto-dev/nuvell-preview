@@ -25,6 +25,10 @@ async function run(spec){
  assert.deepEqual(a.fast.results.map(({attributeEvidence,...r})=>r),a.old.results.map(({attributeEvidence,...r})=>r));
  assert.ok(a.fastTile<a.oldTile);assert.equal(a.fast.recognitionStrategy,'attribute_first_experimental');
  assert.deepEqual(a.fast.results.map(x=>x.passesExperimentalDoubleCheck),a.old.results.map(x=>x.passesExperimentalDoubleCheck));
+ const selectiveCrops=[40,30,20,10].map(n=>{const q=crop('火');target.set(q,n);return q});
+ const selective=await NuvellRecognitionStaged.runRGB({crops:selectiveCrops,revision:'r',loadGroup,cv:{},finalPolicy:'selective'});
+ assert.deepEqual(selective.results.filter(r=>r.finalVerification?.mode==='stage1_only_experiment').map(r=>r.slot),[1,2]);
+ assert.equal(selective.autoRegister,false);
  const b=await run([['火',20],[null,140],['水',130],['水',120],['闇',440]]);
  assert.deepEqual(ids(b.fast),ids(b.old));assert.deepEqual(ids(b.fast),[20,140,130,120,440]);
  assert.equal(b.fast.stagedStats.boundaryJobs,1);

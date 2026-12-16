@@ -92,11 +92,14 @@ function registration(results,byDex){
  const counts={},mappingCounts={};for(const x of slots){counts[x.decision]=(counts[x.decision]||0)+1;mappingCounts[x.mappingDecision]=(mappingCounts[x.mappingDecision]||0)+1}
  return {slots,counts,mappingCounts,autoRegister:false};
 }
-async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,alternateObservation=null,fineSlot=null,finalPoolAudit=null,fastRetries=false,onProgress=()=>{}}){
+async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,alternateObservation=null,fineSlot=null,finalPoolAudit=null,fastRetries=false,finalPolicy='full',onProgress=()=>{}}){
  if(!elements.includes(element)||!revision||!Number.isSafeInteger(count)||count<1||!Array.isArray(rows))throw Error('invalid recognition batch');
  const byDex=new Map(rows.map(r=>[r.dexNo,r]));if(byDex.size!==rows.length||rows.some(r=>!Number.isSafeInteger(r.dexNo)||r.dexNo<1))throw Error('invalid catalog identity');
  const gallery=rows.filter(r=>r.element===element&&r.acquisition==='gacha'),allowed=new Set(gallery.map(r=>r.dexNo)),hold=new Set(holds);
  if(!allowed.size||hold.size!==holds.length||holds.some(i=>!Number.isInteger(i)||i<0||i>=count))throw Error('invalid recognition gallery or slots');
+ if(!['full','selective'].includes(finalPolicy))throw Error('invalid final verification policy');
+ // Risk adjacency is treated as undirected even if catalog data is not.
+ const risky=new Set();for(const [n,others] of Object.entries(neighbors))for(const rival of others||[])if(allowed.has(Number(n))&&allowed.has(rival)){risky.add(Number(n));risky.add(rival)}
  const expand=ids=>{const p=new Set(ids);for(const n of [...p])for(const m of neighbors[n]||[])if(allowed.has(m))p.add(m);return p};
  const domain=b=>gallery.filter(r=>inside(r,b)).map(r=>r.dexNo);
  async function score(i,n,mode,coarse,includeCoarse=false){
@@ -144,8 +147,24 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
  for(let i=0;i<count;i++){
   const b=bounds[i],p=ps[i],stage1={candidate:candidates[i],strictPass:!p.reasons.length,rangeEvidence:ev[i]??null,reasons:[...p.reasons]};
   if(hold.has(i)){const item=recheck(p,[],b,element);item.reasons.push('occluded_capture');checked.push({...item,rangeSize:0,compared:0,passesExperimentalDoubleCheck:false,stage1,headTail:dir[i]});continue}
-  const ids=domain(b),pool=expand([...ids,...results[i].map(r=>r.dexNo)]),verified=await compare(i,pool,'verify');
-  const item=recheck(p,verified,b,element);item.rangeSize=ids.length;item.compared=pool.size;
+  const ids=domain(b),pool=expand([...ids,...results[i].map(r=>r.dexNo)]);
+  if(finalPolicy==='selective'){
+   const e=ev[i],target=p.proposal?.dexNo,first=initial[i],scored=new Set(results[i].map(x=>x.dexNo));
+   // Use existing strict gates; no new score threshold and no omitted
+   // first-stage competitor. Both independent adjacent anchor bounds,
+   // full range evidence and forward/backward order must already agree.
+   // Risk pairs, weak/recovered candidates, endpoints and incomplete
+   // evidence retain the original full verifier and recovery pipeline.
+   const eligible=win.consistent&&!win.weak.has(i)&&!recovered[i]&&!p.reasons.length&&!first.reasons.length&&target===first.proposal?.dexNo&&target===candidates[i]?.dexNo&&dir[i].head&&dir[i].tail&&e?.bothAnchors&&e.rangeWinnerAgrees&&e.rangeSeparated&&!e.invalidScores&&e.globalMargin>=.12&&inside(p.proposal,b)&&!risky.has(target)&&pool.size>=2&&[...pool].every(n=>scored.has(n));
+   if(eligible){
+    // Compatibility pass flag is experimental acceptance only. Do not
+    // fabricate a second-image score or claim a second-image match.
+    checked.push({slot:p.slot,proposal:p.proposal,imageTop:p.imageTop,secondImageTop:null,secondMargin:null,bounds:b,reasons:[],passesExperimentalDoubleCheck:true,autoRegister:false,rangeSize:ids.length,compared:0,finalVerification:{mode:'stage1_only_experiment',omittedComparisons:pool.size},rangeRecovery:null,stage1,headTail:dir[i]});
+    onProgress({phase:'final',done:i+1,total:count});continue
+   }
+  }
+  const verified=await compare(i,pool,'verify');
+  const item=recheck(p,verified,b,element);item.rangeSize=ids.length;item.compared=pool.size;if(finalPolicy==='selective')item.finalVerification={mode:'full',omittedComparisons:0};
   // No pruning in the actual result: assess hypothetical shortlist policies
   // against the already-computed full verifier output at negligible extra
   // image cost. Retain leader, first-stage top K, close first-stage rivals
@@ -224,7 +243,7 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
  }
  return {status:'experimental_review_only',autoRegister:false,expectedElement:element,expectedAcquisition:'gacha',gallerySize:gallery.length,anchorOrderConsistent:win.consistent,rangeSizes:expanded,terminalRevision:revision,registrationReview:registration(checked,byDex),recognitionStages:{candidateIdentified:candidates.filter(Boolean).length,rangeWinnerAgrees:Object.values(ev).filter(x=>x.rangeWinnerAgrees).length,rangeSeparated:Object.values(ev).filter(x=>x.rangeSeparated).length,rangeSingletons:Object.values(ev).filter(x=>x.singleCandidate).length,headTailConsistent:dir.filter(x=>x.head&&x.tail).length,initialPasses:initial.filter(x=>!x.reasons.length).length,rangePasses:ps.filter(x=>!x.reasons.length).length,rangeRecoveryAttempts:Object.keys(recovered).length,rangeRecoveryPasses:Object.values(recovered).filter(x=>x.passed).length,finalPasses:checked.filter(x=>x.passesExperimentalDoubleCheck).length},results:checked};
 }
-async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors,onProgress,initialEvidence=null,retained=null}){
+async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors,onProgress,initialEvidence=null,retained=null,finalPolicy='full'}){
  if(!gallery||!Array.isArray(crops)||typeof getReference!=='function')throw Error('invalid pixel pipeline inputs');
  const count=crops.length,holds=[],precision=root.NuvellRecognitionPrecision,maskCache=new Map(),retryCache=new Map(),fineCache=new WeakMap();let fineEntries=0;
  async function fineSlot(i,n){const q=crops[i];let cache=fineCache.get(q);if(cache?.has(n))return cache.get(n);const v=precision.fineScore(cv,q,await getReference(n));if(fineEntries<4096){if(!cache){cache=new Map();fineCache.set(q,cache)}cache.set(n,v);fineEntries++}return v}
@@ -268,7 +287,7 @@ async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors
   a.passed=a.tileMargin!==null&&a.tileMargin>=.12&&a.verifyMargin!==null&&a.verifyMargin>=.12;
   return {passed:a.passed,attempts};
  }
- return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,fastRetries:true,
+ return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,fastRetries:true,finalPolicy,
   ...(observations?{alternateObservation}:{}),
   ...(precision.fineScore?{fineSlot}:{}),
   ...(precision.finalPoolAudit?{finalPoolAudit:precision.finalPoolAudit}:{}),
