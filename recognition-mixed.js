@@ -121,7 +121,7 @@ async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{}
    const rough=prior?.prior?prior.prior.map(dexNo=>({dexNo})):root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,30);
    const pool=new Set(rough.map(r=>r.dexNo));
    // Retain only expensive tile scores, not all five full rankings.
-   const cached={scores:new Map(),...(prior?.ranking?{ranking:prior.ranking}:{})};
+   const cached={scores:new Map(),...(prior?.ranking?{ranking:prior.ranking}:{}),...(prior?.rangeScores?{rangeScores:prior.rangeScores}:{}),...(prior?.verifyScores?{verifyScores:prior.verifyScores}:{}),...(prior?.retryScores?{retryScores:prior.retryScores}:{})};
    for(const n of [...pool])for(const m of g.neighbors[n]||[])if(ids.has(m))pool.add(m);
    let top=null,runner=null;
    for(const n of pool){
@@ -251,15 +251,38 @@ async function resolveBoundaries({evidence,revision,loadGroup,score,initialScore
  for(const i of conflicts){p.slots[i].element=null;p.slots[i].reason='boundary_order_conflict';p.slots[i].boundaryEvidence.passed=false;p.slots[i].boundaryEvidence.reason='boundary_order_conflict'}
  return p;
 }
-async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{},reuseInitial=null}){
- const memo=new Map();
+// Additional numeric scores are bounded separately from the original
+// candidate lists. Never use this cache to enlarge or shrink a pool.
+function evidenceCache(){
+ const fields={tile:'rangeScores',verify:'verifyScores',retry:'retryScores'},limit=32768;
+ const stats={hits:0,stored:0,rejected:0};
+ function read(entry,n,mode){
+  const value=mode==='tile'&&entry?.scores?.has(n)?entry.scores.get(n):entry?.[fields[mode]]?.get(n);
+  if(value===undefined)return undefined;
+  if(!Number.isFinite(value))throw Error('invalid retained evidence');
+  stats.hits++;return value;
+ }
+ function write(entry,n,mode,value){
+  if(!entry||!fields[mode]||!Number.isFinite(value))return;
+  const field=fields[mode];if(entry[field]?.has(n)||mode==='tile'&&entry.scores?.has(n))return;
+  if(stats.stored>=limit){stats.rejected++;return}
+  (entry[field]??=new Map()).set(n,value);stats.stored++;
+ }
+ return {read,write,stats};
+}
+async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{},reuseInitial=null,retained=null}){
+ const memo=new Map(),cache=retained??evidenceCache();
  const evidence=await probe({crops,observations,revision,loadGroup,cv,onProgress,memo,reuseInitial});
  const prepared=await resolveBoundaries({evidence,revision,loadGroup,initialScores:(e,i)=>memo.get(e+':'+i)?.scores,
-  score:async(g,i,n,mode)=>root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),mode),onProgress});
- return recognize({evidence,revision,prepared,runGroup:async(element,indices)=>{
+  score:async(g,i,n,mode)=>{
+   const entry=memo.get(g.gallery.element+':'+i),prior=cache.read(entry,n,mode);if(prior!==undefined)return prior;
+   const value=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),mode);cache.write(entry,n,mode,value);return value;
+  },onProgress});
+ const report=await recognize({evidence,revision,prepared,runGroup:async(element,indices)=>{
   const g=await loadGroup(element);
-  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?indices.map(i=>observations[i]):undefined,initialEvidence:indices.map(i=>memo.get(element+':'+i)),onProgress:p=>onProgress({...p,element,slot:indices[p.done-1],frameScope:indices})});
+  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?indices.map(i=>observations[i]):undefined,initialEvidence:indices.map(i=>memo.get(element+':'+i)),retained:cache,onProgress:p=>onProgress({...p,element,slot:indices[p.done-1],frameScope:indices})});
  }});
+ return {...report,retainedEvidenceStats:cache.stats};
 }
-root.NuvellRecognitionMixed=Object.freeze({ORDER,neighbors,badgeBounds,plan,dexBounds,boundaryRetry,resolveBoundaries,recognize,probe,runRGB});
+root.NuvellRecognitionMixed=Object.freeze({ORDER,neighbors,badgeBounds,plan,dexBounds,boundaryRetry,resolveBoundaries,recognize,probe,evidenceCache,runRGB});
 })(globalThis);

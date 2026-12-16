@@ -15,7 +15,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   const b=root.NuvellRecognitionBadge.combine(observations?.[i]??[q]);
   return {badge:b.element,badgeConflict:b.conflict,badgeEvidence:b.evidence};
  });
- const hints=root.NuvellRecognitionMixed.badgeBounds(badge),memo=new Map();
+ const hints=root.NuvellRecognitionMixed.badgeBounds(badge),memo=new Map(),retained=root.NuvellRecognitionMixed.evidenceCache();
  // Coarse ranking is computed over the entire selected gallery even when
  // only the first 30 are requested. Preserve the exact full ranking once.
  // Bound the retained ranking arrays; do not keep cross-attribute galleries.
@@ -23,9 +23,21 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  const stats={initialTile:0,boundaryTile:0,boundaryVerify:0,boundaryRetry:0,initialRank:0,boundaryRank:0,rankCachedBytes:0,rankShared:0,rankReused:0,assignedBeforeBoundary:0,boundaryJobs:0,fallback:null};
  const slots=badge.map((b,i)=>({slot:i,element:null,possible:hints[i].possible,reason:b?'attribute_ambiguous':'occluded_capture',evidence:b,badgeBounds:hints[i]}));
  const guessed=badge.map((b,i)=>b&&!b.badgeConflict?(b.badge??hints[i].suggested):null);
- const fallback=async reason=>{
+ const fallback=async(reason,priorReport=null)=>{
   stats.fallback=reason;onProgress({phase:'fallback',reason});
-  const r=await root.NuvellRecognitionMixed.runRGB({crops,observations,revision,loadGroup,cv,onProgress,reuseInitial:memo});
+  const r=await root.NuvellRecognitionMixed.runRGB({crops,observations,revision,loadGroup,cv,onProgress,reuseInitial:memo,retained});
+  if(priorReport){
+   const conflicts=priorReport.results.filter(x=>x.reasons?.some(v=>v==='mixed_dex_order_conflict'||v==='boundary_identity_conflict')).map(x=>x.slot);
+   const before=new Map(priorReport.results.map(x=>[x.slot,x]));
+   let changedIdentity=0,changedDecision=0,outsideConflicts=0;
+   const conflictSet=new Set(conflicts);
+   for(const item of r.results){
+    const old=before.get(item.slot);if(!old)throw Error('fallback slot mismatch');
+    const identity=old.stage1?.candidate?.dexNo!==item.stage1?.candidate?.dexNo,decision=old.passesExperimentalDoubleCheck!==item.passesExperimentalDoubleCheck;
+    if(identity)changedIdentity++;if(decision)changedDecision++;if((identity||decision)&&!conflictSet.has(item.slot))outsideConflicts++;
+   }
+   stats.fallbackComparison={conflictSlots:conflicts.length,changedIdentity,changedDecision,outsideConflicts};
+  }
   return {...r,recognitionStrategy:'exhaustive_fallback',stagedStats:stats};
  };
  const seen=badge.map(b=>b&&!b.badgeConflict?b.badge:null).filter(Boolean);
@@ -139,7 +151,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
     if(!ids.has(r.dexNo))throw Error('boundary reference changed');
     const s=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(r.dexNo),'verify');
     if(!Number.isFinite(s))throw Error('invalid boundary verify score');
-    j.verified.set(r.dexNo,{...r,score:s});const entry=memo.get(element+':'+i);if(entry)(entry.verifyScores??=new Map()).set(r.dexNo,s);stats.boundaryVerify++;
+    j.verified.set(r.dexNo,{...r,score:s});const entry=memo.get(element+':'+i);retained.write(entry,r.dexNo,'verify',s);stats.boundaryVerify++;
    }
    onProgress({phase:'boundary-verify',element,slot:i,frameScope,done:++verifyDone,total:verifyTotal,overall:.50+.05*verifyDone/Math.max(1,verifyTotal)});
   }
@@ -154,7 +166,8 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
    const retry=await root.NuvellRecognitionMixed.boundaryRetry(d,j,async r=>{
     if(current?.g.gallery.element!==r.element)current=await group(r.element);
     if(!current.ids.has(r.dexNo))throw Error('boundary retry reference changed');
-    const value=root.NuvellRecognitionPrecision.score(cv,crops[i],await current.g.getReference(r.dexNo),'retry');stats.boundaryRetry++;return value
+    const entry=memo.get(r.element+':'+i),prior=retained.read(entry,r.dexNo,'retry');if(prior!==undefined)return prior;
+    const value=root.NuvellRecognitionPrecision.score(cv,crops[i],await current.g.getReference(r.dexNo),'retry');retained.write(entry,r.dexNo,'retry',value);stats.boundaryRetry++;return value
    });
    if(retry){d.retry=retry;if(retry.passed)d.passed=true}
   }
@@ -169,12 +182,12 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   const {g}=await group(element);
   const initialEvidence=indices.map(i=>memo.get(element+':'+i));
   stats.rankReused+=initialEvidence.filter(e=>e?.ranking).length;
-  const r=await root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?indices.map(i=>observations[i]):undefined,initialEvidence,onProgress:p=>{const stage={initial:0,range:1,final:2}[p.phase]??0;const fraction=(stage+(p.total?p.done/p.total:0))/3;onProgress({...p,element,slot:indices[p.done-1],frameScope:indices,overall:.55+.38*(processed+indices.length*fraction)/Math.max(1,groupTotal)})}});processed+=indices.length;return r;
+  const r=await root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?indices.map(i=>observations[i]):undefined,initialEvidence,retained,onProgress:p=>{const stage={initial:0,range:1,final:2}[p.phase]??0;const fraction=(stage+(p.total?p.done/p.total:0))/3;onProgress({...p,element,slot:indices[p.done-1],frameScope:indices,overall:.55+.38*(processed+indices.length*fraction)/Math.max(1,groupTotal)})}});processed+=indices.length;return r;
  }});
  // Any discovered sequence or identity contradiction must not be silently
  // accepted. The exhaustive strategy remains the fail-closed comparison path.
- if(report.results.some(r=>r.reasons?.includes('mixed_dex_order_conflict')||r.reasons?.includes('boundary_identity_conflict')))return fallback('staged_identity_order_conflict');
- return {...report,recognitionStrategy:'attribute_first_experimental',stagedStats:stats};
+ if(report.results.some(r=>r.reasons?.includes('mixed_dex_order_conflict')||r.reasons?.includes('boundary_identity_conflict')))return fallback('staged_identity_order_conflict',report);
+ return {...report,recognitionStrategy:'attribute_first_experimental',stagedStats:stats,retainedEvidenceStats:retained.stats};
 }
 root.NuvellRecognitionStaged=Object.freeze({runRGB});
 })(globalThis);

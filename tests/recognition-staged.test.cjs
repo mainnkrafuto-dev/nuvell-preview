@@ -108,6 +108,15 @@ async function run(spec){
    assert.equal(item.alternateObservation.attempts[0].compared,aScore<.85?1:4);
   }
  }finally{globalThis.NuvellRecognitionCoarse=oldCoarse;globalThis.NuvellRecognitionPrecision=oldPrecision}
+ // Reusing additional normal scores must never change candidate pools or
+ // registration decisions. Distinct modes and physical slots stay separate.
+ const evidenceCache=NuvellRecognitionMixed.evidenceCache(),entry={scores:new Map([[30,.91]])},other={scores:new Map()};
+ assert.equal(evidenceCache.read(entry,30,'tile'),.91);assert.equal(evidenceCache.read(other,30,'tile'),undefined);
+ evidenceCache.write(entry,20,'tile',.25);evidenceCache.write(entry,30,'verify',.82);evidenceCache.write(entry,30,'retry',.94);
+ assert.deepEqual([...entry.scores],[[30,.91]]);assert.equal(evidenceCache.read(entry,20,'tile'),.25);assert.equal(evidenceCache.read(entry,30,'verify'),.82);assert.equal(evidenceCache.read(entry,30,'retry'),.94);
+ assert.equal(evidenceCache.read(other,30,'retry'),undefined);
+ for(let j=0;j<33000;j++)evidenceCache.write(other,j+1,'verify',.25);
+ assert.equal(evidenceCache.stats.stored,32768);assert.ok(evidenceCache.stats.rejected>0);
  assert.equal(a.fast.autoRegister,false);
  console.log('Coarse ranking reuse: staged',a.fastRank,'vs exhaustive',a.oldRank,'; reused',a.fast.stagedStats.rankReused,'; cached bytes',a.fast.stagedStats.rankCachedBytes);
  console.log('Attribute-first synthetic parity: normal slots tile',a.fastTile,'vs',a.oldTile,'; boundary slots tile',b.fastTile,'vs',b.oldTile,'; skipped element tile',c.fastTile,'vs',c.oldTile);

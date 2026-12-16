@@ -200,7 +200,7 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
  }
  return {status:'experimental_review_only',autoRegister:false,expectedElement:element,expectedAcquisition:'gacha',gallerySize:gallery.length,anchorOrderConsistent:win.consistent,rangeSizes:expanded,terminalRevision:revision,registrationReview:registration(checked,byDex),recognitionStages:{candidateIdentified:candidates.filter(Boolean).length,rangeWinnerAgrees:Object.values(ev).filter(x=>x.rangeWinnerAgrees).length,rangeSeparated:Object.values(ev).filter(x=>x.rangeSeparated).length,rangeSingletons:Object.values(ev).filter(x=>x.singleCandidate).length,headTailConsistent:dir.filter(x=>x.head&&x.tail).length,initialPasses:initial.filter(x=>!x.reasons.length).length,rangePasses:ps.filter(x=>!x.reasons.length).length,rangeRecoveryAttempts:Object.keys(recovered).length,rangeRecoveryPasses:Object.values(recovered).filter(x=>x.passed).length,finalPasses:checked.filter(x=>x.passesExperimentalDoubleCheck).length},results:checked};
 }
-async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors,onProgress,initialEvidence=null}){
+async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors,onProgress,initialEvidence=null,retained=null}){
  if(!gallery||!Array.isArray(crops)||typeof getReference!=='function')throw Error('invalid pixel pipeline inputs');
  const count=crops.length,holds=[],precision=root.NuvellRecognitionPrecision,maskCache=new Map(),retryCache=new Map();
  async function referenceMask(n){
@@ -255,13 +255,14 @@ async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors
    return Array.from(cached.dexNos,(dexNo,j)=>({dexNo,coarse:cached.scores[j]}));
   },
   scoreSlot:async(i,n,mode)=>{
-   const prior=mode==='tile'?initialEvidence?.[i]?.scores:mode==='verify'?initialEvidence?.[i]?.verifyScores:null;
-   if(prior?.has(n))return prior.get(n);
+   const entry=initialEvidence?.[i],prior=retained?retained.read(entry,n,mode):mode==='tile'?entry?.scores?.get(n):mode==='verify'?entry?.verifyScores?.get(n):entry?.retryScores?.get(n);
+   if(prior!==undefined)return prior;
    // Normal retry may also be the baseline for a later background retry.
    // Cache only numeric results, bounded to avoid retaining image memory.
    const k=mode==='retry'?i+':'+n:null;
    if(k!==null&&retryCache.has(k))return retryCache.get(k);
    const v=precision.score(cv,crops[i],await getReference(n),mode);
+   retained?.write(entry,n,mode,v);
    if(k!==null&&retryCache.size<4096)retryCache.set(k,v);
    return v
   }});
