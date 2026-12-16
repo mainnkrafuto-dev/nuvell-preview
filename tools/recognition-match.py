@@ -391,6 +391,53 @@ class Index:
             result[name]={'tested':tested,'strongKnownAlignments':strong,'retrieval':metrics,'alignmentHistograms':alignments}
         return {'kind':'public-source-derived-shadow','transformCount':len(rects),'profiles':result,'autoRegister':False}
 
+    def lookalike_shadow_audit(self):
+        """Explicit hard negatives, including identical registration targets.
+        Public source-derived crops only; no change to runtime risk graph."""
+        graph=self.risk_pairs()
+        pairs=[]
+        for kind,group in [('same_target',graph['sameTargetPairs']),('different_target',graph['pairs'])]:
+            for pair in group:
+                a,b=pair['dexNos'];ra,rb=(self.rows[self.by_dex[n]] for n in (a,b))
+                if ra['element']!=rb['element'] or ra['acquisition']!='gacha' or rb['acquisition']!='gacha':continue
+                pairs.append((kind,a,b))
+        stats={}
+        for kind,a,b in pairs:
+            for n,rival in ((a,b),(b,a)):
+                row=self.rows[self.by_dex[n]];element=row['element']
+                ref=self.reference(row);rival_row=self.rows[self.by_dex[rival]];rival_ref=self.reference(rival_row)
+                # Device-like alignment and fixed occlusions, not actual game screenshots.
+                coords=np.arange(106,dtype=np.float32)+.5
+                mx,my=np.meshgrid(coords*1.15-1.7,coords*1.13-.5)
+                q=cv2.remap(ref,mx,my,cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
+                q[:18,:18]=0;q[-20:,-34:]=0
+                for omitted in (False,True):
+                    label=kind+('_omitted' if omitted else '_known')
+                    m=stats.setdefault(label,{'tested':0,'rivalAlreadyRetrieved':0,'baseCorrect':0,'baseWrong':0,'baseHeld':0,'forcedCorrect':0,'forcedWrong':0,'forcedHeld':0,'changedIdentity':0,'changedDecision':0,'newWrong':0})
+                    matches=self.identify(q,scorer=tile_score,expected_element=element,excluded_dex=(n,) if omitted else ())['candidates']
+                    if omitted and any(x['dexNo']==n for x in matches):raise ValueError('hard negative exclusion leaked')
+                    present=any(x['dexNo']==rival for x in matches)
+                    m['rivalAlreadyRetrieved']+=int(present)
+                    verified=[{**x,'precise':verify_score(q,self.reference(self.rows[self.by_dex[x['dexNo']]]))} for x in matches]
+                    def decide(initial,second):
+                        proposal=ordered_proposals([initial])[0]
+                        item=recheck_result(proposal,second,((-1,0),(5,0)),element)
+                        if may_retry_weak_image(item):
+                            retry=[{**x,'precise':verify_weak_image(q,self.reference(self.rows[self.by_dex[x['dexNo']]]))} for x in second]
+                            item=apply_weak_image_retry(proposal,item,retry,((-1,0),(5,0)),element)
+                        return (item['proposal']['dexNo'] if item['proposal'] else None,item['passesExperimentalDoubleCheck'])
+                    base=decide(matches,verified)
+                    if present:forced=base
+                    else:
+                        extra={'dexNo':rival,'element':element,'acquisition':rival_row['acquisition'],'terminalCandidates':rival_row['terminalCandidates'],'mappingStatus':rival_row['mappingStatus']}
+                        forced=decide(matches+[{**extra,'precise':tile_score(q,rival_ref)}],verified+[{**extra,'precise':verify_score(q,rival_ref)}])
+                    m['tested']+=1
+                    for prefix,(pred,passed) in [('base',base),('forced',forced)]:
+                        m[prefix+('Correct' if passed and pred==n and not omitted else 'Wrong' if passed else 'Held')]+=1
+                    m['changedIdentity']+=int(base[0]!=forced[0]);m['changedDecision']+=int(base[1]!=forced[1])
+                    m['newWrong']+=int(forced[1] and (omitted or forced[0]!=n) and not (base[1] and (omitted or base[0]!=n)))
+        return {'kind':'source-derived-hard-negative-shadow','pairCount':len(pairs),'profiles':stats,'autoRegister':False}
+
     def known_reference_audit(self,omit_correct=False,profile='center'):
         """Deterministic known-label image trials, not real BOX screenshots.
         Check actual retrieval and both image scorers with degraded source icons.
@@ -506,6 +553,7 @@ if __name__=='__main__':
             print('Preferred scale band known shadow:',json.dumps({k:v for k,v in audit['preferredBandAudit'].items() if k!='trials'}),file=sys.stderr)
             device=index.known_reference_audit(profile='device-scale-shadow')
             print('Device-scale known shadow:',json.dumps({'full':{k:v for k,v in device.items() if k not in ('trials','preferredBandAudit')},'band':{k:v for k,v in device['preferredBandAudit'].items() if k!='trials'}}),file=sys.stderr)
+            print('Hard-negative shadow:',json.dumps(index.lookalike_shadow_audit(),ensure_ascii=False),file=sys.stderr)
         if args.unknown_reference_audit:
             audit=index.known_reference_audit(omit_correct=True)
             print(json.dumps(audit,ensure_ascii=False))
