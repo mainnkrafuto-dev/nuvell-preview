@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-13','recognition-precision.js?v=engine-metrics-16','recognition-ordered.js?v=engine-metrics-16','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-12','recognition-staged.js?v=engine-metrics-12','recognition-rows.js?v=engine-metrics-15');
+importScripts('recognition-coarse.js?v=engine-metrics-13','recognition-precision.js?v=engine-metrics-17','recognition-ordered.js?v=engine-metrics-17','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-12','recognition-staged.js?v=engine-metrics-12','recognition-rows.js?v=engine-metrics-15');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -88,7 +88,18 @@ self.onmessage=async({data:m})=>{
     crops=m.crops.map(q=>q===null?null:new Uint8Array(q));
     observations=m.observations?.map(a=>a.map(q=>new Uint8Array(q)));
    }
-   const rowMs=performance.now()-rowStart,recognitionStart=performance.now(),dedupStart=performance.now(),dedup=canonicalize(crops),dedupMs=performance.now()-dedupStart,precisionStats=NuvellRecognitionPrecision.beginBatch(cv,dedup.duplicates),coarseStats=NuvellRecognitionCoarse.beginBatch(dedup.duplicates);
+   const rowMs=performance.now()-rowStart,recognitionStart=performance.now(),backend=m.nccBackend??'opencv';
+   if(!['opencv','fft'].includes(backend))throw Error('invalid NCC backend');
+   let fft=null;
+   if(backend==='fft'){
+    // Explicit opt-in only. An unsupported SIMD device fails visibly;
+    // never silently report an OpenCV run as an FFT benchmark.
+    importScripts('recognition-fft-experiment.js?v=engine-metrics-17');
+    const response=await fetch(new URL('recognition-ncc-experiment.wasm?v=engine-metrics-17',self.location.href));
+    if(!response.ok)throw Error('FFT experimental asset unavailable');
+    fft=await NuvellRecognitionFFT.create(await response.arrayBuffer());
+   }
+   const dedupStart=performance.now(),dedup=canonicalize(crops),dedupMs=performance.now()-dedupStart,precisionStats=NuvellRecognitionPrecision.beginBatch(cv,dedup.duplicates,fft),coarseStats=NuvellRecognitionCoarse.beginBatch(dedup.duplicates);
    const strategy=m.strategy??'attribute-first';
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
@@ -142,7 +153,7 @@ self.onmessage=async({data:m})=>{
     }
     for(const n of wanted)if(!reviewReferences[n]&&!missingReferenceImages.includes(n))missingReferenceImages.push(n)
    }
-   const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,exactCropReuse:{ms:dedupMs,duplicateSlots:dedup.reused,logicalBytesShared:dedup.bytes},precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
+   const performanceMetrics={nccBackend:backend,workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,exactCropReuse:{ms:dedupMs,duplicateSlots:dedup.reused,logicalBytesShared:dedup.bytes},precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
    const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics,reviewLabels,missingReferenceImages}};
    if(m.type==='run-screenshots'&&m.reviewImages===true){
     result.reviewImages=crops;result.reviewReferences=reviewReferences;

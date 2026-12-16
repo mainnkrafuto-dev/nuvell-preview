@@ -104,6 +104,12 @@ require('../recognition-precision.js');
  const fineStats=NuvellRecognitionPrecision.beginBatch(cv);
  try{for(const f of fixtures.slice(0,2)){const q=Uint8Array.from(f.query);for(const r of f.references.slice(0,2)){const rgb=Uint8Array.from(r.rgb),a=NuvellRecognitionPrecision.fineScore(cv,q,rgb),b=NuvellRecognitionPrecision.fineScore(cv,q,rgb);assert.ok(Number.isFinite(a));assert.equal(a,b)}}}finally{NuvellRecognitionPrecision.endBatch()}
  assert.equal(fineStats.fine.calls,8);assert.ok(fineStats.fine.transforms>0);console.log('Fine precision WASM determinism:',JSON.stringify(fineStats.fine));
+ require('../recognition-fft-experiment.js');
+ const fft=await NuvellRecognitionFFT.create(fs.readFileSync(path.join(__dirname,'../recognition-ncc-experiment.wasm')));
+ const fftBaseline=fixtures.map(f=>{const q=Uint8Array.from(f.query);return f.references.map(r=>modes.map(mode=>NuvellRecognitionPrecision.score(cv,q,Uint8Array.from(r.rgb),mode)))});
+ NuvellRecognitionPrecision.beginBatch(cv,null,fft);
+ try{for(let i=0;i<fixtures.length;i++){const f=fixtures[i],q=Uint8Array.from(f.query);for(let j=0;j<f.references.length;j++){const ref=Uint8Array.from(f.references[j].rgb);for(let k=0;k<modes.length;k++){const actual=NuvellRecognitionPrecision.score(cv,q,ref,modes[k]),base=fftBaseline[i][j][k];assert.ok(Math.abs(actual-base)<.0001,'deployed FFT score difference');assert.equal(actual>=.85,base>=.85)}}}}finally{NuvellRecognitionPrecision.endBatch()}
+ assert.ok(fft.stats.accepted>0);console.log('Deployed FFT experimental parity:',JSON.stringify(fft.stats));
  await require('./recognition-ncc-shadow.cjs')(cv,fixtures);
  console.log('Precision parity:',fixtures.length,'pairs x modes:',compared,'max score error:',max);
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -87,11 +87,13 @@ let batch=null;
 function clearQuery(){
  if(!batch)return;
  for(const mats of batch.patches.values())for(const m of mats)m.delete();
- batch.patches.clear();batch.crossMode.clear();batch.query=null;batch.hypotheses=null;batch.retained=null;
+ batch.patches.clear();batch.crossMode.clear();batch.fft?.resetQuery();batch.query=null;batch.hypotheses=null;batch.retained=null;
 }
-function beginBatch(cv,duplicates=null){
+function beginBatch(cv,duplicates=null,fft=null){
  endBatch();
- batch={cv,query:null,patches:new Map(),crossMode:new Map(),hypotheses:null,queryAlignments:new WeakMap(),queryGeneration:0,alignmentEntries:0,alignmentBytes:0,retained:null,scratch:null,duplicates,scoreCache:new WeakMap(),stats:{patchBuilds:0,patchHits:0,alignmentBuilds:0,alignmentHits:0,crossQueryAlignmentHits:0,alignmentCacheEntries:0,alignmentCacheBytes:0,alignmentCacheRejected:0,skippedRemaps:0,scratchBuilds:0,scratchHits:0,packedReferenceCopies:0,packedCanvasCopies:0,scoreCacheHits:0,scoreCacheEntries:0,patchMs:0,alignmentMs:0,templateCalls:0,templateReusedAcrossModes:0,patchByteMatches:0,remapCalls:0,remapMs:0,scoreMs:0,modes:{tile:{calls:0,ms:0},verify:{calls:0,ms:0},retry:{calls:0,ms:0}},backgroundCalls:0,backgroundMs:0,fine:{calls:0,ms:0,templateCalls:0,transforms:0},tileStrongAlignment:{count:0,scaleX:{},scaleY:{},offsetX:{},offsetY:{}},preferredBand:Object.fromEntries(['tile','verify','retry'].map(mode=>[mode,{comparisons:0,strong:0,strongWinnerInBand:0,fullTopKInBand:0,strongTopKInBand:0,winnerScale:{},strongWinnerScale:{}}]))}};
+ batch={cv,fft,query:null,patches:new Map(),crossMode:new Map(),hypotheses:null,queryAlignments:new WeakMap(),queryGeneration:0,alignmentEntries:0,alignmentBytes:0,retained:null,scratch:null,duplicates,scoreCache:new WeakMap(),stats:{patchBuilds:0,patchHits:0,alignmentBuilds:0,alignmentHits:0,crossQueryAlignmentHits:0,alignmentCacheEntries:0,alignmentCacheBytes:0,alignmentCacheRejected:0,skippedRemaps:0,scratchBuilds:0,scratchHits:0,packedReferenceCopies:0,packedCanvasCopies:0,scoreCacheHits:0,scoreCacheEntries:0,patchMs:0,alignmentMs:0,templateCalls:0,templateReusedAcrossModes:0,patchByteMatches:0,remapCalls:0,remapMs:0,scoreMs:0,modes:{tile:{calls:0,ms:0},verify:{calls:0,ms:0},retry:{calls:0,ms:0}},backgroundCalls:0,backgroundMs:0,fine:{calls:0,ms:0,templateCalls:0,transforms:0},tileStrongAlignment:{count:0,scaleX:{},scaleY:{},offsetX:{},offsetY:{}},preferredBand:Object.fromEntries(['tile','verify','retry'].map(mode=>[mode,{comparisons:0,strong:0,strongWinnerInBand:0,fullTopKInBand:0,strongTopKInBand:0,winnerScale:{},strongWinnerScale:{}}]))}};
+ batch.stats.finalPoolAudit={slots:0,full:0,policies:{5:{compared:0,winnerChanges:0,decisionChanges:0,runnerUpChanges:0},10:{compared:0,winnerChanges:0,decisionChanges:0,runnerUpChanges:0},15:{compared:0,winnerChanges:0,decisionChanges:0,runnerUpChanges:0}}};
+ if(fft)batch.stats.fft=fft.stats;
  return batch.stats
 }
 function endBatch(){if(batch){const old=batch;try{clearQuery()}finally{try{for(const m of old.scratch?.mats??[])m.delete()}finally{batch=null}}}}
@@ -187,11 +189,13 @@ function score(cv,query,reference,mode,background=null){
   else{
    operation='alignment';const alignStart=stats?performance.now():0,canvas=active?workspace.canvas:keep(ref.roi(new cv.Rect(8,8,104,104))),match=active?workspace.match:keep(new cv.Mat()),byScale=[];
    if(active){const bytes=canvas.data;if(bytes.length!==104*104*3)throw Error('invalid canvas workspace');for(let y=0;y<104;y++)bytes.set(reference.subarray(((y+8)*120+8)*3,((y+8)*120+112)*3),y*312);stats.packedCanvasCopies++}
+   if(active&&batch.fft)batch.fft.prepare(reference,canvas);
    const other=mode==='verify'?'retry':'verify',otherKey=reference.byteOffset+':'+other,previous=active&&mode!=='tile'?(byOffset.get(otherKey)??recallAlignment(reference.buffer,otherKey)):null;
    const indices=previous?crossModeIndices(mode,mats):null;
    for(let i=0;i<mats.length;i++){
     const scaled=mats[i],j=indices?.[i]??-1;
     if(j>=0&&previous.byScale[j]){byScale.push(previous.byScale[j]);stats.templateReusedAcrossModes++;continue}
+    if(active&&batch.fft){const peak=batch.fft.peak(scaled);if(peak){byScale.push([peak.maxVal,peak.maxLoc.x,peak.maxLoc.y,scaled.cols,scaled.rows]);if(stats)stats.templateCalls++;continue}}
     operation='matchTemplate:'+i;cv.matchTemplate(canvas,scaled,match,cv.TM_CCOEFF_NORMED);
     operation='minMaxLoc:'+i;const m=cv.minMaxLoc(match);
     byScale.push([m.maxVal,m.maxLoc.x,m.maxLoc.y,scaled.cols,scaled.rows]);if(stats)stats.templateCalls++;
@@ -288,5 +292,6 @@ function fineScore(cv,q,reference){
   if(!Number.isFinite(best))throw Error('nonfinite fine precision score');return best
  }finally{for(let i=owned.length-1;i>=0;i--)owned[i].delete();if(stats)stats.fine.ms+=performance.now()-started}
 }
-root.NuvellRecognitionPrecision=Object.freeze({score,fineScore,beginBatch,endBatch,backgroundMask,expandMask,scoreBackground:(cv,q,r,mode,mask)=>mask?score(cv,q,r,mode,[mask,expandMask(mask)].filter(Boolean)):null});
+function finalPoolAudit(full,variants){if(!batch)return;const a=batch.stats.finalPoolAudit;a.slots++;a.full+=full;for(const [k,v] of Object.entries(variants)){const r=a.policies[k];r.compared+=v.compared;r.winnerChanges+=v.winnerChanges;r.decisionChanges+=v.decisionChanges;r.runnerUpChanges+=v.runnerUpChanges}}
+root.NuvellRecognitionPrecision=Object.freeze({score,fineScore,finalPoolAudit,beginBatch,endBatch,backgroundMask,expandMask,scoreBackground:(cv,q,r,mode,mask)=>mask?score(cv,q,r,mode,[mask,expandMask(mask)].filter(Boolean)):null});
 })(globalThis);

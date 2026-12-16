@@ -92,7 +92,7 @@ function registration(results,byDex){
  const counts={},mappingCounts={};for(const x of slots){counts[x.decision]=(counts[x.decision]||0)+1;mappingCounts[x.mappingDecision]=(mappingCounts[x.mappingDecision]||0)+1}
  return {slots,counts,mappingCounts,autoRegister:false};
 }
-async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,alternateObservation=null,fineSlot=null,fastRetries=false,onProgress=()=>{}}){
+async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,alternateObservation=null,fineSlot=null,finalPoolAudit=null,fastRetries=false,onProgress=()=>{}}){
  if(!elements.includes(element)||!revision||!Number.isSafeInteger(count)||count<1||!Array.isArray(rows))throw Error('invalid recognition batch');
  const byDex=new Map(rows.map(r=>[r.dexNo,r]));if(byDex.size!==rows.length||rows.some(r=>!Number.isSafeInteger(r.dexNo)||r.dexNo<1))throw Error('invalid catalog identity');
  const gallery=rows.filter(r=>r.element===element&&r.acquisition==='gacha'),allowed=new Set(gallery.map(r=>r.dexNo)),hold=new Set(holds);
@@ -146,6 +146,20 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
   if(hold.has(i)){const item=recheck(p,[],b,element);item.reasons.push('occluded_capture');checked.push({...item,rangeSize:0,compared:0,passesExperimentalDoubleCheck:false,stage1,headTail:dir[i]});continue}
   const ids=domain(b),pool=expand([...ids,...results[i].map(r=>r.dexNo)]),verified=await compare(i,pool,'verify');
   const item=recheck(p,verified,b,element);item.rangeSize=ids.length;item.compared=pool.size;
+  // No pruning in the actual result: assess hypothetical shortlist policies
+  // against the already-computed full verifier output at negligible extra
+  // image cost. Retain leader, first-stage top K, close first-stage rivals
+  // and their catalog risk neighbors. Missing winner/runner or changed
+  // decision is measured, not silently accepted.
+  if(finalPoolAudit){
+   const ordered=ranked(results[i]),fullRank=ranked(verified),variants={};
+   for(const k of [5,10,15]){
+    const keep=expand([...ordered.slice(0,k).map(x=>x.dexNo),...ordered.filter(x=>ordered[0]&&ordered[0].precise-x.precise<=.12).map(x=>x.dexNo),...(p.proposal?[p.proposal.dexNo]:[])]);
+    const subset=verified.filter(x=>keep.has(x.dexNo)),rank=ranked(subset),trial=recheck(p,subset,b,element);
+    variants[k]={compared:subset.length,winnerChanges:Number(rank[0]?.dexNo!==fullRank[0]?.dexNo),runnerUpChanges:Number(rank[1]?.dexNo!==fullRank[1]?.dexNo),decisionChanges:Number(trial.passesExperimentalDoubleCheck!==item.passesExperimentalDoubleCheck)};
+   }
+   finalPoolAudit(pool.size,variants);
+  }
   if(!win.consistent){item.reasons.push('initial_anchor_conflict');item.passesExperimentalDoubleCheck=false}
   if(item.reasons.length===1&&item.reasons[0]==='second_weak_image'&&!recovered[i]?.passed){
    const trial=await retryComparison(i,pool,p.proposal?.dexNo);
@@ -257,6 +271,7 @@ async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors
  return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,fastRetries:true,
   ...(observations?{alternateObservation}:{}),
   ...(precision.fineScore?{fineSlot}:{}),
+  ...(precision.finalPoolAudit?{finalPoolAudit:precision.finalPoolAudit}:{}),
   ...(precision.backgroundMask&&precision.scoreBackground?{backgroundEligible:async(i,n)=>!!(await referenceMask(n)).mask,backgroundSlot:async(i,n,mode)=>{const {ref,mask}=await referenceMask(n);return mask?precision.scoreBackground(cv,crops[i],ref,mode,mask):null}}:{}),
   rankSlot:i=>{
    const cached=initialEvidence?.[i]?.ranking;
