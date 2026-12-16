@@ -45,7 +45,9 @@ function vector(data,mask){
  const d=Math.max(Math.sqrt(ss),1e-5);
  const normalized=Float32Array.from(raw,x=>(x-mean)/d);let norm2=0;for(const x of normalized)norm2+=x*x;return {raw,normalized,sq,norm:Math.sqrt(norm2)};
 }
-function dot(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}
+// Keep the original IEEE-754 accumulation order. Unrolling only removes
+// loop-control overhead; do not reassociate, quantize or prune candidates.
+function dot(a,b){let s=0,i=0;const n=a.length;for(;i+7<n;i+=8){s+=a[i]*b[i];s+=a[i+1]*b[i+1];s+=a[i+2]*b[i+2];s+=a[i+3]*b[i+3];s+=a[i+4]*b[i+4];s+=a[i+5]*b[i+5];s+=a[i+6]*b[i+6];s+=a[i+7]*b[i+7]}for(;i<n;i++)s+=a[i]*b[i];return s}
 function createGallery(manifest,element,rows,bytes){
  if(manifest?.schema!==1||manifest.feature?.algorithm!=='central-rgb12-multicrop-v1'||manifest.feature.stride!==1296||!manifest.terminalRevision||!ELEMENTS[element])throw Error('invalid recognition manifest');
  const shard=manifest.shards.find(x=>x.key===ELEMENTS[element]+'-gacha');

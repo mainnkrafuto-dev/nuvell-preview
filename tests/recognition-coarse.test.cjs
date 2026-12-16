@@ -19,6 +19,16 @@ for(const t of tests){
 }
 const t=tests[0],shard=manifest.shards.find(s=>s.key===elements[t.element]+'-gacha'),rows=JSON.parse(fs.readFileSync(path.join(root,shard.metadata))),bytes=new Uint8Array(fs.readFileSync(path.join(root,shard.features))),g=await api.verifiedGallery(manifest,t.element,rows,bytes),q=Uint8Array.from(t.rgb);
 const baseline=api.rankFeatures(g,api.variants(g.rect).map(rect=>api.resizeCrop(q,t.width,t.height,rect)),g.refs.length);
+// Independent scalar accumulation oracle for the complete gallery, not
+// just the first 30. Every score and sort order must remain identical.
+const source=fs.readFileSync(path.join(__dirname,'../recognition-coarse.js'),'utf8');
+const signature="function dot(a,b){let s=0,i=0;";
+const start=source.indexOf(signature),end=source.indexOf("\nfunction createGallery(",start);
+assert.ok(start>=0&&end>start);
+const scalarSource=source.slice(0,start)+"function dot(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}"+source.slice(end);
+const isolated={};new Function("globalThis",scalarSource)(isolated);
+assert.deepEqual(baseline,isolated.NuvellRecognitionCoarse.rankFeatures(g,api.variants(g.rect).map(rect=>api.resizeCrop(q,t.width,t.height,rect)),g.refs.length));
+console.log('Unrolled coarse accumulation exact full-gallery parity:',g.refs.length);
 const stats=api.beginBatch(new WeakSet([q]));try{assert.deepEqual(api.rankRGB(g,q,t.width,t.height,30),baseline.slice(0,30));assert.deepEqual(api.rankRGB(g,q,t.width,t.height,g.refs.length),baseline);assert.ok(stats.horizontalHits>0);if(t.width===106&&t.height===106)assert.equal(stats.rankCacheHits,1)}finally{api.endBatch()}
 // Independent original separable interpolation implementation. No
 // packed coefficients or shared horizontal buffers in the oracle.

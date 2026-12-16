@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='engine-metrics-20',nccBackend=new URLSearchParams(location.search).get('ncc')==='fft'?'fft':'opencv';if(nccBackend==='fft')document.getElementById('ncc-experiment').hidden=false;let failureLog=null,reviewView=null,layoutHistory=[];
+const build='engine-metrics-21',nccBackend=new URLSearchParams(location.search).get('ncc')==='fft'?'fft':'opencv';if(nccBackend==='fft')document.getElementById('ncc-experiment').hidden=false;let failureLog=null,reviewView=null,layoutHistory=[];
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
