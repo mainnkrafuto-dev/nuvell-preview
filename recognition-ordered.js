@@ -92,7 +92,7 @@ function registration(results,byDex){
  const counts={},mappingCounts={};for(const x of slots){counts[x.decision]=(counts[x.decision]||0)+1;mappingCounts[x.mappingDecision]=(mappingCounts[x.mappingDecision]||0)+1}
  return {slots,counts,mappingCounts,autoRegister:false};
 }
-async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,alternateObservation=null,fastRetries=false,onProgress=()=>{}}){
+async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,alternateObservation=null,fineSlot=null,fastRetries=false,onProgress=()=>{}}){
  if(!elements.includes(element)||!revision||!Number.isSafeInteger(count)||count<1||!Array.isArray(rows))throw Error('invalid recognition batch');
  const byDex=new Map(rows.map(r=>[r.dexNo,r]));if(byDex.size!==rows.length||rows.some(r=>!Number.isSafeInteger(r.dexNo)||r.dexNo<1))throw Error('invalid catalog identity');
  const gallery=rows.filter(r=>r.element===element&&r.acquisition==='gacha'),allowed=new Set(gallery.map(r=>r.dexNo)),hold=new Set(holds);
@@ -196,13 +196,24 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
    const target=p.proposal.dexNo,trial=await alternateObservation(i,target,[...pool],b);
    if(trial){item.alternateObservation=trial;if(trial.passed){item.reasons=[];item.passesExperimentalDoubleCheck=true}}
   }
+  // Bounded refinement is a second-image recovery, never a replacement
+  // for first-image, attribute, range or directional evidence. Require a
+  // near-threshold normal retry before spending work on local transforms.
+  const retryTop=item.weakImageRetry?.targetScore??item.weakImageRetry?.imageTop;
+  if(fineSlot&&win.consistent&&dir[i].head&&dir[i].tail&&ev[i]?.rangeWinnerAgrees&&p.proposal?.dexNo===candidates[i]?.dexNo&&item.secondImageTop?.dexNo===p.proposal?.dexNo&&item.reasons.length===1&&item.reasons[0]==='second_weak_image'&&retryTop?.dexNo===p.proposal?.dexNo&&retryTop.precise>=.83&&retryTop.precise<.85){
+   const target=p.proposal.dexNo,value=await fineSlot(i,target),a={target,score:value,compared:1,margin:null,passed:false};
+   if(!Number.isFinite(value))throw Error('invalid fine target score');
+   if(value>=.85){let rival=-Infinity;for(const n of nums(pool))if(n!==target){const score=await fineSlot(i,n);if(!Number.isFinite(score))throw Error('invalid fine rival score');rival=Math.max(rival,score);a.compared++}a.margin=pool.size>1?value-rival:null;a.passed=a.margin!==null&&a.margin>=.12}
+   item.fineRecovery=a;if(a.passed){item.reasons=[];item.passesExperimentalDoubleCheck=true}
+  }
   checked.push({...item,rangeRecovery:recovered[i]??null,stage1,headTail:dir[i]});onProgress({phase:'final',done:i+1,total:count});
  }
  return {status:'experimental_review_only',autoRegister:false,expectedElement:element,expectedAcquisition:'gacha',gallerySize:gallery.length,anchorOrderConsistent:win.consistent,rangeSizes:expanded,terminalRevision:revision,registrationReview:registration(checked,byDex),recognitionStages:{candidateIdentified:candidates.filter(Boolean).length,rangeWinnerAgrees:Object.values(ev).filter(x=>x.rangeWinnerAgrees).length,rangeSeparated:Object.values(ev).filter(x=>x.rangeSeparated).length,rangeSingletons:Object.values(ev).filter(x=>x.singleCandidate).length,headTailConsistent:dir.filter(x=>x.head&&x.tail).length,initialPasses:initial.filter(x=>!x.reasons.length).length,rangePasses:ps.filter(x=>!x.reasons.length).length,rangeRecoveryAttempts:Object.keys(recovered).length,rangeRecoveryPasses:Object.values(recovered).filter(x=>x.passed).length,finalPasses:checked.filter(x=>x.passesExperimentalDoubleCheck).length},results:checked};
 }
 async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors,onProgress,initialEvidence=null,retained=null}){
  if(!gallery||!Array.isArray(crops)||typeof getReference!=='function')throw Error('invalid pixel pipeline inputs');
- const count=crops.length,holds=[],precision=root.NuvellRecognitionPrecision,maskCache=new Map(),retryCache=new Map();
+ const count=crops.length,holds=[],precision=root.NuvellRecognitionPrecision,maskCache=new Map(),retryCache=new Map(),fineCache=new WeakMap();let fineEntries=0;
+ async function fineSlot(i,n){const q=crops[i];let cache=fineCache.get(q);if(cache?.has(n))return cache.get(n);const v=precision.fineScore(cv,q,await getReference(n));if(fineEntries<4096){if(!cache){cache=new Map();fineCache.set(q,cache)}cache.set(n,v);fineEntries++}return v}
  async function referenceMask(n){
   const ref=await getReference(n);
   if(!maskCache.has(n)){if(maskCache.size>=64)maskCache.delete(maskCache.keys().next().value);maskCache.set(n,precision.backgroundMask(ref))}
@@ -245,6 +256,7 @@ async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors
  }
  return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,fastRetries:true,
   ...(observations?{alternateObservation}:{}),
+  ...(precision.fineScore?{fineSlot}:{}),
   ...(precision.backgroundMask&&precision.scoreBackground?{backgroundEligible:async(i,n)=>!!(await referenceMask(n)).mask,backgroundSlot:async(i,n,mode)=>{const {ref,mask}=await referenceMask(n);return mask?precision.scoreBackground(cv,crops[i],ref,mode,mask):null}}:{}),
   rankSlot:i=>{
    const cached=initialEvidence?.[i]?.ranking;

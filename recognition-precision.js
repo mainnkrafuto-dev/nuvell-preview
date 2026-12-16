@@ -91,7 +91,7 @@ function clearQuery(){
 }
 function beginBatch(cv,duplicates=null){
  endBatch();
- batch={cv,query:null,patches:new Map(),crossMode:new Map(),hypotheses:null,queryAlignments:new WeakMap(),queryGeneration:0,alignmentEntries:0,alignmentBytes:0,retained:null,scratch:null,duplicates,scoreCache:new WeakMap(),stats:{patchBuilds:0,patchHits:0,alignmentBuilds:0,alignmentHits:0,crossQueryAlignmentHits:0,alignmentCacheEntries:0,alignmentCacheBytes:0,alignmentCacheRejected:0,skippedRemaps:0,scratchBuilds:0,scratchHits:0,packedReferenceCopies:0,packedCanvasCopies:0,scoreCacheHits:0,scoreCacheEntries:0,patchMs:0,alignmentMs:0,templateCalls:0,templateReusedAcrossModes:0,patchByteMatches:0,remapCalls:0,remapMs:0,scoreMs:0,modes:{tile:{calls:0,ms:0},verify:{calls:0,ms:0},retry:{calls:0,ms:0}},backgroundCalls:0,backgroundMs:0,tileStrongAlignment:{count:0,scaleX:{},scaleY:{},offsetX:{},offsetY:{}},preferredBand:Object.fromEntries(['tile','verify','retry'].map(mode=>[mode,{comparisons:0,strong:0,strongWinnerInBand:0,fullTopKInBand:0,strongTopKInBand:0,winnerScale:{},strongWinnerScale:{}}]))}};
+ batch={cv,query:null,patches:new Map(),crossMode:new Map(),hypotheses:null,queryAlignments:new WeakMap(),queryGeneration:0,alignmentEntries:0,alignmentBytes:0,retained:null,scratch:null,duplicates,scoreCache:new WeakMap(),stats:{patchBuilds:0,patchHits:0,alignmentBuilds:0,alignmentHits:0,crossQueryAlignmentHits:0,alignmentCacheEntries:0,alignmentCacheBytes:0,alignmentCacheRejected:0,skippedRemaps:0,scratchBuilds:0,scratchHits:0,packedReferenceCopies:0,packedCanvasCopies:0,scoreCacheHits:0,scoreCacheEntries:0,patchMs:0,alignmentMs:0,templateCalls:0,templateReusedAcrossModes:0,patchByteMatches:0,remapCalls:0,remapMs:0,scoreMs:0,modes:{tile:{calls:0,ms:0},verify:{calls:0,ms:0},retry:{calls:0,ms:0}},backgroundCalls:0,backgroundMs:0,fine:{calls:0,ms:0,templateCalls:0,transforms:0},tileStrongAlignment:{count:0,scaleX:{},scaleY:{},offsetX:{},offsetY:{}},preferredBand:Object.fromEntries(['tile','verify','retry'].map(mode=>[mode,{comparisons:0,strong:0,strongWinnerInBand:0,fullTopKInBand:0,strongTopKInBand:0,winnerScale:{},strongWinnerScale:{}}]))}};
  return batch.stats
 }
 function endBatch(){if(batch){const old=batch;try{clearQuery()}finally{try{for(const m of old.scratch?.mats??[])m.delete()}finally{batch=null}}}}
@@ -240,5 +240,53 @@ function score(cv,query,reference,mode,background=null){
   return background&&best===-2?null:best;
  }catch(e){throw Error('precision '+mode+' '+operation+': '+String(e?.message??e),{cause:e})}finally{for(let i=owned.length-1;i>=0;i--)owned[i].delete();if(stats){const elapsed=performance.now()-start;stats.scoreMs+=elapsed;stats.modes[mode].ms+=elapsed;if(background)stats.backgroundMs+=elapsed}}
 }
-root.NuvellRecognitionPrecision=Object.freeze({score,beginBatch,endBatch,backgroundMask,expandMask,scoreBackground:(cv,q,r,mode,mask)=>mask?score(cv,q,r,mode,[mask,expandMask(mask)].filter(Boolean)):null});
+// Fine recovery only: fit the central patch at two original retry
+// peaks, then score the independent held region at the selected geometry.
+// Same candidate set and absolute/margin gates are enforced by ordered.js.
+function fineScore(cv,q,reference){
+ if(!(q instanceof Uint8Array)||q.length!==N*3||!(reference instanceof Uint8Array)||reference.length!==43200)throw Error('invalid fine precision dimensions');
+ const owned=[],keep=m=>(owned.push(m),m),stats=batch?.cv===cv?batch.stats:null,started=stats?performance.now():0;
+ if(stats)stats.fine.calls++;
+ try{
+  const ref=keep(cv.matFromArray(120,120,cv.CV_8UC3,reference)),canvas=keep(ref.roi(new cv.Rect(8,8,104,104))),query=keep(cv.matFromArray(106,106,cv.CV_8UC3,q)),patch=keep(query.roi(new cv.Rect(36,30,45,31))),scaled=keep(new cv.Mat()),match=keep(new cv.Mat());
+  const hyp=[];for(let k=0;.82+k*.04<1.401;k++){
+   const scale=.82+k*((.82+.04)-.82);
+   cv.resize(patch,scaled,new cv.Size(0,0),scale,scale,cv.INTER_LINEAR);
+   cv.matchTemplate(canvas,scaled,match,cv.TM_CCOEFF_NORMED);const m=cv.minMaxLoc(match);
+   hyp.push([m.maxVal,m.maxLoc.x,m.maxLoc.y,scaled.cols,scaled.rows]);if(stats)stats.fine.templateCalls++;
+  }
+  const px=keep(new cv.Mat(31,45,cv.CV_32FC1)),py=keep(new cv.Mat(31,45,cv.CV_32FC1)),small=keep(new cv.Mat()),mx=keep(new cv.Mat(W,W,cv.CV_32FC1)),my=keep(new cv.Mat(W,W,cv.CV_32FC1)),aligned=keep(new cv.Mat()),valid=new Uint8Array(N),border=new cv.Scalar(0,0,0,0);
+  const qpatch=new Uint8Array(31*45*3);
+  for(let y=0;y<31;y++)qpatch.set(q.subarray(((y+30)*W+36)*3,((y+30)*W+81)*3),y*135);
+  const n=31*45,sa=[0,0,0],aa=[0,0,0];
+  for(let j=0;j<qpatch.length;j++){const k=j%3,v=qpatch[j];sa[k]+=v;aa[k]+=v*v}
+  const av=aa.reduce((sum,v,k)=>sum+v-sa[k]*sa[k]/n,0);
+  function central(rgb){
+   const sb=[0,0,0],bb=[0,0,0],ab=[0,0,0];
+   for(let j=0;j<rgb.length;j++){const k=j%3,v=rgb[j];sb[k]+=v;bb[k]+=v*v;ab[k]+=v*qpatch[j]}
+   let bv=0,num=0;for(let k=0;k<3;k++){bv+=bb[k]-sb[k]*sb[k]/n;num+=ab[k]-sa[k]*sb[k]/n}
+   const den=Math.sqrt(Math.max(0,av)*Math.max(0,bv));return den>1e-9?num/den:0
+  }
+  let best=-2;
+  for(const [,xx,yy,w,h] of hyp.sort(orderHyp).slice(0,2)){
+   const sx=w/45,sy=h/31,bx=xx+7.5+(.5-36)*sx,by=yy+7.5+(.5-30)*sy;let winner=null;
+   for(const dx of [-.5,0,.5])for(const dy of [-.5,0,.5])for(const ax of [-.02,0,.02])for(const ay of [-.02,0,.02]){
+    const nx=sx+ax,ny=sy+ay,ox=bx+dx-58*ax,oy=by+dy-45*ay;
+    if(nx<.80||nx>1.42||ny<.80||ny>1.42||36*nx+ox<8||80*nx+ox>=112||30*ny+oy<8||60*ny+oy>=112)continue;
+    const xmap=px.data32F,ymap=py.data32F;for(let y=0;y<31;y++)for(let x=0;x<45;x++){const k=y*45+x;xmap[k]=(x+36)*nx+ox;ymap[k]=(y+30)*ny+oy}
+    cv.remap(ref,small,px,py,cv.INTER_LINEAR,cv.BORDER_CONSTANT,border);
+    const v=central(small.data);if(stats)stats.fine.transforms++;
+    if(!winner||v>winner[0])winner=[v,nx,ny,ox,oy]
+   }
+   if(!winner)continue;
+   const [v,nx,ny,ox,oy]=winner,xmap=mx.data32F,ymap=my.data32F;
+   for(let y=0;y<W;y++)for(let x=0;x<W;x++){const k=y*W+x;xmap[k]=x*nx+ox;ymap[k]=y*ny+oy;valid[k]=xmap[k]>=13&&xmap[k]<107&&ymap[k]>=13&&ymap[k]<107?1:0}
+   cv.remap(ref,aligned,mx,my,cv.INTER_LINEAR,cv.BORDER_CONSTANT,border);
+   const [hc,fc]=corrPair(q,aligned.data,retry,retryHeldFlags,valid,500);
+   if(hc&&fc)best=Math.max(best,.35*v+.45*hc[0]+.2*fc[0]-.12*fc[1]/75)
+  }
+  if(!Number.isFinite(best))throw Error('nonfinite fine precision score');return best
+ }finally{for(let i=owned.length-1;i>=0;i--)owned[i].delete();if(stats)stats.fine.ms+=performance.now()-started}
+}
+root.NuvellRecognitionPrecision=Object.freeze({score,fineScore,beginBatch,endBatch,backgroundMask,expandMask,scoreBackground:(cv,q,r,mode,mask)=>mask?score(cv,q,r,mode,[mask,expandMask(mask)].filter(Boolean)):null});
 })(globalThis);

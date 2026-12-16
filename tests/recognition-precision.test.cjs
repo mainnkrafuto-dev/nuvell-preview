@@ -99,6 +99,11 @@ require('../recognition-precision.js');
  assert.equal(retained.alignmentBuilds,probes.reduce((n,p)=>n+p.refs.length*3,0));
  }finally{NuvellRecognitionPrecision.endBatch()}
  console.log('Interleaved alignment reuse:',retained.crossQueryAlignmentHits);
+ // Actual WASM refinement: a public source-derived query and a wrong
+ // reference must both produce finite deterministic scores.
+ const fineStats=NuvellRecognitionPrecision.beginBatch(cv);
+ try{for(const f of fixtures.slice(0,2)){const q=Uint8Array.from(f.query);for(const r of f.references.slice(0,2)){const rgb=Uint8Array.from(r.rgb),a=NuvellRecognitionPrecision.fineScore(cv,q,rgb),b=NuvellRecognitionPrecision.fineScore(cv,q,rgb);assert.ok(Number.isFinite(a));assert.equal(a,b)}}}finally{NuvellRecognitionPrecision.endBatch()}
+ assert.equal(fineStats.fine.calls,8);assert.ok(fineStats.fine.transforms>0);console.log('Fine precision WASM determinism:',JSON.stringify(fineStats.fine));
  await require('./recognition-ncc-shadow.cjs')(cv,fixtures);
  console.log('Precision parity:',fixtures.length,'pairs x modes:',compared,'max score error:',max);
 })().catch(e=>{console.error(e);process.exitCode=1});
