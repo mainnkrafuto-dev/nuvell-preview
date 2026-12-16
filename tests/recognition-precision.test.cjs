@@ -69,9 +69,18 @@ require('../recognition-precision.js');
   for(let pass=0;pass<2;pass++)for(let j=0;j<refs.length;j++)for(let k=0;k<modes.length;k++)assert.equal(NuvellRecognitionPrecision.score(cv,q,refs[j],modes[k]),baseline[i][j][k]);
   for(const r of refs){const mask=NuvellRecognitionPrecision.backgroundMask(r);if(mask){const one=NuvellRecognitionPrecision.scoreBackground(cv,q,r,'verify',mask),two=NuvellRecognitionPrecision.scoreBackground(cv,q,r,'verify',mask);assert.equal(one,two)}}
  }}finally{NuvellRecognitionPrecision.endBatch()}
- assert.ok(cacheStats.patchHits>0&&cacheStats.alignmentHits>0);assert.equal(cacheStats.patchBuilds,probes.length*3);
+ assert.ok(cacheStats.patchHits>0&&cacheStats.alignmentHits>0);assert.equal(cacheStats.patchBuilds,probes.length*3);assert.ok(cacheStats.templateReusedAcrossModes>0);assert.ok(cacheStats.patchByteMatches>0);assert.ok(cacheStats.preferredBand.verify.comparisons>0);
  console.log('Batch precision exact parity:',JSON.stringify(cacheStats));
  const dupStats=NuvellRecognitionPrecision.beginBatch(cv,new WeakSet([probes[0].q]));
  try{for(let pass=0;pass<2;pass++)for(let j=0;j<probes[0].refs.length;j++)for(let k=0;k<modes.length;k++)assert.equal(NuvellRecognitionPrecision.score(cv,probes[0].q,probes[0].refs[j],modes[k]),baseline[0][j][k]);assert.equal(dupStats.scoreCacheHits,probes[0].refs.length*modes.length)}finally{NuvellRecognitionPrecision.endBatch()}
+ // Reverse mode ordering and cross-query isolation: same exact score as
+ // uncached full search. Byte equivalence, never merely scale equality.
+ const reverseStats=NuvellRecognitionPrecision.beginBatch(cv);
+ try{for(const {q,refs} of probes)for(const ref of refs){
+   const i=probes.findIndex(p=>p.q===q),j=refs.indexOf(ref);
+   for(const mode of ['retry','verify','tile'])assert.equal(NuvellRecognitionPrecision.score(cv,q,ref,mode),baseline[i][j][modes.indexOf(mode)]);
+ }}finally{NuvellRecognitionPrecision.endBatch()}
+ assert.ok(reverseStats.templateReusedAcrossModes>0);
+ console.log('Cross-mode exact reuse:',JSON.stringify({forward:cacheStats.templateReusedAcrossModes,reverse:reverseStats.templateReusedAcrossModes,band:cacheStats.preferredBand}));
  console.log('Precision parity:',fixtures.length,'pairs x modes:',compared,'max score error:',max);
 })().catch(e=>{console.error(e);process.exitCode=1});
