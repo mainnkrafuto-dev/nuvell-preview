@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-21','recognition-precision.js?v=engine-metrics-24','recognition-ordered.js?v=engine-metrics-25','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-25','recognition-staged.js?v=engine-metrics-25','recognition-rows.js?v=engine-metrics-19');
+importScripts('recognition-coarse.js?v=engine-metrics-26','recognition-precision.js?v=engine-metrics-24','recognition-ordered.js?v=engine-metrics-25','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-25','recognition-staged.js?v=engine-metrics-25','recognition-rows.js?v=engine-metrics-19');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -99,7 +99,14 @@ self.onmessage=async({data:m})=>{
     if(!response.ok)throw Error('FFT experimental asset unavailable');
     fft=await NuvellRecognitionFFT.create(await response.arrayBuffer());
    }
-   const dedupStart=performance.now(),dedup=canonicalize(crops),dedupMs=performance.now()-dedupStart,precisionStats=NuvellRecognitionPrecision.beginBatch(cv,dedup.duplicates,fft),coarseStats=NuvellRecognitionCoarse.beginBatch(dedup.duplicates);
+   const coarseBackend=m.coarseBackend??'js';if(!['js','simd'].includes(coarseBackend))throw Error('invalid coarse backend');
+   let coarseScreen=null;
+   if(coarseBackend==='simd'){
+    const res=await fetch(new URL('recognition-coarse-screen.wasm?v=engine-metrics-26',self.location.href));
+    if(!res.ok)throw Error('coarse SIMD asset unavailable');
+    coarseScreen=await NuvellRecognitionCoarse.createScreening(await res.arrayBuffer());
+   }
+   const dedupStart=performance.now(),dedup=canonicalize(crops),dedupMs=performance.now()-dedupStart,precisionStats=NuvellRecognitionPrecision.beginBatch(cv,dedup.duplicates,fft),coarseStats=NuvellRecognitionCoarse.beginBatch(dedup.duplicates,coarseScreen);
    const strategy=m.strategy??'attribute-first';
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
@@ -158,7 +165,7 @@ self.onmessage=async({data:m})=>{
     for(const n of wanted)if(!reviewReferences[n]&&!missingReferenceImages.includes(n))missingReferenceImages.push(n)
    }
    const omitted=report.results.filter(r=>['stage1_only_experiment','range_retry_reused_experiment'].includes(r.finalVerification?.mode));
-   const performanceMetrics={nccBackend:backend,finalPolicy,initialPolicy,initialVerification:{shortenedSlots:report.results.filter(r=>r.initialVerification?.mode==='adaptive_top5_experiment').length,omittedInitialComparisons:report.results.reduce((n,r)=>n+(r.initialVerification?r.initialVerification.initialPool-r.initialVerification.shortPool:0),0),groupFallbacks:(report.groups??[]).filter(g=>g.initialExperiment?.fallback).map(g=>({element:g.element,reason:g.initialExperiment.fallback,attemptedSlots:g.initialExperiment.attemptedSlots}))},finalVerification:{omittedSlots:omitted.length,rangeRetryReusedSlots:omitted.filter(r=>r.finalVerification.mode==='range_retry_reused_experiment').length,omittedComparisons:omitted.reduce((n,r)=>n+r.finalVerification.omittedComparisons,0),fullOrHeldSlots:report.results.length-omitted.length},workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,exactCropReuse:{ms:dedupMs,duplicateSlots:dedup.reused,logicalBytesShared:dedup.bytes},precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
+   const performanceMetrics={nccBackend:backend,coarseBackend,finalPolicy,initialPolicy,initialVerification:{shortenedSlots:report.results.filter(r=>r.initialVerification?.mode==='adaptive_top5_experiment').length,omittedInitialComparisons:report.results.reduce((n,r)=>n+(r.initialVerification?r.initialVerification.initialPool-r.initialVerification.shortPool:0),0),groupFallbacks:(report.groups??[]).filter(g=>g.initialExperiment?.fallback).map(g=>({element:g.element,reason:g.initialExperiment.fallback,attemptedSlots:g.initialExperiment.attemptedSlots}))},finalVerification:{omittedSlots:omitted.length,rangeRetryReusedSlots:omitted.filter(r=>r.finalVerification.mode==='range_retry_reused_experiment').length,omittedComparisons:omitted.reduce((n,r)=>n+r.finalVerification.omittedComparisons,0),fullOrHeldSlots:report.results.length-omitted.length},workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,exactCropReuse:{ms:dedupMs,duplicateSlots:dedup.reused,logicalBytesShared:dedup.bytes},precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
    const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics,reviewLabels,missingReferenceImages}};
    if(m.type==='run-screenshots'&&m.reviewImages===true){
     result.reviewImages=crops;result.reviewReferences=reviewReferences;

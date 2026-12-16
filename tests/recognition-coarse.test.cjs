@@ -53,5 +53,22 @@ for(const [width,height] of [[106,106],[64,64],[81,95],[120,120],[707,106]])for(
  for(const rect of api.variants(g.rect)){const expected=legacy(rgb,width,height,rect);assert.deepEqual(api.resizeCrop(rgb,width,height,rect),expected);assert.deepEqual(api.resizeCrop(rgb,width,height,rect,cache),expected);checks+=2}
 }
 console.log('Packed interpolation exact feature parity:',checks);
+// Full-gallery exact SIMD parity, including the actual catalog fixture,
+// all variants, constant crops and near-tied/duplicate features.
+const screen=await api.createScreening(fs.readFileSync(path.join(__dirname,'../recognition-coarse-screen.wasm')));
+let exactQueries=0;
+for(const item of tests){
+ const shard=manifest.shards.find(s=>s.key===elements[item.element]+'-gacha'),rows=JSON.parse(fs.readFileSync(path.join(root,shard.metadata))),bytes=new Uint8Array(fs.readFileSync(path.join(root,shard.features))),gallery=await api.verifiedGallery(manifest,item.element,rows,bytes);
+ const rgb=Uint8Array.from(item.rgb),features=api.variants(gallery.rect).map(rect=>api.resizeCrop(rgb,item.width,item.height,rect));
+ const modified=features[0].slice();modified[0]=Math.min(255,modified[0]+1);
+ const cases=[features,[features[0],features[0].slice(),modified],[new Uint8Array(432),new Uint8Array(432).fill(255)],features.slice().reverse()];
+ for(const q of cases){
+  const expected=api.rankFeatures(gallery,q,gallery.refs.length);
+  api.beginBatch(null,screen);try{assert.deepEqual(api.rankFeatures(gallery,q,gallery.refs.length),expected);exactQueries++}finally{api.endBatch()}
+ }
+}
+assert.equal(screen.stats.scalarFallbacks,0);
+assert.ok(screen.stats.parityChecks>0);
+console.log('Coarse SIMD complete-gallery exact score and order parity:',exactQueries,'queries',screen.stats);
 console.log('Browser coarse parity:',tests.length,'max direct score error:',max,'minimum RGB top30 overlap:',minOverlap);
 })().catch(e=>{console.error(e);process.exitCode=1});

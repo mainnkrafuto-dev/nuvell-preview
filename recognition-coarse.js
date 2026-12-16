@@ -19,10 +19,10 @@ function weights(start,end,size){
  }return out;
 }
 // Geometry-only coefficients: independent of the player image. Bounded per worker.
-const plans=new Map();let metrics=null,repeated=null,rankCache=null;
+const plans=new Map();let metrics=null,repeated=null,rankCache=null,screening=null;
 const rankBudget=8*1024*1024;
-function beginBatch(duplicates=null){plans.clear();repeated=duplicates;rankCache=new WeakMap();metrics={rankCalls:0,rankMs:0,featureMs:0,variants:0,referenceVariantPairs:0,planBuilds:0,planHits:0,horizontalBuilds:0,horizontalHits:0,rankCacheHits:0,rankCacheBytes:0};return metrics}
-function endBatch(){plans.clear();metrics=null;repeated=null;rankCache=null}
+function beginBatch(duplicates=null,screen=null){plans.clear();repeated=duplicates;rankCache=new WeakMap();screening=screen;metrics={rankCalls:0,rankMs:0,featureMs:0,variants:0,referenceVariantPairs:0,planBuilds:0,planHits:0,horizontalBuilds:0,horizontalHits:0,rankCacheHits:0,rankCacheBytes:0,...(screen?{screening:screen.stats}:{})};return metrics}
+function endBatch(){plans.clear();metrics=null;repeated=null;rankCache=null;screening?.release();screening=null}
 function resizeCrop(rgb,width,height,rect,horizontal=null){
  if(!(rgb instanceof Uint8Array)||rgb.length!==width*height*3||!Number.isInteger(width)||!Number.isInteger(height)||width<32||height<32)throw Error('invalid RGB crop');
  const [x0,y0,x1,y1]=rect.map((x,i)=>round(x*(i%2?height:width)));
@@ -65,10 +65,51 @@ async function verifiedGallery(manifest,element,rows,bytes){
  if(digest!==shard.sha256)throw Error('gallery checksum mismatch');
  return createGallery(manifest,element,rows,bytes);
 }
+// The SIMD pass is a bounded rejector, not a new approximate ranker.
+// Same f64 scores, variant order and tie rules as the JS scalar path.
+async function createScreening(bytes){
+ if(!root.crypto?.subtle)throw Error('coarse SIMD checksum unavailable');
+ const hash=Array.from(new Uint8Array(await root.crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+ if(hash!=='5681a2947388399f0834bfc7ed4609aec463cfbc405a7aeb01edc91052244507')throw Error('coarse SIMD checksum mismatch');
+ const {instance}=await WebAssembly.instantiate(bytes),e=instance.exports,mem=e.memory.buffer;
+ if(mem.byteLength!==5242880||MASK.length!==396||INNER.length!==192)throw Error('coarse SIMD workspace mismatch');
+ const stats={backend:'simd-bounded-exact',rankCalls:0,parityChecks:0,referencePacks:0,packMs:0,kernelMs:0,scalarFallbacks:0,workspaceBytes:mem.byteLength};
+ let galleryRef=null,checked=new WeakSet();
+ const eligible=r=>r.main.normalized.length===396&&r.inner.normalized.length===192&&r.main.raw.length===396&&[r.main.norm,r.inner.norm].every(n=>Number.isFinite(n)&&n>=0&&n<=1.000001)&&Number.isFinite(r.main.sq)&&r.main.sq>=0;
+ function pack(rows,ptr,metaPtr){
+  const a=new Float32Array(mem,ptr,rows.length*984),m=new Float64Array(mem,metaPtr,rows.length*2);
+  for(let i=0;i<rows.length;i++){const r=rows[i],off=i*984;a.set(r.main.normalized,off);a.set(r.inner.normalized,off+396);a.set(r.main.raw,off+588);m[i*2]=r.main.sq;m[i*2+1]=r.inner.norm}
+ }
+ function rank(gallery,qs){
+  if(gallery.refs.length>1024||qs.length>150||!gallery.refs.length||!qs.every(eligible)){stats.scalarFallbacks++;return null}
+  const start=performance.now();
+  if(galleryRef!==gallery){
+   if(!gallery.refs.every(eligible)){stats.scalarFallbacks++;return null}
+   pack(gallery.refs,e.refs_ptr(),e.ref_meta_ptr());galleryRef=gallery;stats.referencePacks++;
+  }
+  pack(qs,e.queries_ptr(),e.query_meta_ptr());const middle=performance.now();stats.packMs+=middle-start;
+  if(e.rank(gallery.refs.length,qs.length)!==gallery.refs.length)throw Error('coarse SIMD rank shape mismatch');
+  const a=new Float64Array(mem,e.out_ptr(),gallery.refs.length),out=gallery.refs.map((r,i)=>({dexNo:r.dexNo,coarse:a[i]}));stats.kernelMs+=performance.now()-middle;stats.rankCalls++;
+  if(out.some(r=>!Number.isFinite(r.coarse)))throw Error('nonfinite SIMD rank');
+  // Once per immutable gallery object, compare every score against the
+  // original JS implementation. Never silently accept a differing rank.
+  if(!checked.has(gallery)){
+   const oracle=rankScalar(gallery,qs);
+   if(out.some((r,i)=>!Object.is(r.coarse,oracle[i].coarse)))throw Error('coarse SIMD exact parity mismatch');
+   checked.add(gallery);stats.parityChecks++;
+  }
+  return out
+ }
+ return {rank,stats,release(){galleryRef=null;checked=new WeakSet()}}
+}
 function rankFeatures(gallery,features,limit=30){
  if(!Array.isArray(features)||!features.length||features.some(a=>a.length!==432)||!Number.isInteger(limit)||limit<1)throw Error('invalid feature query');
  const qs=features.map(a=>({main:vector(a,MASK),inner:vector(a,INNER)}));
- const out=gallery.refs.map(ref=>{
+ const out=screening?.rank(gallery,qs)??rankScalar(gallery,qs);
+ return out.sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,limit);
+}
+function rankScalar(gallery,qs){
+ return gallery.refs.map(ref=>{
   let best=-Infinity;for(const q of qs){
    const c=dot(q.main.normalized,ref.main.normalized);
    // Cauchy-Schwarz upper bound on the inner correlation. The distance
@@ -79,7 +120,7 @@ function rankFeatures(gallery,features,limit=30){
    const ms=Math.max(q.main.sq+ref.main.sq-2*dot(q.main.raw,ref.main.raw)/q.main.raw.length,0);
    best=Math.max(best,upper-.15*Math.sqrt(ms)/75);
   }return {dexNo:ref.dexNo,coarse:best}
- });return out.sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,limit);
+ });
 }
 function rankRGB(gallery,rgb,w,h,limit=30){
  if(!Number.isInteger(limit)||limit<1)throw Error('invalid feature query');
@@ -91,5 +132,5 @@ function rankRGB(gallery,rgb,w,h,limit=30){
  if(metrics){metrics.rankCalls++;metrics.variants+=features.length;metrics.referenceVariantPairs+=features.length*gallery.refs.length;metrics.featureMs+=middle-t;metrics.rankMs+=performance.now()-middle}
  if(save){if(!entries){entries=new WeakMap();rankCache.set(gallery,entries)}entries.set(rgb,{dexNos:Float64Array.from(result,x=>x.dexNo),scores:Float64Array.from(result,x=>x.coarse)});metrics.rankCacheBytes+=bytes;return result.slice(0,limit)}return result
 }
-root.NuvellRecognitionCoarse=Object.freeze({variants,resizeCrop,createGallery,verifiedGallery,rankFeatures,rankRGB,beginBatch,endBatch});
+root.NuvellRecognitionCoarse=Object.freeze({variants,resizeCrop,createGallery,verifiedGallery,rankFeatures,rankRGB,beginBatch,endBatch,createScreening});
 })(globalThis);
