@@ -61,6 +61,43 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
    assert.equal(scale.metrics.exactCropReuse.duplicateSlots,1495);assert.ok(scale.metrics.precision.scoreCacheHits>0);assert.ok(scale.stagedStats.rankShared>0);
    assert.ok(scale.metrics.assets.peakDecodedBytes<=48*1024*1024);
    console.log(engine.name(),'1500-slot public RGB worker duplicate stress passed',JSON.stringify({metrics:scale.metrics,staged:scale.stagedStats}));
+   // Real WASM without exact crop reuse: all 30 fixture positions are
+   // repeated 50 times with distinct bytes in the unused bottom border.
+   // This isolates cache-independent throughput, not 1500 different
+   // artworks, independent game accuracy or screenshot extraction.
+   const distinct=await page.evaluate(async f=>{
+    const im=new Image();im.src='recognition-browser/fixture-screen.png';await im.decode();
+    const c=document.createElement('canvas');c.width=c.height=106;const ctx=c.getContext('2d',{willReadFrequently:true});
+    const samples=[];
+    for(let k=0;k<f.expected.length;k++){
+     const x=[40,168,296,424,552][k%5],y=465+Math.round(Math.floor(k/5)*125.9);
+     ctx.drawImage(im,x,y,106,106,0,0,106,106);
+     const rgba=ctx.getImageData(0,0,106,106).data,q=new Uint8Array(106*106*3);
+     for(let i=0,j=0;i<rgba.length;i+=4){q[j++]=rgba[i];q[j++]=rgba[i+1];q[j++]=rgba[i+2]}
+     samples.push(q);
+    }
+    // The final row is outside all current coarse / precision / badge
+    // regions. Encode a unique physical slot number, not a character ID.
+    const crops=samples.flatMap((q,k)=>Array.from({length:50},(_,j)=>{
+     const n=k*50+j,a=q.slice();a[33696]=n&255;a[33697]=n>>8;return a
+    }));
+    const w=new Worker('recognition-worker.js');
+    try{
+     const report=await new Promise((resolve,reject)=>{
+      let phase='startup';const timer=setTimeout(()=>reject(Error('distinct crop stress timeout at '+phase)),360000);
+      w.onerror=e=>{clearTimeout(timer);reject(Error(e.message))};
+      w.onmessage=({data:m})=>{if(m.type==='progress'){phase=m.phase;return}clearTimeout(timer);m.type==='error'?reject(Error(m.message)):resolve(m.report)};
+      w.postMessage({id:1,type:'run-mixed',revision:f.revision,count:crops.length,crops},crops.map(q=>q.buffer))
+     });
+     return {ids:report.results.map(r=>r.stage1.candidate?.dexNo),slots:report.results.map(r=>r.slot),mapping:report.registrationReview.slots.length,autoRegister:report.autoRegister,metrics:report.performanceMetrics,retained:report.retainedEvidenceStats,staged:report.stagedStats}
+    }finally{w.terminate()}
+   },f);
+   assert.equal(distinct.ids.length,1500);
+   assert.deepEqual(distinct.ids,f.expected.flatMap(n=>Array(50).fill(n)));
+   assert.deepEqual(distinct.slots,Array.from({length:1500},(_,i)=>i));assert.equal(distinct.mapping,1500);assert.equal(distinct.autoRegister,false);
+   assert.equal(distinct.metrics.exactCropReuse.duplicateSlots,0);assert.equal(distinct.metrics.precision.scoreCacheHits,0);assert.equal(distinct.staged.rankShared,0);
+   assert.ok(distinct.metrics.precision.alignmentCacheBytes<=8*1024*1024);assert.ok(distinct.metrics.assets.peakDecodedBytes<=48*1024*1024);assert.ok(distinct.metrics.assets.peakGroupVectorBytes<=8*1024*1024);assert.ok(distinct.retained.stored<=32768);
+   console.log(engine.name(),'1500-slot distinct RGB stress passed',JSON.stringify({metrics:distinct.metrics,retained:distinct.retained,staged:distinct.staged}));
    // Exercise remote release resolution and digest validation without publishing
    // test fixtures or contacting an external service.
    const crypto=require('node:crypto'),path=require('node:path'),dir='recognition-browser';
