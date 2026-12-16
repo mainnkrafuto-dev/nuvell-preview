@@ -22,15 +22,24 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
     }
     setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'layout',frameOrder:m.images.map((_,i)=>i).reverse()}})},1);
     const reviewReferences=Object.fromEntries([101,102,103].map(n=>[n,new Uint8Array(64*64*3).fill(n)]));
-    setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'progress',phase:'initial',overall:.6,done:1,total:2,frameProgress:{key:'initial:火',done:[1,0],total:[1,1],active:1}}})},5);
-    setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'result',reviewImages:results.map(()=>new Uint8Array(106*106*3).fill(128)),reviewReferences,report:{status:'experimental_review_only',autoRegister:false,terminalRevision:'r',results,reviewLabels:{101:{name:'武なる炎の天下五剣 鬼丸国網'},102:{name:'進化先A'},103:{name:'進化先B'}},registrationReview:{slots,autoRegister:false}}}})},10);
+    window.emitFrameProgress=(key,done,total,active,phase='initial')=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'progress',phase,overall:.6,done:1,total:2,frameProgress:{key,done,total,active}}})};
+    window.finishMock=()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'result',reviewImages:results.map(()=>new Uint8Array(106*106*3).fill(128)),reviewReferences,report:{status:'experimental_review_only',autoRegister:false,terminalRevision:'r',results,reviewLabels:{101:{name:'武なる炎の天下五剣 鬼丸国網'},102:{name:'進化先A'},103:{name:'進化先B'}},registrationReview:{slots,autoRegister:false}}}})};
+    if(!window.holdMock){setTimeout(()=>window.emitFrameProgress('initial:火',[1,0],[1,1],1),5);setTimeout(()=>window.finishMock(),10)}
    }}
  });
  await page.goto('http://127.0.0.1:8765/recognition-capture.html');
  assert.equal(await page.locator('#run').isDisabled(),true);
  await page.locator('#files').setInputFiles([{name:'a.png',mimeType:'image/png',buffer:png()},{name:'b.png',mimeType:'image/png',buffer:png()}]);
  await page.locator('#count').waitFor({state:'visible'});await page.locator('#count').fill('2');await page.getByRole('button',{name:'2枚目を並び替え'}).press('ArrowLeft');assert.equal(await page.locator('#frames img').count(),2);assert.equal(await page.locator('.frame-remove').count(),2);await page.getByRole('button',{name:'1枚目を拡大'}).click();assert.equal(await page.locator('#zoom-dialog').isVisible(),true);await page.locator('#zoom-image').click();assert.equal(await page.locator('#zoom-dialog').isVisible(),false);assert.equal(await page.locator('#strategy').count(),0);assert.equal(await page.locator('#frames input').count(),0);assert.equal(await page.locator('.frame-ring').count(),2);
- await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});
+ await page.evaluate(()=>window.holdMock=true);await page.locator('#run').click();await page.waitForFunction(()=>typeof window.emitFrameProgress==='function');
+ await page.evaluate(()=>window.emitFrameProgress('initial:火',[1,0],[4,4],0));
+ const meter=()=>page.locator('.frame').evaluateAll(cards=>cards.map(c=>{const p=c.querySelector('.ring-value'),l=p.getTotalLength(),a=p.getPointAtLength(0),b=p.getPointAtLength(12),z=p.getPointAtLength(l);return {progress:Number(c.dataset.ringProgress),done:c.classList.contains('done'),opacity:getComputedStyle(c.querySelector('.frame-pick')).opacity,imgOpacity:getComputedStyle(c.querySelector('img')).opacity,offset:Number(p.getAttribute('stroke-dashoffset')),length:l,start:[a.x,a.y],next:[b.x,b.y],end:[z.x,z.y],visible:getComputedStyle(p).visibility}}));
+ let values=await meter();assert.ok(values.every(v=>Math.abs(v.start[0]-50)<.01&&Math.abs(v.start[1]-2)<.01&&v.next[0]>50&&Math.abs(v.next[1]-2)<.01&&Math.abs(v.end[0]-50)<.01&&Math.abs(v.end[1]-2)<.01));
+ assert.ok(values.some(v=>v.progress===.25&&Math.abs(v.offset-v.length*.75)<.1));
+ await page.evaluate(()=>window.emitFrameProgress('initial:火',[4,1],[4,4],1));await page.waitForTimeout(230);values=await meter();assert.ok(values.some(v=>v.done&&v.progress===1&&v.offset===0&&v.opacity==='1'&&v.imgOpacity==='1'&&v.visible==='visible'));
+ await page.evaluate(()=>window.emitFrameProgress('initial:火',[3,2],[4,4],1));await page.waitForTimeout(150);assert.ok((await meter()).some(v=>v.done&&v.offset===0));
+ await page.evaluate(()=>window.emitFrameProgress('range:火',[0,0],[4,4],0));values=await meter();assert.ok(values.every(v=>!v.done&&v.progress===0&&v.visible==='hidden'));
+ await page.evaluate(()=>{window.holdMock=false;window.finishMock()});await page.locator('#review').waitFor({state:'visible'});assert.ok((await meter()).every(v=>v.done&&v.offset===0));
  const calls=await page.evaluate(()=>window.captureCalls);
  assert.equal(calls.length,1);assert.equal(await page.locator('.frame-ring').count(),2);assert.equal(calls[0].type,'run-screenshots');assert.equal(calls[0].reviewImages,true);assert.equal(calls[0].transfer,2);assert.equal(calls[0].geometry.first_y,null);assert.equal(calls[0].strategy,'attribute-first');assert.deepEqual(calls[0].occlusions,[[[332,1290,671,1337]],[[332,1290,671,1337]]]);assert.deepEqual(calls[0].images,[[707,1536,707*1536*3],[707,1536,707*1536*3]]);
  assert.equal(await page.locator('#stats').textContent(),'全 2 体 / 確定 2 / 進化先選択 0 / 要認識確認 0');

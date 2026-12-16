@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='frame-motion-3';let failureLog=null;
+const build='frame-motion-4';let failureLog=null;
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
@@ -16,6 +16,10 @@ function clearReview(){resetFrameMeter();failureLog=null;$('layout-log').hidden=
 function releaseFrames(){resetFrameMeter();for(const f of frames)URL.revokeObjectURL(f.url);frames=[];selected=-1;drag=-1;read=null}
 const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 const list=$('frames'),cards=new WeakMap();let dragging=null,dragRAF=0,frameMeter=null,lastMeterPaint=0;
+// Explicit closed path: top-centre -> right -> bottom -> left -> top-centre.
+// Real SVG user-unit length, not pathLength normalization (Safari can mix units).
+const ringPath='M50 2 H92 A6 6 0 0 1 98 8 V206 A6 6 0 0 1 92 212 H8 A6 6 0 0 1 2 206 V8 A6 6 0 0 1 8 2 H50 Z';
+const ringLength=2*(96+210)-8*6+2*Math.PI*6;
 function syncRead(){if(read)read={...read,readings:frames.map(f=>f.reading)}}
 function insertFrame(from,to){if(from===to||!frames[from]||to<0||to>=frames.length)return;const [f]=frames.splice(from,1);frames.splice(to,0,f);syncRead();drawFrames(true)}
 function animateCards(before,except){if(reduced())return;for(const f of frames){if(f===except)continue;const card=cards.get(f),old=before.get(f);if(!card||old===undefined)continue;const dx=old-card.getBoundingClientRect().left;if(Math.abs(dx)>1){card.getAnimations().forEach(a=>a.cancel());card.animate([{transform:'translateX('+dx+'px)'},{transform:'translateX(0)'}],{duration:190,easing:'cubic-bezier(.2,.8,.2,1)'})}}}
@@ -30,7 +34,7 @@ function drawFrames(animated=false){
    const b=el('button');b.type='button';b.className='frame-pick';
    const img=el('img');img.src=f.url;img.draggable=false;b.append(img,el('span'));
    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 100 214');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('aria-hidden','true');svg.classList.add('frame-ring');
-   for(const cls of ['ring-track','ring-value']){const rect=document.createElementNS(svg.namespaceURI,'rect');for(const [k,v] of Object.entries({x:2,y:2,width:96,height:210,rx:6,pathLength:100,class:cls}))rect.setAttribute(k,String(v));svg.append(rect)}b.append(svg);card.append(b);
+   for(const cls of ['ring-track','ring-value']){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',ringPath);path.setAttribute('class',cls);if(cls==='ring-value'){path.setAttribute('stroke-dasharray',ringLength+' '+ringLength);path.setAttribute('stroke-dashoffset',String(ringLength))}svg.append(path)}b.append(svg);card.append(b);
    b.onclick=()=>{if(dragging||busy)return;$('zoom-image').src=f.url;$('zoom-dialog').showModal()};
    const handle=el('button','⠿ 並び替え');handle.type='button';handle.className='zoom drag-handle';handle.onpointerdown=e=>beginDrag(e,f);handle.onkeydown=e=>{if(busy||!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const i=frames.indexOf(f),j=i+(e.key==='ArrowLeft'?-1:1);if(j>=0&&j<frames.length){insertFrame(i,j);clearReview();centerFrame(f);handle.focus({preventScroll:true})}};card.append(handle);
    const remove=el('button','×');remove.type='button';remove.className='frame-remove';remove.onclick=()=>removeFrame(frames.indexOf(f));card.append(remove);cards.set(f,card)
@@ -57,13 +61,29 @@ function dragTick(){
 function finishDrag(e){if(!dragging||e.pointerId!==dragging.id)return;const f=dragging.f,card=cards.get(f),x=card.getBoundingClientRect().left;cancelAnimationFrame(dragRAF);dragging=null;card.style.transform='';card.classList.remove('held');list.classList.remove('dragging');if(list.hasPointerCapture(e.pointerId))list.releasePointerCapture(e.pointerId);if(!reduced())card.animate([{transform:'translateX('+(x-card.getBoundingClientRect().left)+'px)'},{transform:'translateX(0)'}],{duration:180,easing:'ease-out'});controls()}
 list.addEventListener('pointermove',e=>{if(dragging&&e.pointerId===dragging.id){e.preventDefault();dragging.x=e.clientX}},{passive:false});for(const event of ['pointerup','pointercancel','lostpointercapture'])list.addEventListener(event,finishDrag);
 document.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault()});
-function resetFrameMeter(){frameMeter=null;lastMeterPaint=0;list.classList.remove('processing');for(const f of frames){const c=cards.get(f);if(c){c.classList.remove('waiting','active','done');c.style.setProperty('--ring-offset','100')}}}
+function paintRing(card,p,animate){
+ const path=card.querySelector('.ring-value'),last=Number(card.dataset.ringProgress??0);
+ card.dataset.ringProgress=String(p);
+ path.style.transition=animate&&p>=last&&!reduced()?'stroke-dashoffset .15s linear':'none';
+ path.setAttribute('stroke-dashoffset',String(ringLength*(1-p)));
+ path.style.visibility=p>0?'visible':'hidden'
+}
+function resetFrameMeter(){frameMeter=null;lastMeterPaint=0;list.classList.remove('processing');for(const f of frames){const c=cards.get(f);if(c){c.classList.remove('waiting','active','done');paintRing(c,0,false)}}}
+function completeFrameMeter(){
+ frameMeter=null;lastMeterPaint=0;list.classList.remove('processing');
+ for(const f of frames){const c=cards.get(f);if(c){c.classList.remove('waiting','active');c.classList.add('done');paintRing(c,1,false)}}
+}
 function frameProgress(key,done,total,active,source=frames){
- if(!Array.isArray(total)||total.length!==source.length)return;
- const now=performance.now(),previous=frameMeter,changed=!previous||previous.key!==key||previous.active!==active;
- if(!changed&&now-lastMeterPaint<125&&active!==null&&done[active]!==total[active])return;
+ if(!Array.isArray(total)||total.length!==source.length||!Array.isArray(done)||done.length!==source.length)return;
+ const now=performance.now(),previous=frameMeter,newStage=!previous||previous.key!==key,changed=newStage||previous.active!==active;
+ if(newStage){resetFrameMeter()}
+ // A completed card may never regress within the same pass. This also
+ // prevents a late or partial progress event from wiping its outline.
+ const next=source.map((f,i)=>{const old=newStage?0:Number(cards.get(f)?.dataset.ringProgress??0);return Math.max(old,total[i]>0?Math.min(1,Math.max(0,done[i]/total[i])):0)});
+ const completion=source.some((f,i)=>next[i]===1&&Number(cards.get(f)?.dataset.ringProgress??0)!==1);
+ if(!changed&&!completion&&now-lastMeterPaint<125&&active!==null)return;
  lastMeterPaint=now;frameMeter={key,active};list.classList.add('processing');
- for(let i=0;i<source.length;i++){const card=cards.get(source[i]);if(!card)continue;const n=total[i],p=n?Math.min(1,done[i]/n):0;card.classList.toggle('waiting',n>0&&p<1&&i!==active);card.classList.toggle('active',n>0&&p<1&&i===active);card.classList.toggle('done',n>0&&p===1);card.style.setProperty('--ring-offset',String(100*(1-p)))}
+ for(let i=0;i<source.length;i++){const card=cards.get(source[i]);if(!card)continue;const n=total[i],p=next[i];card.classList.toggle('waiting',n>0&&p<1&&i!==active);card.classList.toggle('active',n>0&&p<1&&i===active);card.classList.toggle('done',p===1);paintRing(card,p,!newStage)}
  if(changed&&active!==null&&source[active])centerFrame(source[active])
 }
 function preparationMeter(i,complete,key='画像読み込み'){const total=frames.map(()=>1),done=frames.map((_,j)=>j<i||j===i&&complete?1:0);frameProgress(key,done,total,complete?(i+1<frames.length?i+1:null):i)}
@@ -150,7 +170,7 @@ function drawProgress(){
  $('eta').textContent=p!==null&&p>=.12&&p<1&&elapsed>=4?'残り 約'+timeLabel(elapsed*(1-p)/p):p===1?'完了':'残り時間を計算中';
 }
 function beginProgress(){startedAt=performance.now();progressValue=null;$('progress-panel').hidden=false;$('progress-panel').classList.add('running');clearInterval(progressTimer);progressTimer=setInterval(drawProgress,1000);drawProgress()}
-function endProgress(ok=false){resetFrameMeter();clearInterval(progressTimer);progressTimer=null;$('progress-panel').classList.remove('running');if(ok){progressValue=1;drawProgress()}else $('progress-panel').hidden=true}
+function endProgress(ok=false){if(ok)completeFrameMeter();else resetFrameMeter();clearInterval(progressTimer);progressTimer=null;$('progress-panel').classList.remove('running');if(ok){progressValue=1;drawProgress()}else $('progress-panel').hidden=true}
 function progress(m){
  status((phases[m.phase]||'認識中')+(m.element?' / '+m.element+'属性':'')+(Number.isInteger(m.done)?' '+m.done+' / '+m.total:''));
  if(m.phase==='fallback'){progressValue=null}
@@ -256,7 +276,7 @@ $('run').onclick=async()=>{
   const onError=e=>{if(token!==generation)return;$('error').textContent=e.message||'認識処理でエラー';status('認識停止');finish()};
   const onMessage=async({data:r})=>{if(token!==generation||r.id!==token)return;
    if(r.type==='layout'){const order=r.frameOrder;if(Array.isArray(order)&&order.length===inputFrames.length&&new Set(order).size===order.length&&order.every(i=>Number.isInteger(i)&&i>=0&&i<inputFrames.length)){frames=order.map(i=>inputFrames[i]);syncRead();drawFrames(true)}return}
-   if(r.type==='progress'){progress(r);if(r.frameProgress){const p=r.frameProgress;frameProgress(p.key,p.done,p.total,p.active,inputFrames)}else if(r.phase==='fallback'||r.phase==='review-images')resetFrameMeter();return}
+   if(r.type==='progress'){progress(r);if(r.frameProgress){const p=r.frameProgress;frameProgress(p.key,p.done,p.total,p.active,inputFrames)}else if(r.phase==='fallback')resetFrameMeter();return}
    if(r.type==='error'){
     if(Array.isArray(r.retryImages)){
      attempts.push({mode:retries?'native-strips':'canvas-scale',message:r.message,layout:r.layoutDiagnostics??null,occlusions:inputFrames.map(f=>reader.occlusion(f.reading))});
