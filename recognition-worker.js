@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-13','recognition-precision.js?v=engine-metrics-14','recognition-ordered.js?v=engine-metrics-12','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-12','recognition-staged.js?v=engine-metrics-12','recognition-rows.js?v=frame-motion-3');
+importScripts('recognition-coarse.js?v=engine-metrics-13','recognition-precision.js?v=engine-metrics-14','recognition-ordered.js?v=engine-metrics-12','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-12','recognition-staged.js?v=engine-metrics-12','recognition-rows.js?v=engine-metrics-15');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -56,6 +56,22 @@ self.onmessage=async({data:m})=>{
    // Experimental path: normalized, deduplicated physical slots only.
    // No public UI or automatic registration; performance is not yet qualified.
    if(!m.revision||!Number.isSafeInteger(m.count)||m.count<1||m.count>2000)throw Error('invalid mixed crop count');
+   // Validate the public worker boundary BEFORE loading any catalog or WASM.
+   // The capture page already normalizes frames to this maximum RGB budget.
+   const rgbLength=q=>q instanceof Uint8Array||q instanceof ArrayBuffer?q.byteLength:-1;
+   if(m.type==='run-screenshots'){
+    if(!Array.isArray(m.images)||m.images.length<1||m.images.length>60)throw Error('invalid screenshot count (1-60)');
+    let bytes=0;
+    for(const im of m.images){
+     if(!im||!Number.isSafeInteger(im.width)||!Number.isSafeInteger(im.height)||im.width<1||im.height<1||im.width*im.height>20000000||rgbLength(im.rgb)!==im.width*im.height*3)throw Error('invalid screenshot RGB');
+     bytes+=rgbLength(im.rgb);
+     if(bytes>60*707*1536*3)throw Error('screenshot RGB budget exceeded');
+    }
+   }else{
+    if(!Array.isArray(m.crops)||m.crops.length!==m.count||m.crops.some(q=>q!==null&&rgbLength(q)!==106*106*3))throw Error('invalid mixed crop payload');
+    if(m.observations!==undefined&&(!Array.isArray(m.observations)||m.observations.length!==m.count||m.observations.some(a=>!Array.isArray(a)||a.length>60||a.some(q=>rgbLength(q)!==106*106*3))))throw Error('invalid mixed observations');
+    if(m.observations&&m.observations.reduce((sum,a)=>sum+a.length,0)>60*707*1536*3/(106*106*3))throw Error('mixed observation budget exceeded');
+   }
    current=null;self.postMessage({id,type:'progress',phase:'asset-load'});const release=await NuvellRecognitionAssets.release(m.revision,localBase);const releaseMs=performance.now()-started;const assetSession=NuvellRecognitionAssets.session(release.base,m.revision,release.manifest);self.postMessage({id,type:'progress',phase:'wasm-init'});const wasmStart=performance.now(),{cv}=await opencv(release),wasmMs=performance.now()-wasmStart,rowStart=performance.now();
    let crops,observations,capture=null;
    if(m.type==='run-screenshots'){
@@ -134,7 +150,7 @@ self.onmessage=async({data:m})=>{
    }else self.postMessage(result);
   }else if(m.type==='run'){
    if(!current||m.revision!==current.gallery.revision||m.element!==current.gallery.element)throw Error('gallery not loaded or changed');
-   if(!Array.isArray(m.crops)||m.crops.length!==m.count||m.count<1||m.count>2000)throw Error('invalid crop count');
+   if(!Array.isArray(m.crops)||m.crops.length!==m.count||!Number.isSafeInteger(m.count)||m.count<1||m.count>2000)throw Error('invalid crop count');
    const crops=m.crops.map(q=>q===null?null:new Uint8Array(q));
    NuvellRecognitionPrecision.beginBatch(current.cv);
    const report=await NuvellRecognitionOrdered.runRGB({...current,crops,onProgress:p=>self.postMessage({id,type:'progress',...p})});

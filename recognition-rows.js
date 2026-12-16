@@ -109,7 +109,7 @@ const round=x=>{const f=Math.floor(x);return x-f===.5?f+(f%2):Math.round(x)};
 const median=a=>{if(!a.length)return NaN;const s=[...a].sort((x,y)=>x-y),i=s.length>>1;return s.length%2?s[i]:(s[i-1]+s[i])/2};
 const mod=(a,b)=>((a%b)+b)%b;
 function check(images,g,count,occlusions){
- if(!Array.isArray(images)||!images.length||!Number.isSafeInteger(count)||count<1||count>2000||!g||!Array.isArray(g.xs)||g.xs.length!==5||!Array.isArray(g.patch)||g.patch.length!==4)throw Error('invalid row batch');
+ if(!Array.isArray(images)||!images.length||images.length>60||!Number.isSafeInteger(count)||count<1||count>2000||!g||!Array.isArray(g.xs)||g.xs.length!==5||!Array.isArray(g.patch)||g.patch.length!==4)throw Error('invalid row batch');
  const {width,height}=images[0];
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width*height>20000000||images.some(im=>im.width!==width||im.height!==height||!(im.rgb instanceof Uint8Array)||im.rgb.length!==width*height*3))throw Error('geometry mismatch');
  const s=g.icon_size,[x0,y0,x1,y1]=g.patch;
