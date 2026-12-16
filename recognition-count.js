@@ -14,10 +14,9 @@ const sketches={
  '9':'..#####.. .#######. ##.....## ##.....## ##.....## ######### .######## .......## ##.....## .#######. ..#####..',
  '/':'.......## ......### ......### .....###. ....###.. ...###... ..####... ..###.... .###..... ###...... ###......'
 };
-// Generic narrow game-font 1: a wide top flag and right-side stem.
-// Keep the wide hand-drawn shape for comparison, but never auto-accept
-// a wide 1. The ambiguous 8 remains unverified until separate evidence.
-const patterns=[...Object.entries(sketches),['1','######### ######### .######## ....##### ....##### ....##### ....##### ....##### ....##### ....##### ....#####']].map(([c,s])=>[c,Array.from(s.replaceAll(' ',''),x=>x==='#'?1:0)]);
+// Generic glyph variants for narrow 1 and a heavier double-loop 8.
+// All digits use the same confidence policy; no identity blacklist.
+const patterns=[...Object.entries(sketches),['1','######### ######### .######## ....##### ....##### ....##### ....##### ....##### ....##### ....##### ....#####'],['8','..#####.. .#######. ##.....## ##.....## .#######. .#######. ##.....## ##.....## ##.....## .#######. ..#####..']].map(([c,s])=>[c,Array.from(s.replaceAll(' ',''),x=>x==='#'?1:0)]);
 function read(im,threshold){
  if(im?.width!==707||im.height!==1536||!(im.rgb instanceof Uint8Array)||im.rgb.length!==707*1536*3)throw Error('invalid count frame');
  const X=350,Y=1293,W=317,H=37,mask=new Uint8Array(W*H),columns=new Uint8Array(W);
@@ -47,12 +46,12 @@ function read(im,threshold){
  const [count,total]=value.split('/').map(Number);
  if(!Number.isInteger(count)||count<1||count>2000)return null;
  const slash=glyphs.findIndex(g=>g.c==='/'),leftGlyphs=glyphs.slice(0,slash+1),rightGlyphs=glyphs.slice(slash+1);
- return {count,total,error:Math.max(...leftGlyphs.map(g=>g.error)),margin:Math.min(...leftGlyphs.map(g=>g.gap)),unverified:leftGlyphs.some(g=>g.c==='8'||g.c==='1'&&(g.width>12||g.error>.15||g.gap<.15)),narrowOne:leftGlyphs.some(g=>g.c==='1'),totalError:Math.max(...rightGlyphs.map(g=>g.error)),totalMargin:Math.min(...rightGlyphs.map(g=>g.gap)),totalUnverified:rightGlyphs.some(g=>g.c==='8'||g.c==='1'&&(g.width>12||g.error>.15||g.gap<.15)),left:glyphs[0].start+X,right:runs.at(-1)[1]+X};
+ return {count,total,error:Math.max(...leftGlyphs.map(g=>g.error)),margin:Math.min(...leftGlyphs.map(g=>g.gap)),totalError:Math.max(...rightGlyphs.map(g=>g.error)),totalMargin:Math.min(...rightGlyphs.map(g=>g.gap)),left:glyphs[0].start+X,right:runs.at(-1)[1]+X};
 }
 function detectOne(im){
  const a=read(im,180),b=read(im,200);
- if(!a||!b||a.count!==b.count||a.unverified||b.unverified||a.error>.15||a.margin<.045||b.error>.23||(a.narrowOne||b.narrowOne)&&(b.error>.15||b.margin<.045))return null;
- const total=a.total===b.total&&a.total>=a.count&&!a.totalUnverified&&!b.totalUnverified&&a.totalError<=.15&&a.totalMargin>=.045&&b.totalError<=.23?a.total:null;
+ if(!a||!b||a.count!==b.count||a.error>.15||a.margin<.045||b.error>.23||b.margin<.045)return null;
+ const total=a.total===b.total&&a.total>=a.count&&a.totalError<=.15&&a.totalMargin>=.045&&b.totalError<=.23&&b.totalMargin>=.045?a.total:null;
  return {count:a.count,total,error:a.error,margin:a.margin,occlusion:[Math.max(0,Math.min(a.left,b.left)-18),1290,Math.min(707,Math.max(a.right,b.right)+14),1337]};
 }
 function inspect(im){
