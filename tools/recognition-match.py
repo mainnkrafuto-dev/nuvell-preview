@@ -459,9 +459,17 @@ if __name__=='__main__':
     index=Index(args.index)
     try:
         if args.missing_reference_audit:print(json.dumps(index.missing_reference_audit(),ensure_ascii=False))
-        if args.risk_pairs:print(json.dumps(index.risk_pairs(),ensure_ascii=False))
+        if args.risk_pairs:
+            audit=index.risk_pairs()
+            print(json.dumps(audit,ensure_ascii=False))
+            import sys
+            print('Same-target lookalikes:',len(audit['sameTargetPairs']),'same-attribute gacha:',sum(x['sameElement'] and x['bothGacha'] for x in audit['sameTargetPairs']),file=sys.stderr)
         if args.mapping_audit:print(json.dumps(audit_catalog(index.rows),ensure_ascii=False))
-        if args.known_reference_audit:print(json.dumps(index.known_reference_audit(),ensure_ascii=False))
+        if args.known_reference_audit:
+            audit=index.known_reference_audit()
+            print(json.dumps(audit,ensure_ascii=False))
+            import sys
+            print('Geometry retrieval shadow:',json.dumps(audit['geometryAudit'],ensure_ascii=False,separators=(',',':')),file=sys.stderr)
         if args.unknown_reference_audit:print(json.dumps(index.known_reference_audit(omit_correct=True),ensure_ascii=False))
         if args.box_config:
             config=json.loads(args.box_config.read_text())

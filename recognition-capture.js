@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='engine-metrics-3';let failureLog=null;
+const build='engine-metrics-4';let failureLog=null,reviewView=null;
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
@@ -12,7 +12,7 @@ function controls(){
  $('cancel').disabled=!busy;$('files').disabled=busy||!!dragging;$('count').disabled=busy;
  for(const b of $('frames').querySelectorAll('button'))b.disabled=busy;
 }
-function clearReview(){resetFrameMeter();failureLog=null;$('layout-log').hidden=true;nameObserver?.disconnect();plan=null;report=null;reviewImages=[];reviewReferences={};confirmedOpen=true;$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
+function clearReview(){resetFrameMeter();failureLog=null;$('layout-log').hidden=true;nameObserver?.disconnect();reviewView=null;plan=null;report=null;reviewImages=[];reviewReferences={};confirmedOpen=true;$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
 function releaseFrames(){resetFrameMeter();for(const f of frames)URL.revokeObjectURL(f.url);frames=[];selected=-1;drag=-1;read=null}
 const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 const list=$('frames'),cards=new WeakMap();let dragging=null,dragRAF=0,frameMeter=null,lastMeterPaint=0;
@@ -239,7 +239,8 @@ function wrapName(node){
  node.replaceChildren(...parts.flatMap((line,i)=>i?[document.createElement('br'),document.createTextNode(line)]:[document.createTextNode(line)]));
 }
 const nameObserver=typeof ResizeObserver==='function'?new ResizeObserver(entries=>{for(const entry of entries)wrapName(entry.target)}):null;
-function layoutNames(){nameObserver?.disconnect();for(const node of $('rows').querySelectorAll('.character-name')){wrapName(node);nameObserver?.observe(node)}}
+function layoutNames(added){for(const card of added)for(const node of card.querySelectorAll('.character-name')){wrapName(node);nameObserver?.observe(node)}}
+function detachCard(card){for(const node of card.querySelectorAll('.character-name'))nameObserver?.unobserve(node);card.remove()}
 function identity(n){const box=el('div');box.className='identity';box.append(nameNode(n===null?'候補なし':report?.reviewLabels?.[n]?.name||'名称不明'));if(n!==null){const no=el('small','No. '+n);no.className='dex';box.append(no)}return box}
 function reason(slot){
  const r=report.results[slot],rs=r?.reasons||[];
@@ -264,17 +265,39 @@ function compareCard(x){
  if(recognition){const hint=el('small','一致しない場合は確認せず、そのままにしてください。');hint.className='review-hint';section.append(hint)}
  return section
 }
+function confirmedCard(x){
+ const card=el('div');card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.append(sourceThumbnail(x.slot),identity(x.sourceDexNo));if(x.target!==x.sourceDexNo){const label=el('small','登録先：'+name(x.target));label.className='dex registration-name';card.append(label)}return card
+}
+// Models from Review.change are immutable: unchanged slots retain identity.
+// Preserve the DOM and Canvas of every unchanged card. Only a changed slot
+// can require a new thumbnail or name layout.
+function view(){
+ if(reviewView)return reviewView;
+ const pending=el('div'),ph=el('h3'),confirmed=el('div'),ch=el('h3'),grid=el('div');
+ pending.className='result-group pending-group';confirmed.className='confirmed';grid.className='confirmed-grid';
+ pending.append(ph);confirmed.append(ch,grid);
+ return reviewView={pending,ph,confirmed,ch,grid,nodes:new WeakMap()}
+}
+function reconcileCards(container,models,header,make,v,added){
+ const desired=models.map(x=>{let node=v.nodes.get(x);if(!node){node=make(x);v.nodes.set(x,node)}return node}),wanted=new Set(desired);
+ for(const node of [...container.children])if(node!==header&&!wanted.has(node))detachCard(node);
+ let cursor=header?header.nextElementSibling:container.firstElementChild;
+ for(const node of desired){
+  if(node===cursor){cursor=cursor.nextElementSibling;continue}
+  if(node.parentNode!==container)added.push(node);
+  container.insertBefore(node,cursor)
+ }
+}
 function render(){
  const s=api.summary(plan),branch=plan.slots.filter(x=>!x.excluded&&!x.confirmed&&x.recognitionAudited&&x.choices.length>1).length,uncertain=s.pending-branch;
  $('stats').textContent='全 '+s.total+' 体 / 確定 '+s.ready+' / 進化先選択 '+branch+' / 要認識確認 '+uncertain;
  $('preview').disabled=!s.canProceed;$('output').hidden=true;
- const frag=document.createDocumentFragment();
- const pending=plan.slots.filter(x=>!x.confirmed&&!x.excluded);
- if(pending.length){const group=el('div');group.className='result-group pending-group';group.append(el('h3','確認が必要 · '+pending.length+'体'));for(const x of pending)group.append(compareCard(x));frag.append(group)}
- const ready=plan.slots.filter(x=>x.confirmed&&!x.excluded);
- if(ready.length){const details=el('div');details.className='confirmed';details.append(el('h3','確定済み · '+ready.length+'体'));const grid=el('div');grid.className='confirmed-grid';
-  for(const x of ready){const card=el('div');card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.append(sourceThumbnail(x.slot),identity(x.sourceDexNo));if(x.target!==x.sourceDexNo){const label=el('small','登録先：'+name(x.target));label.className='dex registration-name';card.append(label)}grid.append(card)}details.append(grid);frag.append(details)}
- $('rows').replaceChildren(frag);layoutNames()
+ const v=view(),pending=plan.slots.filter(x=>!x.confirmed&&!x.excluded),ready=plan.slots.filter(x=>x.confirmed&&!x.excluded),added=[],rows=$('rows');
+ v.ph.textContent='確認が必要 · '+pending.length+'体';v.ch.textContent='確定済み · '+ready.length+'体';
+ reconcileCards(v.pending,pending,v.ph,compareCard,v,added);reconcileCards(v.grid,ready,null,confirmedCard,v,added);
+ if(pending.length){if(v.pending.parentNode!==rows)rows.insertBefore(v.pending,rows.firstChild)}else v.pending.remove();
+ if(ready.length){if(v.confirmed.parentNode!==rows)rows.append(v.confirmed)}else v.confirmed.remove();
+ layoutNames(added)
 }
 $('files').onchange=async()=>{
  if(busy)return;const token=++generation;clearReview();releaseFrames();$('error').textContent='';$('count').value='';$('count-wrap').hidden=true;$('count-status').textContent='';

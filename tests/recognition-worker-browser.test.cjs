@@ -43,6 +43,24 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
    assert.equal(await page.locator('#rows canvas.source-thumb').count(),f.expected.length);
    assert.deepEqual(writes,[]);
    console.log(engine.name(),'real five-attribute screenshot-to-review smoke passed:',actual.length,'slots');
+   // Large real-WASM mixed worker test: five known public images, 300
+   // separate physical slots each. This deliberately measures exact-duplicate
+   // reuse, not 1500 unique artworks or screenshot row extraction.
+   const scale=await page.evaluate(async f=>{
+    const im=new Image();im.src='recognition-browser/fixture-screen.png';await im.decode();
+    const c=document.createElement('canvas');c.width=c.height=106;const ctx=c.getContext('2d',{willReadFrequently:true});
+    const samples=[];
+    for(let g=0;g<5;g++){const k=g*6,x=[40,168,296,424,552][k%5],y=465+Math.round(Math.floor(k/5)*125.9);ctx.drawImage(im,x,y,106,106,0,0,106,106);const rgba=ctx.getImageData(0,0,106,106).data,q=new Uint8Array(106*106*3);for(let i=0,j=0;i<rgba.length;i+=4){q[j++]=rgba[i];q[j++]=rgba[i+1];q[j++]=rgba[i+2]}samples.push(q)}
+    const crops=samples.flatMap(q=>Array(300).fill(q)),w=new Worker('recognition-worker.js');
+    try{const report=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('1500 slot worker timeout')),120000);w.onerror=e=>{clearTimeout(timer);reject(Error(e.message))};w.onmessage=({data:m})=>{if(m.type==='progress')return;clearTimeout(timer);m.type==='error'?reject(Error(m.message)):resolve(m.report)};w.postMessage({id:1,type:'run-mixed',revision:f.revision,count:crops.length,crops})});
+     return {ids:report.results.map(r=>r.stage1.candidate?.dexNo),slots:report.results.map(r=>r.slot),mapping:report.registrationReview.slots.length,autoRegister:report.autoRegister,metrics:report.performanceMetrics,stagedStats:report.stagedStats}
+    }finally{w.terminate()}
+   },f);
+   const expectedScale=Array.from({length:5},(_,g)=>Array(300).fill(f.expected[g*6])).flat();
+   assert.deepEqual(scale.ids,expectedScale);assert.deepEqual(scale.slots,Array.from({length:1500},(_,i)=>i));assert.equal(scale.mapping,1500);assert.equal(scale.autoRegister,false);
+   assert.equal(scale.metrics.exactCropReuse.duplicateSlots,1495);assert.ok(scale.metrics.precision.scoreCacheHits>0);assert.ok(scale.stagedStats.rankShared>0);
+   assert.ok(scale.metrics.assets.peakDecodedBytes<=48*1024*1024);
+   console.log(engine.name(),'1500-slot public RGB worker duplicate stress passed',JSON.stringify({metrics:scale.metrics,staged:scale.stagedStats}));
    // Exercise remote release resolution and digest validation without publishing
    // test fixtures or contacting an external service.
    const crypto=require('node:crypto'),path=require('node:path'),dir='recognition-browser';
