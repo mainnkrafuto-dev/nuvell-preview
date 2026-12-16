@@ -391,22 +391,34 @@ class Index:
             result[name]={'tested':tested,'strongKnownAlignments':strong,'retrieval':metrics,'alignmentHistograms':alignments}
         return {'kind':'public-source-derived-shadow','transformCount':len(rects),'profiles':result,'autoRegister':False}
 
-    def known_reference_audit(self,omit_correct=False):
+    def known_reference_audit(self,omit_correct=False,profile='center'):
         """Deterministic known-label image trials, not real BOX screenshots.
         Check actual retrieval and both image scorers with degraded source icons.
         No ordering claims: this audit tests individual crops, not BOX extraction.
         """
+        if profile not in ('center','device-scale-shadow'):raise ValueError('unknown audit profile')
         trials=[];band_trials=[]
+        per_element=20 if profile=='center' else 5
         for element in ELEMENT_ORDER:
             gallery=self.attribute_indices(element)
-            positions=np.unique(np.linspace(0,len(gallery)-1,min(20,len(gallery)),dtype=int))
+            positions=np.unique(np.linspace(0,len(gallery)-1,min(per_element,len(gallery)),dtype=int))
             for j in positions:
                 row=self.rows[int(gallery[j])]
                 n=row['dexNo'];ref=self.reference(row)
                 # Fixed resampling, mild JPEG compression and simulated corner
                 # occlusion. Source-derived labels are known, but image-domain
                 # realism and independent real-BOX accuracy are not implied.
-                crop=cv2.resize(ref[5:115,5:115],(70,70),interpolation=cv2.INTER_AREA)
+                if profile=='center':
+                    crop=cv2.resize(ref[5:115,5:115],(70,70),interpolation=cv2.INTER_AREA)
+                else:
+                    # Approximate the aggregate device-observed geometry, not
+                    # the actual game renderer. Include less common scales and
+                    # translations; use replicated edges beyond the reference.
+                    sx,sy,dx,dy=((1.15,1.13,-1.2,0.),(1.15,1.13,0.,1.2),(1.10,1.09,1.2,-1.2),(1.06,1.07,-2.4,2.4),(1.19,1.18,0.,-1.2))[len(trials)%5]
+                    coords=np.arange(106,dtype=np.float32)+.5
+                    mx,my=np.meshgrid(coords*sx+dx-.5,coords*sy+dy-.5)
+                    warped=cv2.remap(ref,mx,my,cv2.INTER_LINEAR,borderMode=cv2.BORDER_REPLICATE)
+                    crop=cv2.resize(warped,(70,70),interpolation=cv2.INTER_AREA)
                 crop[:12,:12]=0;crop[-13:,-24:]=0
                 ok,encoded=cv2.imencode('.jpg',crop,[cv2.IMWRITE_JPEG_QUALITY,75])
                 if not ok:raise ValueError('audit encoding failed')
@@ -438,7 +450,8 @@ class Index:
                 band_trials.append({'expectedDexNo':n,'predictedDexNo':bn,'passed':bi['passesExperimentalDoubleCheck'],'correct':bn==n,'fullPredictedDexNo':predicted,'fullPassed':item['passesExperimentalDoubleCheck']})
         result={'kind':'source-derived-single-crop','correctReferenceOmitted':omit_correct,'tested':len(trials),'galleryCounts':{e:len(self.by_element[e]) for e in ELEMENT_ORDER},'correctPasses':sum(x['passed'] and x['correct'] for x in trials),'incorrectPasses':sum(x['passed'] and not x['correct'] for x in trials),'held':sum(not x['passed'] for x in trials),'trials':trials,'autoRegister':False}
         result['preferredBandAudit']={'kind':'source-derived-shadow','band':list(PREFERRED_BAND),'tested':len(band_trials),'correctReferenceOmitted':omit_correct,'correctPasses':sum(x['passed'] and x['correct'] for x in band_trials),'incorrectPasses':sum(x['passed'] and not x['correct'] for x in band_trials),'held':sum(not x['passed'] for x in band_trials),'changedIdentity':sum(x['predictedDexNo']!=x['fullPredictedDexNo'] for x in band_trials),'changedDecision':sum(x['passed']!=x['fullPassed'] for x in band_trials),'newIncorrectPasses':sum(x['passed'] and (omit_correct or not x['correct']) and not (x['fullPassed'] and (omit_correct or x['fullPredictedDexNo']!=x['expectedDexNo'])) for x in band_trials),'trials':band_trials,'autoRegister':False}
-        if not omit_correct:result['geometryAudit']=self.geometry_retrieval_audit()
+        result['profile']=profile;result['preferredBandAudit']['profile']=profile
+        if not omit_correct and profile=='center':result['geometryAudit']=self.geometry_retrieval_audit()
         return result
 
     def missing_reference_audit(self,threshold=.94,margin=.20):
@@ -491,11 +504,15 @@ if __name__=='__main__':
             import sys
             print('Geometry retrieval shadow:',json.dumps(audit['geometryAudit'],ensure_ascii=False,separators=(',',':')),file=sys.stderr)
             print('Preferred scale band known shadow:',json.dumps({k:v for k,v in audit['preferredBandAudit'].items() if k!='trials'}),file=sys.stderr)
+            device=index.known_reference_audit(profile='device-scale-shadow')
+            print('Device-scale known shadow:',json.dumps({'full':{k:v for k,v in device.items() if k not in ('trials','preferredBandAudit')},'band':{k:v for k,v in device['preferredBandAudit'].items() if k!='trials'}}),file=sys.stderr)
         if args.unknown_reference_audit:
             audit=index.known_reference_audit(omit_correct=True)
             print(json.dumps(audit,ensure_ascii=False))
             import sys
             print('Preferred scale band unknown shadow:',json.dumps({k:v for k,v in audit['preferredBandAudit'].items() if k!='trials'}),file=sys.stderr)
+            device=index.known_reference_audit(omit_correct=True,profile='device-scale-shadow')
+            print('Device-scale unknown shadow:',json.dumps({'full':{k:v for k,v in device.items() if k not in ('trials','preferredBandAudit')},'band':{k:v for k,v in device['preferredBandAudit'].items() if k!='trials'}}),file=sys.stderr)
         if args.box_config:
             config=json.loads(args.box_config.read_text())
             g=Geometry(**config['geometry'])
