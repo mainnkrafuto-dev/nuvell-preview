@@ -42,7 +42,7 @@ function scrollPosition(im){
  const pairs=[];for(let i=1;i<runs.length;i++){const a=runs[i-1],b=runs[i],gap=b[0]-a[1];if(gap>=12&&gap<=34&&Math.abs((a[1]-a[0])-(b[1]-b[0]))<=8)pairs.push((a[0]+b[1])/2)}return pairs.length===1?pairs[0]:null
 }
 function candidatePlan(images,g,count,occlusions,options){
- const N=Math.ceil(count/5),p=g.pitch,s=g.icon_size,regions=[[36,20,78,33],[36,47,78,60]],step=3;
+ const N=Math.ceil(count/5),p=g.pitch,s=g.icon_size,regions=[[36,20,78,33],[36,47,78,60],[16,35,34,47],[16,47,34,60]],step=3;
  const rows=options.map(fs=>fs.map(f=>{const out=[];for(let k=-1;k<=Math.ceil((g.bottom-f.top)/p);k++){const y=rnd(f.y+k*p);if(y+60<=g.bottom&&y+20>=f.top)out.push({k,y})}return out}));
  const blocked=(rs,x,y,b)=>rs.some(([l,t,r,d])=>x+b[0]<r&&x+b[2]>l&&y+b[1]<d&&y+b[3]>t);
  const patch=(i,top,x,y,b)=>{const im=images[i];if(y+b[1]<top||y+b[3]>g.bottom||blocked(occlusions[i],x,y,b))return null;const v=[];let sum=0,sq=0;for(let yy=b[1];yy<b[3];yy+=step)for(let xx=b[0];xx<b[2];xx+=step)for(let c=0;c<3;c++){const a=im.rgb[((y+yy)*im.width+x+xx)*3+c];v.push(a);sum+=a;sq+=a*a}const variance=sq-sum*sum/v.length;return variance>=25*v.length?{v,sum,variance}:null};
@@ -55,9 +55,19 @@ function candidatePlan(images,g,count,occlusions,options){
    const advance=a.k-b.k;if(advance<0||advance>Math.ceil((g.bottom-af.top)/p))continue;
    for(let dy=-8;dy<=8;dy++){
     const A=patches(i-1,af,a.y),B=patches(i,bf,b.y+dy),cs=[];
-    for(let c=0;c<5;c++){const v=A[c].map((q,j)=>corr(q,B[c][j])).filter(x=>x!==null);if(v.length&&Math.min(...v)>=.78)cs.push({column:c+1,score:v.reduce((x,y)=>x+y,0)/v.length})}
+    for(let c=0;c<5;c++){
+     const v=A[c].slice(0,2).map((q,j)=>corr(q,B[c][j])).filter(x=>x!==null);
+     if(v.length&&Math.min(...v)>=.78)cs.push({column:c+1,score:v.reduce((x,y)=>x+y,0)/v.length});
+     else if(!v.length){
+      // A conservative count-label rectangle may obscure the central
+      // patches of column 3 even though its left edge is still visible.
+      // Use TWO independent, genuinely unobscured patches in that case.
+      const alt=A[c].slice(2).map((q,j)=>corr(q,B[c][j+2]));
+      if(alt.every(x=>x!==null&&x>=.78))cs.push({column:c+1,score:(alt[0]+alt[1])/2,side:true})
+     }
+    }
     if(cs.length<3)continue;cs.sort((a,b)=>b.score-a.score);const chosen=cs.slice(0,Math.min(4,cs.length)),mean=chosen.reduce((s,v)=>s+v.score,0)/chosen.length;if(mean<.88)continue;
-    const value={row:a.k,otherRow:b.k,dy,mean,columns:chosen.map(v=>v.column).sort((a,b)=>a-b)};
+    const value={row:a.k,otherRow:b.k,dy,mean,columns:chosen.map(v=>v.column).sort((a,b)=>a-b),...(chosen.some(v=>v.side)?{sideColumns:chosen.filter(v=>v.side).map(v=>v.column)}:{})};
     if(!byStep.has(advance))byStep.set(advance,new Map());const m=byStep.get(advance),old=m.get(a.k);if(!old||mean>old.mean)m.set(a.k,value)
    }
   }

@@ -54,6 +54,14 @@ require('../recognition-rows.js');
  assert.equal(selected.crops.length,227);assert.equal(selected.held.length,0);
  assert.ok(selected.provenance.every(v=>v.selected&&Math.abs(v.selected.y-(anchors[v.selected.image]+(v.row-starts[v.selected.image])*geom.pitch))<=3));
  assert.deepEqual(NuvellRecognitionGrid.plan(frames,geom,227,occ),plan);
+ // Uncertain OCR uses the conservative left edge 332. Column 3's
+ // central patches can disappear, but its two left patches are visible.
+ const conservative=frames.map(()=>[[332,1290,671,1337]]);
+ const recoveredMask=NuvellRecognitionGrid.plan(frames,geom,227,conservative);
+ assert.deepEqual(recoveredMask.starts,starts);
+ assert.ok(recoveredMask.alignments.some(e=>e.columnEvidence.some(v=>v.sideColumns?.includes(3))));
+ assert.equal(NuvellRecognitionRows.select(null,frames,geom,227,conservative).crops.length,227);
+
  const thumb=frames.map((im,i)=>{const rgb=Uint8Array.from(im.rgb),y=360+i*130;for(const [l,r] of [[y,y+32],[y+54,y+86]])for(let j=l;j<r;j++)rgb.fill(160,(j*707+685)*3,(j*707+698)*3);return {...im,rgb}});
  const shuffled=[...thumb];[shuffled[3],shuffled[4]]=[shuffled[4],shuffled[3]];
  const recoveredOrder=NuvellRecognitionGrid.plan(shuffled,geom,227,occ);

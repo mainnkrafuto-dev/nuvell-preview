@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='frame-motion-2';let failureLog=null;
+const build='frame-motion-3';let failureLog=null;
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
@@ -102,6 +102,16 @@ function nativeRGB(im){
   const data=ctx.getImageData(0,0,w,bottom-top).data;
   for(let y=y0;y<end;y++){const t=y*sy,b=(y+1)*sy;for(let x=0;x<W;x++){let a=0,g=0,z=0,weight=0;for(let j=Math.floor(t);j<Math.ceil(b)&&j<h;j++){const wy=Math.min(b,j+1)-Math.max(t,j);for(const [i,wx] of weights[x]){const q=((j-top)*w+i)*4,k=wx*wy;a+=data[q]*k;g+=data[q+1]*k;z+=data[q+2]*k;weight+=k}}const k=(y*W+x)*3;out[k]=Math.round(a/weight);out[k+1]=Math.round(g/weight);out[k+2]=Math.round(z/weight)}}
  }}finally{c.width=c.height=1}return out
+}
+// Compare numerical signal by vertical BOX band. Do not replace a good
+// original with an empty/partially blank Safari canvas readback.
+function frameSignal(rgb){
+ const bands=[];for(let y=492;y<1361;y+=64){let n=0;for(let yy=y;yy<Math.min(y+64,1361);yy+=8)for(let x=40;x<665;x+=8){const p=(yy*707+x)*3;if(Math.max(rgb[p],rgb[p+1],rgb[p+2])>24)n++}bands.push(n)}return bands
+}
+function usableReplacement(before,after){
+ if(!(after instanceof Uint8Array)||after.length!==707*1536*3)return false;
+ const a=frameSignal(before),b=frameSignal(after);
+ return b.some(n=>n>20)&&a.every((n,i)=>n<20||b[i]>=n*.2)
 }
 async function decode(f,native=false){
  const im=new Image();im.src=f.url;await im.decode();const {naturalWidth:w,naturalHeight:h}=im;
@@ -249,11 +259,22 @@ $('run').onclick=async()=>{
    if(r.type==='progress'){progress(r);if(r.frameProgress){const p=r.frameProgress;frameProgress(p.key,p.done,p.total,p.active,inputFrames)}else if(r.phase==='fallback'||r.phase==='review-images')resetFrameMeter();return}
    if(r.type==='error'){
     if(Array.isArray(r.retryImages)){
-     attempts.push({mode:retries?'native-strips':'canvas-scale',message:r.message,layout:r.layoutDiagnostics??null});
+     attempts.push({mode:retries?'native-strips':'canvas-scale',message:r.message,layout:r.layoutDiagnostics??null,occlusions:inputFrames.map(f=>reader.occlusion(f.reading))});
      if(retries===0){
       retries++;worker?.terminate();worker=null;
-      try{status('画像の読み込み方式を切り替えて再確認中');progressValue=null;
-       const retry=[];for(let i=0;i<frames.length;i++){if(token!==generation)return;const f=frames[i];preparationMeter(i,false,'画像再読み込み');f.image=await decode(f,true);if(token!==generation)return;preparationMeter(i,true,'画像再読み込み');retry.push({width:707,height:1536,rgb:f.image.rgb})}
+      try{
+       status('画像の読み込み方式を切り替えて再確認中');progressValue=null;
+       const original=r.retryImages,diagnostics=r.layoutDiagnostics??[],weak=diagnostics.flatMap((d,i)=>d?.candidates?.[0]?.strong?[]:[i]),order=diagnostics.every(d=>Number.isFinite(d.scroll))?diagnostics.map((_,i)=>i).sort((a,b)=>diagnostics[a].scroll-diagnostics[b].scroll):[];
+       const pair=r.message.match(/^row overlap frames (\d+)-(\d+):/),indices=new Set(weak);
+       if(!indices.size&&pair)for(const n of [Number(pair[1])-1,Number(pair[2])-1]){indices.add(n);if(order.length)indices.add(order[n])}
+       if(!indices.size)for(let i=0;i<inputFrames.length;i++)indices.add(i);
+       const retry=original.map(rgb=>({width:707,height:1536,rgb})),replaced=[],retained=[];
+       for(const i of indices){if(token!==generation)return;if(!inputFrames[i])continue;
+        try{const image=await decode(inputFrames[i],true);if(token!==generation)return;
+         if(usableReplacement(original[i],image.rgb)){retry[i]= {width:707,height:1536,rgb:image.rgb};replaced.push(i+1)}else retained.push(i+1)
+        }catch(e){retained.push(i+1)}
+       }
+       attempts.at(-1).retrySelection={replaced,retained};
        launch(retry);return
       }catch(e){if(token!==generation)return;attempts.push({mode:'native-strips',message:String(e.message||e)})}
      }
