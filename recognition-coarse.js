@@ -32,10 +32,10 @@ function resizeCrop(rgb,width,height,rect,horizontal=null){
  const {wx,wy}=plan,out=new Uint8Array(432),keyX=x0+':'+x1;
  let h=horizontal?.get(keyX);
  if(!h){const start=horizontal?0:y0,end=horizontal?height:y1,tmp=new Uint8Array((end-start)*36);
-  for(let y=start;y<end;y++)for(let x=0;x<12;x++)for(let c=0;c<3;c++){let v=0;for(const [j,a] of wx[x])v+=rgb[(y*width+j)*3+c]*a;tmp[(y-start)*36+x*3+c]=Math.round(v)}
+  for(let y=start;y<end;y++)for(let x=0;x<12;x++){let r=0,g=0,b=0;for(const [j,a] of wx[x]){const k=(y*width+j)*3;r+=rgb[k]*a;g+=rgb[k+1]*a;b+=rgb[k+2]*a}const k=(y-start)*36+x*3;tmp[k]=Math.round(r);tmp[k+1]=Math.round(g);tmp[k+2]=Math.round(b)}
   h={start,tmp};if(horizontal){horizontal.set(keyX,h);if(metrics)metrics.horizontalBuilds++}
  }else if(metrics)metrics.horizontalHits++;
- for(let y=0;y<12;y++)for(let x=0;x<36;x++){let v=0;for(const [j,a] of wy[y])v+=h.tmp[(j-h.start)*36+x]*a;out[y*36+x]=Math.round(v)}
+ for(let y=0;y<12;y++)for(let x=0;x<36;x+=3){let r=0,g=0,b=0;for(const [j,a] of wy[y]){const k=(j-h.start)*36+x;r+=h.tmp[k]*a;g+=h.tmp[k+1]*a;b+=h.tmp[k+2]*a}const k=y*36+x;out[k]=Math.round(r);out[k+1]=Math.round(g);out[k+2]=Math.round(b)}
  return out;
 }
 function vector(data,mask){

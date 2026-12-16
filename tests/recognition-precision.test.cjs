@@ -86,7 +86,7 @@ require('../recognition-precision.js');
  // matrices; immutable numeric alignment hypotheses remain reusable.
  const retained=NuvellRecognitionPrecision.beginBatch(cv);
  try{for(const i of [0,1,0])for(let j=0;j<probes[i].refs.length;j++)for(const mode of modes)assert.equal(NuvellRecognitionPrecision.score(cv,probes[i].q,probes[i].refs[j],mode),baseline[i][j][modes.indexOf(mode)]);
- assert.ok(retained.crossQueryAlignmentHits>=probes[0].refs.length*3);
+ assert.ok(retained.crossQueryAlignmentHits>=probes[0].refs.length*3);assert.ok(retained.alignmentCacheBytes>0&&retained.alignmentCacheBytes<=8*1024*1024);
  assert.equal(retained.alignmentBuilds,probes.reduce((n,p)=>n+p.refs.length*3,0));
  }finally{NuvellRecognitionPrecision.endBatch()}
  console.log('Interleaved alignment reuse:',retained.crossQueryAlignmentHits);
