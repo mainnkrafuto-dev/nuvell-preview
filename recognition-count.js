@@ -14,7 +14,10 @@ const sketches={
  '9':'..#####.. .#######. ##.....## ##.....## ##.....## ######### .######## .......## ##.....## .#######. ..#####..',
  '/':'.......## ......### ......### .....###. ....###.. ...###... ..####... ..###.... .###..... ###...... ###......'
 };
-const patterns=Object.entries(sketches).map(([c,s])=>[c,Array.from(s.replaceAll(' ',''),x=>x==='#'?1:0)]);
+// Generic narrow game-font 1: a wide top flag and right-side stem.
+// Keep the wide hand-drawn shape for comparison, but never auto-accept
+// a wide 1. The ambiguous 8 remains unverified until separate evidence.
+const patterns=[...Object.entries(sketches),['1','######### ######### .######## ....##### ....##### ....##### ....##### ....##### ....##### ....##### ....#####']].map(([c,s])=>[c,Array.from(s.replaceAll(' ',''),x=>x==='#'?1:0)]);
 function read(im,threshold){
  if(im?.width!==707||im.height!==1536||!(im.rgb instanceof Uint8Array)||im.rgb.length!==707*1536*3)throw Error('invalid count frame');
  const X=350,Y=1293,W=317,H=37,mask=new Uint8Array(W*H),columns=new Uint8Array(W);
@@ -34,20 +37,21 @@ function read(im,threshold){
    let n=0,s=0;for(let j=y0;j<Math.max(y0+1,y1);j++)for(let i=x0;i<Math.max(x0+1,x1);i++){n++;s+=mask[j*W+i]}
    pixels.push(s/n>=.5?1:0);
   }
-  const ranks=patterns.filter(([c])=>width<=12?c==='/'||c==='1':c!=='/').map(([c,p])=>({c,error:p.reduce((s,v,i)=>s+(v!==pixels[i]),0)/99})).sort((a,b)=>a.error-b.error);
+  const errors=new Map();for(const [c,p] of patterns){if(width<=12?c!=='/'&&c!=='1':c==='/')continue;const error=p.reduce((s,v,i)=>s+(v!==pixels[i]),0)/99;errors.set(c,Math.min(errors.get(c)??1,error))}
+  const ranks=[...errors].map(([c,error])=>({c,error})).sort((a,b)=>a.error-b.error);
   const best=ranks[0],gap=ranks.length>1?ranks[1].error-best.error:1;
-  glyphs.push({start:a,c:best.c,error:best.error,gap});
+  glyphs.push({start:a,c:best.c,error:best.error,gap,width});
  }
  const value=glyphs.reverse().map(x=>x.c).join('');
  if(!/^[0-9]{1,4}\/[0-9]{1,5}$/.test(value))return null;
  const [count,total]=value.split('/').map(Number);
  if(!Number.isInteger(count)||count<1||count>2000)return null;
  const slash=glyphs.findIndex(g=>g.c==='/'),leftGlyphs=glyphs.slice(0,slash+1),rightGlyphs=glyphs.slice(slash+1);
- return {count,total,error:Math.max(...leftGlyphs.map(g=>g.error)),margin:Math.min(...leftGlyphs.map(g=>g.gap)),unverified:leftGlyphs.some(g=>/[18]/.test(g.c)),totalError:Math.max(...rightGlyphs.map(g=>g.error)),totalMargin:Math.min(...rightGlyphs.map(g=>g.gap)),totalUnverified:rightGlyphs.some(g=>/[18]/.test(g.c)),left:glyphs[0].start+X,right:runs.at(-1)[1]+X};
+ return {count,total,error:Math.max(...leftGlyphs.map(g=>g.error)),margin:Math.min(...leftGlyphs.map(g=>g.gap)),unverified:leftGlyphs.some(g=>g.c==='8'||g.c==='1'&&(g.width>12||g.error>.15||g.gap<.15)),narrowOne:leftGlyphs.some(g=>g.c==='1'),totalError:Math.max(...rightGlyphs.map(g=>g.error)),totalMargin:Math.min(...rightGlyphs.map(g=>g.gap)),totalUnverified:rightGlyphs.some(g=>g.c==='8'||g.c==='1'&&(g.width>12||g.error>.15||g.gap<.15)),left:glyphs[0].start+X,right:runs.at(-1)[1]+X};
 }
 function detectOne(im){
  const a=read(im,180),b=read(im,200);
- if(!a||!b||a.count!==b.count||a.unverified||b.unverified||a.error>.15||a.margin<.045||b.error>.23)return null;
+ if(!a||!b||a.count!==b.count||a.unverified||b.unverified||a.error>.15||a.margin<.045||b.error>.23||(a.narrowOne||b.narrowOne)&&(b.error>.15||b.margin<.045))return null;
  const total=a.total===b.total&&a.total>=a.count&&!a.totalUnverified&&!b.totalUnverified&&a.totalError<=.15&&a.totalMargin>=.045&&b.totalError<=.23?a.total:null;
  return {count:a.count,total,error:a.error,margin:a.margin,occlusion:[Math.max(0,Math.min(a.left,b.left)-18),1290,Math.min(707,Math.max(a.right,b.right)+14),1337]};
 }

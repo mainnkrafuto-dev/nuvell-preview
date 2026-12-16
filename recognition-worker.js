@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-13','recognition-precision.js?v=engine-metrics-17b','recognition-ordered.js?v=engine-metrics-17b','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-18','recognition-staged.js?v=engine-metrics-18','recognition-rows.js?v=engine-metrics-15');
+importScripts('recognition-coarse.js?v=engine-metrics-13','recognition-precision.js?v=engine-metrics-17b','recognition-ordered.js?v=engine-metrics-17b','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-18','recognition-staged.js?v=engine-metrics-18','recognition-rows.js?v=engine-metrics-19');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){

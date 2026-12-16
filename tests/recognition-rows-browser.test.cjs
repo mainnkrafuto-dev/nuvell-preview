@@ -62,6 +62,20 @@ require('../recognition-rows.js');
  assert.ok(recoveredMask.alignments.some(e=>e.columnEvidence.some(v=>v.sideColumns?.includes(3))));
  assert.equal(NuvellRecognitionRows.select(null,frames,geom,227,conservative).crops.length,227);
 
+ // Single shared row, count label covers the center of column 3
+ // and all of columns 4/5. Its lower left patch is different.
+ const pair=[mkFrame(0,509,492),mkFrame(6,505,492)],pairMask=pair.map(()=>[[332,1290,671,1337]]);
+ const altered=Uint8Array.from(pair[0].rgb),y=Math.round(509+6*geom.pitch);
+ for(let j=y+47;j<y+60;j++)for(let x=312;x<330;x++)for(let ch=0;ch<3;ch++)altered[(j*707+x)*3+ch]=random();
+ pair[0]={...pair[0],rgb:altered};
+ const upperPlan=NuvellRecognitionGrid.plan(pair,geom,60,pairMask);
+ assert.deepEqual(upperPlan.starts,[0,6]);
+ assert.ok(upperPlan.alignments[0].columnEvidence.some(v=>v.upperSideColumns?.includes(3)));
+ assert.equal(NuvellRecognitionRows.select(null,pair,geom,60,pairMask).held.length,0);
+ const noThird=Uint8Array.from(altered);
+ for(let j=y+20;j<y+60;j++)for(let x=312;x<330;x++)for(let ch=0;ch<3;ch++)noThird[(j*707+x)*3+ch]=random();
+ assert.throws(()=>NuvellRecognitionGrid.plan([{...pair[0],rgb:noThird},pair[1]],geom,60,pairMask),/overlap|coverage/);
+
  const thumb=frames.map((im,i)=>{const rgb=Uint8Array.from(im.rgb),y=360+i*130;for(const [l,r] of [[y,y+32],[y+54,y+86]])for(let j=l;j<r;j++)rgb.fill(160,(j*707+685)*3,(j*707+698)*3);return {...im,rgb}});
  const shuffled=[...thumb];[shuffled[3],shuffled[4]]=[shuffled[4],shuffled[3]];
  const recoveredOrder=NuvellRecognitionGrid.plan(shuffled,geom,227,occ);
