@@ -83,7 +83,7 @@ async function recognize({evidence,runGroup,revision,prepared=null}){
     mapping[slot].decision='recognition_review';
    }
   });
-  groups.push({element,count:indices.length,recognitionStages:r.recognitionStages});
+  groups.push({element,count:indices.length,recognitionStages:r.recognitionStages,...(r.initialExperiment?{initialExperiment:r.initialExperiment}:{})});
  }
  for(const s of p.slots)if(!results[s.slot]){
   results[s.slot]={slot:s.slot,proposal:null,imageTop:null,stage1:{candidate:null,strictPass:false,rangeEvidence:null,reasons:[s.reason]},headTail:{head:false,tail:false},reasons:[s.reason],passesExperimentalDoubleCheck:false,autoRegister:false,attributeEvidence:s};

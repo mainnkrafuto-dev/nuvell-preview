@@ -29,6 +29,31 @@ async function run(spec){
  const selective=await NuvellRecognitionStaged.runRGB({crops:selectiveCrops,revision:'r',loadGroup,cv:{},finalPolicy:'selective'});
  assert.deepEqual(selective.results.filter(r=>r.finalVerification?.mode==='stage1_only_experiment').map(r=>r.slot),[1,2]);
  assert.equal(selective.autoRegister,false);
+ // Adaptive initial experiment: compare actual tile work and preserve
+ // the complete domain and full-policy fallback on contrary evidence.
+ {
+  const refs=Array.from({length:45},(_,j)=>({dexNo:j+1,element:'火',acquisition:'gacha',terminalCandidates:[j+1],mappingStatus:'active'}));
+  const numbers=[41,40,39,38,37,36,35],qs=numbers.map(n=>{const q=crop('火');target.set(q,n);return q});
+  let calls=[],mode='normal',risk={};
+  const oldCoarse=NuvellRecognitionCoarse,oldPrecision=NuvellRecognitionPrecision;
+  try{
+   globalThis.NuvellRecognitionCoarse={rankRGB:(g,q,w,h,limit)=>g.refs.map(r=>({dexNo:r.dexNo,coarse:r.dexNo===target.get(q)?.99:r.dexNo<=10?.8:.1})).sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,limit)};
+   globalThis.NuvellRecognitionPrecision={score:(cv,q,r,m)=>{calls.push([target.get(q),r.dexNo,m]);if(r.dexNo===target.get(q))return mode==='weak'&&r.dexNo===38?.81:.96;if(mode==='rival'&&target.get(q)===38&&r.dexNo===39)return .95;return .25}};
+   const load=async element=>({gallery:{element,revision:'r',refs:refs.filter(r=>r.element===element)},rows:refs,neighbors:risk,getReference:async n=>refs.find(r=>r.dexNo===n)});
+   const args={crops:qs,revision:'r',loadGroup:load,cv:{},finalPolicy:'selective'};
+   const base=await NuvellRecognitionStaged.runRGB(args),baseTile=calls.filter(x=>x[2]==='tile').length;
+   calls=[];const fast=await NuvellRecognitionStaged.runRGB({...args,initialPolicy:'adaptive'}),fastTile=calls.filter(x=>x[2]==='tile').length;
+   assert.deepEqual(fast.results.map(r=>r.stage1.candidate.dexNo),base.results.map(r=>r.stage1.candidate.dexNo));
+   assert.deepEqual(fast.registrationReview,base.registrationReview);
+   assert.ok(fastTile<baseTile*.7);assert.equal(fast.results.filter(r=>r.initialVerification).length,5);assert.equal(fast.autoRegister,false);
+   for(const r of fast.results.filter(r=>r.initialVerification))assert.equal(r.finalVerification.mode,'stage1_only_experiment');
+   mode='rival';const conflict=await NuvellRecognitionStaged.runRGB({...args,initialPolicy:'adaptive'});
+   assert.ok(conflict.groups[0].initialExperiment?.fallback||conflict.stagedStats.fallback);assert.equal(conflict.results[3].passesExperimentalDoubleCheck,false);
+   mode='weak';const weakResult=await NuvellRecognitionStaged.runRGB({...args,initialPolicy:'adaptive'});assert.equal(weakResult.results[3].initialVerification,undefined);assert.equal(weakResult.results[3].passesExperimentalDoubleCheck,false);
+   mode='normal';risk={1:[38]};const riskResult=await NuvellRecognitionStaged.runRGB({...args,initialPolicy:'adaptive'});assert.equal(riskResult.results[3].initialVerification,undefined);
+   console.log('Adaptive initial: actual tile calls',baseTile,'->',fastTile,'with range conflict, weak and reverse risk guards passed');
+  }finally{globalThis.NuvellRecognitionCoarse=oldCoarse;globalThis.NuvellRecognitionPrecision=oldPrecision}
+ }
  const b=await run([['火',20],[null,140],['水',130],['水',120],['闇',440]]);
  assert.deepEqual(ids(b.fast),ids(b.old));assert.deepEqual(ids(b.fast),[20,140,130,120,440]);
  assert.equal(b.fast.stagedStats.boundaryJobs,1);

@@ -6,9 +6,10 @@ const key=r=>[order.indexOf(r.element),-r.dexNo],cmp=(a,b)=>a[0]-b[0]||a[1]-b[1]
 const inside=(r,b)=>cmp(b[0],key(r))<=0&&cmp(key(r),b[1])<=0;
 const rank=a=>[...a].sort((x,y)=>y.score-x.score||x.dexNo-y.dexNo);
 const strong=a=>a.length>=2&&a[0].score>=.85&&a[0].score-a[1].score>=.12;
-async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{},finalPolicy='full'}){
+async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{},finalPolicy='full',initialPolicy='full'}){
  if(!Array.isArray(crops)||!crops.length||!revision||typeof loadGroup!=='function')throw Error('invalid staged inputs');
  if(observations!==undefined&&(!Array.isArray(observations)||observations.length!==crops.length))throw Error('invalid observations');
+ if(!['full','adaptive'].includes(initialPolicy)||initialPolicy==='adaptive'&&finalPolicy!=='selective')throw Error('invalid initial policy');
  const badge=crops.map((q,i)=>{
   if(q===null)return null;
   if(!(q instanceof Uint8Array)||q.length!==106*106*3)throw Error('invalid normalized crop');
@@ -49,7 +50,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   if(!ids.size||ids.size!==g.gallery.refs.length)throw Error('invalid staged gallery');
   return {g,ids};
  }
- async function evaluate(g,ids,i,domain,phase){
+ async function evaluate(g,ids,i,domain,phase,forceFull=false){
   const element=g.gallery.element,k=element+':'+i;
   let entry=memo.get(k);
   if(!entry){
@@ -67,16 +68,26 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
    }
    memo.set(k,entry);
   }
-  const pool=new Set([...entry.prior,...entry.scores.keys(),...domain]);
-  for(const n of [...pool])for(const m of g.neighbors[n]||[])if(ids.has(m))pool.add(m);
-  for(const n of pool){
-   if(!ids.has(n))throw Error('candidate outside gallery');
-   if(entry.scores.has(n))continue;
-   const s=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),'tile');
-   if(!Number.isFinite(s))throw Error('invalid staged tile score');
-   entry.scores.set(n,s);stats[phase+'Tile']++;
+  const expand=ns=>{const pool=new Set(ns);for(const n of [...pool])for(const m of g.neighbors[n]||[])if(ids.has(m))pool.add(m);return pool};
+  const full=expand([...entry.prior,...entry.scores.keys(),...domain]);
+  async function read(pool){
+   for(const n of pool){
+    if(!ids.has(n))throw Error('candidate outside gallery');
+    if(entry.scores.has(n))continue;
+    const v=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),'tile');
+    if(!Number.isFinite(v))throw Error('invalid staged tile score');
+    entry.scores.set(n,v);stats[phase+'Tile']++;
+   }
+   return rank([...pool].map(dexNo=>({element,dexNo,score:entry.scores.get(dexNo)})));
   }
-  return rank([...entry.scores].map(([dexNo,score])=>({element,dexNo,score})));
+  // Keep the complete coarse ranking. Only high-confidence interior
+  // badges may tentatively reduce the initial expensive comparisons.
+  if(initialPolicy==='adaptive'&&!forceFull&&phase==='initial'&&[i-1,i,i+1].every(j=>badge[j]?.badge===element&&!badge[j]?.badgeConflict)){
+   const small=expand(entry.prior.slice(0,5)),a=await read(small);
+   const n=a[0]?.dexNo,risky=(g.neighbors[n]||[]).some(v=>ids.has(v))||Object.entries(g.neighbors).some(([k,ns])=>ids.has(Number(k))&&ns.includes(n));
+   if(small.size<full.size&&strong(a)&&!risky){entry.shortlist=true;return a}
+  }
+  entry.shortlist=false;return read(full);
  }
  const initial=Array(crops.length).fill(null),initialScope=guessed.flatMap((v,j)=>v?[j]:[]),initialTotal=initialScope.length;let initialDone=0;
  for(const element of order){
@@ -90,7 +101,20 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  }
  // Only strong image matches with independently observed badges anchor
  // the frozen global original-dex sequence. Inferred badges cannot anchor.
- const anchors=initial.flatMap((rs,i)=>rs&&strong(rs)&&badge[i].badge===rs[0].element?[{slot:i,...rs[0]}]:[]);
+ const anchorList=()=>initial.flatMap((rs,i)=>rs&&strong(rs)&&badge[i].badge===rs[0].element?[{slot:i,...rs[0]}]:[]);
+ if(initialPolicy==='adaptive'){
+  // Uncertain slots must not use shortened candidates as their nearest
+  // attribute-routing anchors. Restore those anchors to all 30 first.
+  const provisional=anchorList(),trusted=new Set(provisional.map(a=>a.slot)),near=root.NuvellRecognitionMixed.neighbors(slots.length,provisional,a=>a.slot),restore=new Set();
+  for(let i=0;i<slots.length;i++)if(!trusted.has(i))for(const a of near[i])if(a&&memo.get(a.element+':'+a.slot)?.shortlist)restore.add(a.slot);
+  for(const element of order){
+   const selected=[...restore].filter(i=>initial[i][0].element===element);if(!selected.length)continue;
+   const {g,ids}=await group(element);
+   for(const i of selected){const old=initial[i][0].dexNo;initial[i]=await evaluate(g,ids,i,[],'initial',true);if(!strong(initial[i])||initial[i][0].dexNo!==old)return fallback('shortlist_routing_anchor_changed')}
+  }
+  stats.initialShortlistSlots=[...memo.values()].filter(e=>e.shortlist).length;stats.initialShortlistRestored=restore.size;
+ }
+ const anchors=anchorList();
  if(!anchors.length)return fallback('no_trusted_dex_anchors');
  if(anchors.some((a,i)=>i&&cmp(key(anchors[i-1]),key(a))>0))return fallback('dex_anchor_conflict');
  const anchorSlots=new Set(anchors.map(a=>a.slot)),jobs=new Map(),neighbors=root.NuvellRecognitionMixed.neighbors(slots.length,anchors,a=>a.slot);
@@ -182,8 +206,11 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   const {g}=await group(element);
   const initialEvidence=indices.map(i=>memo.get(element+':'+i));
   stats.rankReused+=initialEvidence.filter(e=>e?.ranking).length;
-  const r=await root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?indices.map(i=>observations[i]):undefined,initialEvidence,retained,finalPolicy,onProgress:p=>{const stage={initial:0,range:1,final:2}[p.phase]??0;const fraction=(stage+(p.total?p.done/p.total:0))/3;onProgress({...p,element,slot:indices[p.done-1],frameScope:assigned.map(s=>s.slot),framePass:'ordered-all',frameStep:stage+1,overall:.55+.38*(processed+indices.length*fraction)/Math.max(1,groupTotal)})}});processed+=indices.length;return r;
+  const r=await root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?indices.map(i=>observations[i]):undefined,initialEvidence,retained,finalPolicy,initialPolicy,onProgress:p=>{const stage={initial:0,range:1,final:2}[p.phase]??0;const fraction=(stage+(p.total?p.done/p.total:0))/3;onProgress({...p,element,slot:indices[p.done-1],frameScope:assigned.map(s=>s.slot),framePass:'ordered-all',frameStep:stage+1,overall:.55+.38*(processed+indices.length*fraction)/Math.max(1,groupTotal)})}});processed+=indices.length;return r;
  }});
+ if(initialPolicy==='adaptive'&&report.results.some(r=>{
+  const a=initial[r.slot]?.[0];return a&&memo.get(a.element+':'+r.slot)?.shortlist&&r.stage1?.candidate?.dexNo!==a.dexNo
+ }))return fallback('shortlist_routing_identity_changed',report);
  // Any discovered sequence or identity contradiction must not be silently
  // accepted. The exhaustive strategy remains the fail-closed comparison path.
  if(report.results.some(r=>r.reasons?.includes('mixed_dex_order_conflict')||r.reasons?.includes('boundary_identity_conflict')))return fallback('staged_identity_order_conflict',report);

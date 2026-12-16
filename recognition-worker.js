@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-21','recognition-precision.js?v=engine-metrics-24','recognition-ordered.js?v=engine-metrics-24','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-22','recognition-staged.js?v=engine-metrics-22','recognition-rows.js?v=engine-metrics-19');
+importScripts('recognition-coarse.js?v=engine-metrics-21','recognition-precision.js?v=engine-metrics-24','recognition-ordered.js?v=engine-metrics-25','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-25','recognition-staged.js?v=engine-metrics-25','recognition-rows.js?v=engine-metrics-19');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -119,7 +119,8 @@ self.onmessage=async({data:m})=>{
     self.postMessage({id,type:'progress',...event})
    }
    const finalPolicy=m.finalPolicy??'full';if(!['full','selective'].includes(finalPolicy))throw Error('invalid final policy');
-   const report=await engine.runRGB({crops,observations,revision:m.revision,cv,finalPolicy,
+   const initialPolicy=m.initialPolicy??'full';if(!['full','adaptive'].includes(initialPolicy)||initialPolicy==='adaptive'&&finalPolicy!=='selective')throw Error('invalid initial policy');
+   const report=await engine.runRGB({crops,observations,revision:m.revision,cv,finalPolicy,initialPolicy,
     loadGroup:async element=>{const g=await assetSession.load(element);if(!labels){metadata=new Map(g.rows.map(r=>[r.dexNo,r]));labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation,element:r.element}]))}return g},
     onProgress:sendProgress});
    // Preserve a visually comparable tentative candidate for unresolved attribute
@@ -157,7 +158,7 @@ self.onmessage=async({data:m})=>{
     for(const n of wanted)if(!reviewReferences[n]&&!missingReferenceImages.includes(n))missingReferenceImages.push(n)
    }
    const omitted=report.results.filter(r=>['stage1_only_experiment','range_retry_reused_experiment'].includes(r.finalVerification?.mode));
-   const performanceMetrics={nccBackend:backend,finalPolicy,finalVerification:{omittedSlots:omitted.length,rangeRetryReusedSlots:omitted.filter(r=>r.finalVerification.mode==='range_retry_reused_experiment').length,omittedComparisons:omitted.reduce((n,r)=>n+r.finalVerification.omittedComparisons,0),fullOrHeldSlots:report.results.length-omitted.length},workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,exactCropReuse:{ms:dedupMs,duplicateSlots:dedup.reused,logicalBytesShared:dedup.bytes},precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
+   const performanceMetrics={nccBackend:backend,finalPolicy,initialPolicy,initialVerification:{shortenedSlots:report.results.filter(r=>r.initialVerification?.mode==='adaptive_top5_experiment').length,omittedInitialComparisons:report.results.reduce((n,r)=>n+(r.initialVerification?r.initialVerification.initialPool-r.initialVerification.shortPool:0),0),groupFallbacks:(report.groups??[]).filter(g=>g.initialExperiment?.fallback).map(g=>({element:g.element,reason:g.initialExperiment.fallback,attemptedSlots:g.initialExperiment.attemptedSlots}))},finalVerification:{omittedSlots:omitted.length,rangeRetryReusedSlots:omitted.filter(r=>r.finalVerification.mode==='range_retry_reused_experiment').length,omittedComparisons:omitted.reduce((n,r)=>n+r.finalVerification.omittedComparisons,0),fullOrHeldSlots:report.results.length-omitted.length},workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,exactCropReuse:{ms:dedupMs,duplicateSlots:dedup.reused,logicalBytesShared:dedup.bytes},precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
    const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics,reviewLabels,missingReferenceImages}};
    if(m.type==='run-screenshots'&&m.reviewImages===true){
     result.reviewImages=crops;result.reviewReferences=reviewReferences;

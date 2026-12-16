@@ -117,7 +117,9 @@ function registration(results,byDex){
  const counts={},mappingCounts={};for(const x of slots){counts[x.decision]=(counts[x.decision]||0)+1;mappingCounts[x.mappingDecision]=(mappingCounts[x.mappingDecision]||0)+1}
  return {slots,counts,mappingCounts,autoRegister:false};
 }
-async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,alternateObservation=null,fineSlot=null,finalPoolAudit=null,initialPoolAudit=null,fastRetries=false,finalPolicy='full',onProgress=()=>{}}){
+async function run(options){
+ const {rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,alternateObservation=null,fineSlot=null,finalPoolAudit=null,initialPoolAudit=null,fastRetries=false,finalPolicy='full',initialShortlist=null,onProgress=()=>{}}=options;
+ if(initialShortlist!==null&&(!Array.isArray(initialShortlist)||initialShortlist.length!==count||initialShortlist.some(x=>typeof x!=='boolean')||finalPolicy!=='selective'))throw Error('invalid experimental initial shortlist');
  if(!elements.includes(element)||!revision||!Number.isSafeInteger(count)||count<1||!Array.isArray(rows))throw Error('invalid recognition batch');
  const byDex=new Map(rows.map(r=>[r.dexNo,r]));if(byDex.size!==rows.length||rows.some(r=>!Number.isSafeInteger(r.dexNo)||r.dexNo<1))throw Error('invalid catalog identity');
  const gallery=rows.filter(r=>r.element===element&&r.acquisition==='gacha'),allowed=new Set(gallery.map(r=>r.dexNo)),hold=new Set(holds);
@@ -144,21 +146,41 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
   const scores=[];for(const n of nums(pool))scores.push(n===target?first:await score(i,n,'retry'));
   return {scores};
  }
- const results=[],topIds=[];
+ const results=[],topIds=[],shortened=new Map();
  for(let i=0;i<count;i++){
   if(hold.has(i)){results.push([]);topIds.push([]);continue}
   const ranking=await rankSlot(i);
   if(ranking.length!==allowed.size||new Set(ranking.map(r=>r.dexNo)).size!==allowed.size||ranking.some(r=>!allowed.has(r.dexNo)||!Number.isFinite(r.coarse)))throw Error('incomplete coarse ranking');
   const coarse=new Map(ranking.map(r=>[r.dexNo,r.coarse])),top=[...ranking].sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,30);
-  topIds.push(top.map(r=>r.dexNo));const p=expand(top.map(r=>r.dexNo)),out=[];for(const n of nums(p))out.push(await score(i,n,'tile',coarse.get(n),true));
+  topIds.push(top.map(r=>r.dexNo));const p=expand(top.map(r=>r.dexNo)),out=[];
+  const small=initialShortlist?.[i]?expand(top.slice(0,5).map(r=>r.dexNo)):p;
+  for(const n of nums(small))out.push(await score(i,n,'tile',coarse.get(n),true));
+  const a=ranked(out),strong=a.length>=2&&a[0].precise>=.85&&a[0].precise-a[1].precise>=.12&&!risky.has(a[0].dexNo);
+  if(small.size<p.size&&strong)shortened.set(i,{initialPool:p.size,shortPool:small.size,leader:a[0].dexNo});
+  else for(const n of nums(p))if(!small.has(n))out.push(await score(i,n,'tile',coarse.get(n),true));
   results.push(out.sort((a,b)=>b.precise-a.precise||b.coarse-a.coarse||a.dexNo-b.dexNo));onProgress({phase:'initial',done:i+1,total:count});
  }
  const initial=proposals(results),win=windows(results),expanded={},recovered={},ev={};
- if(initialPoolAudit)initialPoolAudit(initialPoolShadow(results,topIds,expand,domain,win));
+ async function fullFallback(reason){
+  onProgress({phase:'initial',done:0,total:count,reason});
+  const r=await run({...options,initialShortlist:null});
+  return {...r,initialExperiment:{shortenedSlots:0,omittedInitialComparisons:0,fallback:reason,attemptedSlots:shortened.size}};
+ }
+ if(shortened.size){
+  if(!win.consistent)return fullFallback('initial_anchor_conflict');
+  for(const [i,a] of shortened){
+   const b=win.all.get(i),p=initial[i];
+   if(!b||cmp(b[0],lo0)===0||cmp(b[1],hi0)===0||!inside(p.proposal,b)||p.reasons.length||p.proposal?.dexNo!==a.leader)return fullFallback('initial_range_or_proposal_conflict');
+  }
+ }
+ // A shadow is meaningful only against the actual complete top-30 pool.
+ if(initialPoolAudit&&!shortened.size)initialPoolAudit(initialPoolShadow(results,topIds,expand,domain,win));
  for(const [i,b] of win.all){
   if(hold.has(i))continue;
   const ids=domain(b),prior=new Map(results[i].map(r=>[r.dexNo,r]));
-  for(const n of ids)if(!prior.has(n))prior.set(n,await score(i,n,'tile',null,true));
+  // Compare every candidate in the ordered interval, including known
+  // direct risk neighbors on the experimental shortened path.
+  for(const n of shortened.has(i)?expand(ids):ids)if(!prior.has(n))prior.set(n,await score(i,n,'tile',null,true));
   results[i]=ranked([...prior.values()]);expanded[i]=ids.length;ev[i]=evidence(results[i],ids,b);
   const a=results[i];
   if(win.weak.has(i)&&a.length>=2&&a[0].precise<.85&&a[0].precise-a[1].precise>=.12){
@@ -170,6 +192,12 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
  const ps=proposals(results),candidates=ps.map(p=>p.imageTop),dir=directions(candidates);
  ps.forEach((p,i)=>{if(ev[i]&&!ev[i].rangeWinnerAgrees)p.reasons.push('range_image_disagreement');if(!dir[i].head||!dir[i].tail)p.reasons.push('directional_order_conflict')});
  const bounds=finalBounds(ps.map(p=>p.reasons.length?{...p,proposal:null}:p)),checked=[];
+ // No shortened result may take a weak-image rescue or a partial final
+ // verifier. Restore the original full group before any such decision.
+ for(const [i,a] of shortened){
+  const p=ps[i],e=ev[i],b=bounds[i],pool=expand([...domain(b),...results[i].map(r=>r.dexNo)]),scored=new Set(results[i].map(r=>r.dexNo));
+  if(p.reasons.length||initial[i].reasons.length||p.proposal?.dexNo!==a.leader||candidates[i]?.dexNo!==a.leader||!dir[i].head||!dir[i].tail||!e?.bothAnchors||!e.rangeWinnerAgrees||!e.rangeSeparated||e.invalidScores||!(e.globalMargin>=.12)||!inside(p.proposal,b)||risky.has(a.leader)||pool.size<2||[...pool].some(n=>!scored.has(n)))return fullFallback('expanded_range_or_final_conflict');
+ }
  for(let i=0;i<count;i++){
   const b=bounds[i],p=ps[i],stage1={candidate:candidates[i],strictPass:!p.reasons.length,rangeEvidence:ev[i]??null,reasons:[...p.reasons]};
   if(hold.has(i)){const item=recheck(p,[],b,element);item.reasons.push('occluded_capture');checked.push({...item,rangeSize:0,compared:0,passesExperimentalDoubleCheck:false,stage1,headTail:dir[i]});continue}
@@ -197,7 +225,7 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
    if(eligible&&!win.weak.has(i)&&!rescue&&!first.reasons.length){
     // Compatibility pass flag is experimental acceptance only. Do not
     // fabricate a second-image score or claim a second-image match.
-    checked.push({slot:p.slot,proposal:p.proposal,imageTop:p.imageTop,secondImageTop:null,secondMargin:null,bounds:b,reasons:[],passesExperimentalDoubleCheck:true,autoRegister:false,rangeSize:ids.length,compared:0,finalVerification:{mode:'stage1_only_experiment',omittedComparisons:pool.size},rangeRecovery:null,stage1,headTail:dir[i]});
+    checked.push({slot:p.slot,proposal:p.proposal,imageTop:p.imageTop,secondImageTop:null,secondMargin:null,bounds:b,reasons:[],passesExperimentalDoubleCheck:true,autoRegister:false,rangeSize:ids.length,compared:0,finalVerification:{mode:'stage1_only_experiment',omittedComparisons:pool.size},rangeRecovery:null,...(shortened.has(i)?{initialVerification:{mode:'adaptive_top5_experiment',...shortened.get(i)}}:{}),stage1,headTail:dir[i]});
     onProgress({phase:'final',done:i+1,total:count});continue
    }
   }
@@ -279,9 +307,9 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
   }
   checked.push({...item,rangeRecovery:recovered[i]??null,stage1,headTail:dir[i]});onProgress({phase:'final',done:i+1,total:count});
  }
- return {status:'experimental_review_only',autoRegister:false,expectedElement:element,expectedAcquisition:'gacha',gallerySize:gallery.length,anchorOrderConsistent:win.consistent,rangeSizes:expanded,terminalRevision:revision,registrationReview:registration(checked,byDex),recognitionStages:{candidateIdentified:candidates.filter(Boolean).length,rangeWinnerAgrees:Object.values(ev).filter(x=>x.rangeWinnerAgrees).length,rangeSeparated:Object.values(ev).filter(x=>x.rangeSeparated).length,rangeSingletons:Object.values(ev).filter(x=>x.singleCandidate).length,headTailConsistent:dir.filter(x=>x.head&&x.tail).length,initialPasses:initial.filter(x=>!x.reasons.length).length,rangePasses:ps.filter(x=>!x.reasons.length).length,rangeRecoveryAttempts:Object.keys(recovered).length,rangeRecoveryPasses:Object.values(recovered).filter(x=>x.passed).length,finalPasses:checked.filter(x=>x.passesExperimentalDoubleCheck).length},results:checked};
+ return {status:'experimental_review_only',autoRegister:false,expectedElement:element,expectedAcquisition:'gacha',gallerySize:gallery.length,anchorOrderConsistent:win.consistent,rangeSizes:expanded,terminalRevision:revision,registrationReview:registration(checked,byDex),recognitionStages:{candidateIdentified:candidates.filter(Boolean).length,rangeWinnerAgrees:Object.values(ev).filter(x=>x.rangeWinnerAgrees).length,rangeSeparated:Object.values(ev).filter(x=>x.rangeSeparated).length,rangeSingletons:Object.values(ev).filter(x=>x.singleCandidate).length,headTailConsistent:dir.filter(x=>x.head&&x.tail).length,initialPasses:initial.filter(x=>!x.reasons.length).length,rangePasses:ps.filter(x=>!x.reasons.length).length,rangeRecoveryAttempts:Object.keys(recovered).length,rangeRecoveryPasses:Object.values(recovered).filter(x=>x.passed).length,finalPasses:checked.filter(x=>x.passesExperimentalDoubleCheck).length},...(initialShortlist?{initialExperiment:{shortenedSlots:shortened.size,omittedInitialComparisons:[...shortened.values()].reduce((n,a)=>n+a.initialPool-a.shortPool,0),fallback:null}}:{}),results:checked};
 }
-async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors,onProgress,initialEvidence=null,retained=null,finalPolicy='full'}){
+async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors,onProgress,initialEvidence=null,retained=null,finalPolicy='full',initialPolicy='full'}){
  if(!gallery||!Array.isArray(crops)||typeof getReference!=='function')throw Error('invalid pixel pipeline inputs');
  const count=crops.length,holds=[],precision=root.NuvellRecognitionPrecision,maskCache=new Map(),retryCache=new Map(),fineCache=new WeakMap();let fineEntries=0;
  async function fineSlot(i,n){const q=crops[i];let cache=fineCache.get(q);if(cache?.has(n))return cache.get(n);const v=precision.fineScore(cv,q,await getReference(n));if(fineEntries<4096){if(!cache){cache=new Map();fineCache.set(q,cache)}cache.set(n,v);fineEntries++}return v}
@@ -325,7 +353,7 @@ async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors
   a.passed=a.tileMargin!==null&&a.tileMargin>=.12&&a.verifyMargin!==null&&a.verifyMargin>=.12;
   return {passed:a.passed,attempts};
  }
- return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,fastRetries:true,finalPolicy,
+ return run({rows,element:gallery.element,revision:gallery.revision,count,holds,neighbors,onProgress,fastRetries:true,finalPolicy,...(initialPolicy==='adaptive'?{initialShortlist:crops.map((_,i)=>initialEvidence?.[i]?.shortlist===true)}:{}),
   ...(observations?{alternateObservation}:{}),
   ...(precision.fineScore?{fineSlot}:{}),
   ...(precision.finalPoolAudit?{finalPoolAudit:precision.finalPoolAudit}:{}),
