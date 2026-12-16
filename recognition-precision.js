@@ -11,6 +11,25 @@ for(let y=0;y<W;y++)for(let x=0;x<W;x++){
  if(r){retry.push(i);if(h)retryHeld.push(i)}
 }
 for(const y of [10,28,46,64])for(const x of [12,30,48,66,84])tiles.push(visible.filter(i=>i%W>=x&&i%W<x+18&&Math.floor(i/W)>=y&&Math.floor(i/W)<y+18));
+const heldFlags=new Uint8Array(N);for(const i of held)heldFlags[i]=1;
+const retryHeldFlags=new Uint8Array(N);for(const i of retryHeld)retryHeldFlags[i]=1;
+function correlationFromSums(n,s,t,ss,tt,st,min){
+ if(n<3*min)return null;
+ const d=ss+tt-2*st;
+ return [(st-s*t/n)/(Math.sqrt(Math.max(0,ss-s*s/n)*Math.max(0,tt-t*t/n))+1e-6),Math.sqrt(d/n)];
+}
+// The held region is a subset of the full region. Both use exact integer
+// sums; accumulate shared RGB terms once without changing any score.
+function corrPair(a,b,indices,flags,valid,minHeld){
+ let n=0,s=0,t=0,ss=0,tt=0,st=0,hn=0,hs=0,ht=0,hss=0,htt=0,hst=0;
+ for(const i of indices)if(valid[i]){
+  const j=3*i,u=a[j],v=a[j+1],w=a[j+2],x=b[j],y=b[j+1],z=b[j+2];
+  const ap=u+v+w,bp=x+y+z,as=u*u+v*v+w*w,bs=x*x+y*y+z*z,ab=u*x+v*y+w*z;
+  n+=3;s+=ap;t+=bp;ss+=as;tt+=bs;st+=ab;
+  if(flags[i]){hn+=3;hs+=ap;ht+=bp;hss+=as;htt+=bs;hst+=ab}
+ }
+ return [correlationFromSums(hn,hs,ht,hss,htt,hst,minHeld),correlationFromSums(n,s,t,ss,tt,st,1)]
+}
 function corr(a,b,indices,valid,min){
  let n=0,s=0,t=0,ss=0,tt=0,st=0;
  for(const i of indices)if(valid[i]){
@@ -208,8 +227,7 @@ function score(cv,query,reference,mode,background=null){
     for(const mask of tiles){const c=corr(query,pixels,mask,valid,130);if(c)ts.push(c[0]-.12*c[1]/75)}
     if(ts.length>=8){ts.sort((a,b)=>a-b);const v=.35*central+.65*ts.slice(2).reduce((s,v)=>s+v,0)/(ts.length-2);if(v>best)bestHyp=hypothesis;best=Math.max(best,v)}
    }else{
-    const hc=corr(query,pixels,weak?retryHeld:held,valid,weak?500:700);
-    const fc=corr(query,pixels,weak?retry:visible,valid,1);
+    const [hc,fc]=corrPair(query,pixels,weak?retry:visible,weak?retryHeldFlags:heldFlags,valid,weak?500:700);
     if(hc&&fc){const v=.35*central+.45*hc[0]+.2*fc[0]-.12*fc[1]/75;if(v>best)bestHyp=hypothesis;best=Math.max(best,v)}
    }
    }

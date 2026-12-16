@@ -8,7 +8,7 @@ require('../recognition-precision.js');
  const fixtures=JSON.parse(fs.readFileSync(path.join(process.argv[2],'precision-parity.json')));
  // Exact arithmetic regression against the previous channel-by-channel loop.
  const vm=require('node:vm'),src=fs.readFileSync(path.join(__dirname,'../recognition-precision.js'),'utf8');
- const ctx=vm.createContext({});vm.runInContext(src.replace('Object.freeze({score,','Object.freeze({corr,score,'),ctx);
+ const ctx=vm.createContext({});vm.runInContext(src.replace('Object.freeze({score,','Object.freeze({corr,corrPair,visible,held,heldFlags,retry,retryHeld,retryHeldFlags,score,'),ctx);
  const fast=ctx.NuvellRecognitionPrecision.corr;
  function original(a,b,indices,valid,min){
   let n=0,s=0,t=0,ss=0,tt=0,st=0,d=0;
@@ -28,6 +28,15 @@ require('../recognition-precision.js');
  const flat=new Uint8Array(33708).fill(255),zero=new Uint8Array(33708),valid=new Uint8Array(11236).fill(1);
  for(const b of [flat,zero])for(const min of [1,6000])assert.equal(JSON.stringify(fast(flat,b,indices,valid,min)),JSON.stringify(original(flat,b,indices,valid,min)));
  console.log('Exact RGB correlation parity:',checks,'random mask comparisons');
+ const internals=ctx.NuvellRecognitionPrecision;let pairChecks=0;
+ for(let i=0;i<100;i++){
+  const q=Uint8Array.from({length:33708},rand),r=Uint8Array.from({length:33708},rand),v=Uint8Array.from({length:11236},()=>rand()>(i%4)*75?1:0);
+  for(const [all,subset,flags,min] of [[internals.visible,internals.held,internals.heldFlags,700],[internals.retry,internals.retryHeld,internals.retryHeldFlags,500]]){
+   assert.equal(JSON.stringify(internals.corrPair(q,r,all,flags,v,min)),JSON.stringify([original(q,r,subset,v,min),original(q,r,all,v,1)]));pairChecks++;
+  }
+ }
+ for(const r of [flat,zero])for(const [all,subset,flags,min] of [[internals.visible,internals.held,internals.heldFlags,700],[internals.retry,internals.retryHeld,internals.retryHeldFlags,500]]){assert.equal(JSON.stringify(internals.corrPair(flat,r,all,flags,valid,min)),JSON.stringify([original(flat,r,subset,valid,min),original(flat,r,all,valid,1)]));pairChecks++}
+ console.log('Fused held/full exact parity:',pairChecks);
 
  let max=0,compared=0;
  for(const f of fixtures){
