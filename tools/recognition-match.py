@@ -69,11 +69,16 @@ def precise(q,ref):
 # Robust tile score used for ordered real-BOX experiments. At most two lowest
 # visible tile scores may be omitted; geometry is shared by all tiles.
 TILES=[(X>=x)&(X<x+18)&(Y>=y)&(Y<y+18)&VISIBLE for y in (10,28,46,64) for x in (12,30,48,66,84)]
-def tile_score(q,ref,return_alignment=False):
+PREFERRED_BAND=(1.045,1.235)
+def in_scale_band(w,h,pw,ph,band):
+    return band is None or (band[0]<=w/pw<=band[1] and band[0]<=h/ph<=band[1])
+
+def tile_score(q,ref,return_alignment=False,scale_band=None):
     t=q[20:65,30:78];canvas=ref[8:-8,8:-8];hyp=[]
     for scale in np.arange(.82,1.361,.04):
         p=cv2.resize(t,None,fx=scale,fy=scale,interpolation=cv2.INTER_LINEAR)
         h,w=p.shape[:2]
+        if not in_scale_band(w,h,48,45,scale_band):continue
         co=cv2.matchTemplate(canvas,p,cv2.TM_CCOEFF_NORMED)
         _,score,_,(xx,yy)=cv2.minMaxLoc(co);hyp.append((score,xx,yy,w,h))
     best=-2.;best_alignment=None
@@ -95,10 +100,11 @@ def tile_score(q,ref,return_alignment=False):
 # Second verifier: different alignment patch, independent surrounding pixels,
 # no discarded low-scoring tiles. Score is still correlated image evidence.
 HELD2=VISIBLE&~((X>=36)&(X<81)&(Y>=30)&(Y<61))
-def verify_score(q,ref):
+def verify_score(q,ref,scale_band=None):
     t=q[30:61,36:81];canvas=ref[8:-8,8:-8];hyp=[]
     for scale in np.arange(.82,1.401,.08):
         p=cv2.resize(t,None,fx=scale,fy=scale,interpolation=cv2.INTER_LINEAR);h,w=p.shape[:2]
+        if not in_scale_band(w,h,45,31,scale_band):continue
         co=cv2.matchTemplate(canvas,p,cv2.TM_CCOEFF_NORMED);_,sc,_,(xx,yy)=cv2.minMaxLoc(co);hyp.append((sc,xx,yy,w,h))
     best=-2.
     for central,xx,yy,w,h in sorted(hyp,reverse=True)[:2]:
@@ -113,10 +119,11 @@ def verify_score(q,ref):
 # retries. Do not select an arbitrary mask per candidate or reduce thresholds.
 RETRY_MASK=(X>=20)&(X<91)&(Y>=12)&(Y<76)&~((X<34)&(Y<36))&~((X>74)&(Y<27))&~((X<34)&(Y>63))
 RETRY_HELD=RETRY_MASK&~((X>=36)&(X<81)&(Y>=30)&(Y<61))
-def verify_weak_image(q,ref):
+def verify_weak_image(q,ref,scale_band=None):
     t=q[30:61,36:81];canvas=ref[8:-8,8:-8];hyp=[]
     for scale in np.arange(.82,1.401,.04):
         p=cv2.resize(t,None,fx=scale,fy=scale,interpolation=cv2.INTER_LINEAR);h,w=p.shape[:2]
+        if not in_scale_band(w,h,45,31,scale_band):continue
         co=cv2.matchTemplate(canvas,p,cv2.TM_CCOEFF_NORMED);_,sc,_,(xx,yy)=cv2.minMaxLoc(co);hyp.append((sc,xx,yy,w,h))
     best=-2.
     for central,xx,yy,w,h in sorted(hyp,reverse=True)[:3]:
@@ -389,7 +396,7 @@ class Index:
         Check actual retrieval and both image scorers with degraded source icons.
         No ordering claims: this audit tests individual crops, not BOX extraction.
         """
-        trials=[]
+        trials=[];band_trials=[]
         for element in ELEMENT_ORDER:
             gallery=self.attribute_indices(element)
             positions=np.unique(np.linspace(0,len(gallery)-1,min(20,len(gallery)),dtype=int))
@@ -417,7 +424,20 @@ class Index:
                     item=apply_weak_image_retry(p,item,alt,((-1,0),(5,0)),element)
                 predicted=item['proposal']['dexNo'] if item['proposal'] else None
                 trials.append({'element':element,'expectedDexNo':n,'predictedDexNo':predicted,'retrieved':any(x['dexNo']==n for x in matches),'passed':item['passesExperimentalDoubleCheck'],'correct':predicted==n,'reasons':item['reasons']})
+                # Shadow restricted-scale experiment on the identical complete
+                # candidate pool. No runtime change or threshold override.
+                refs={x['dexNo']:self.reference(self.rows[self.by_dex[x['dexNo']]]) for x in matches}
+                narrow=[{**x,'precise':tile_score(q,refs[x['dexNo']],scale_band=PREFERRED_BAND)} for x in matches]
+                checked=[{**x,'precise':verify_score(q,refs[x['dexNo']],scale_band=PREFERRED_BAND)} for x in matches]
+                bp=ordered_proposals([narrow])[0]
+                bi=recheck_result(bp,checked,((-1,0),(5,0)),element)
+                if may_retry_weak_image(bi):
+                    ba=[{**x,'precise':verify_weak_image(q,refs[x['dexNo']],scale_band=PREFERRED_BAND)} for x in checked]
+                    bi=apply_weak_image_retry(bp,bi,ba,((-1,0),(5,0)),element)
+                bn=bi['proposal']['dexNo'] if bi['proposal'] else None
+                band_trials.append({'expectedDexNo':n,'predictedDexNo':bn,'passed':bi['passesExperimentalDoubleCheck'],'correct':bn==n,'fullPredictedDexNo':predicted,'fullPassed':item['passesExperimentalDoubleCheck']})
         result={'kind':'source-derived-single-crop','correctReferenceOmitted':omit_correct,'tested':len(trials),'galleryCounts':{e:len(self.by_element[e]) for e in ELEMENT_ORDER},'correctPasses':sum(x['passed'] and x['correct'] for x in trials),'incorrectPasses':sum(x['passed'] and not x['correct'] for x in trials),'held':sum(not x['passed'] for x in trials),'trials':trials,'autoRegister':False}
+        result['preferredBandAudit']={'kind':'source-derived-shadow','band':list(PREFERRED_BAND),'tested':len(band_trials),'correctReferenceOmitted':omit_correct,'correctPasses':sum(x['passed'] and x['correct'] for x in band_trials),'incorrectPasses':sum(x['passed'] and not x['correct'] for x in band_trials),'held':sum(not x['passed'] for x in band_trials),'changedIdentity':sum(x['predictedDexNo']!=x['fullPredictedDexNo'] for x in band_trials),'changedDecision':sum(x['passed']!=x['fullPassed'] for x in band_trials),'newIncorrectPasses':sum(x['passed'] and (omit_correct or not x['correct']) and not (x['fullPassed'] and (omit_correct or x['fullPredictedDexNo']!=x['expectedDexNo'])) for x in band_trials),'trials':band_trials,'autoRegister':False}
         if not omit_correct:result['geometryAudit']=self.geometry_retrieval_audit()
         return result
 
@@ -470,7 +490,12 @@ if __name__=='__main__':
             print(json.dumps(audit,ensure_ascii=False))
             import sys
             print('Geometry retrieval shadow:',json.dumps(audit['geometryAudit'],ensure_ascii=False,separators=(',',':')),file=sys.stderr)
-        if args.unknown_reference_audit:print(json.dumps(index.known_reference_audit(omit_correct=True),ensure_ascii=False))
+            print('Preferred scale band known shadow:',json.dumps({k:v for k,v in audit['preferredBandAudit'].items() if k!='trials'}),file=sys.stderr)
+        if args.unknown_reference_audit:
+            audit=index.known_reference_audit(omit_correct=True)
+            print(json.dumps(audit,ensure_ascii=False))
+            import sys
+            print('Preferred scale band unknown shadow:',json.dumps({k:v for k,v in audit['preferredBandAudit'].items() if k!='trials'}),file=sys.stderr)
         if args.box_config:
             config=json.loads(args.box_config.read_text())
             g=Geometry(**config['geometry'])
