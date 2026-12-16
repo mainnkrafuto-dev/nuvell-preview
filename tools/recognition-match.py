@@ -69,14 +69,14 @@ def precise(q,ref):
 # Robust tile score used for ordered real-BOX experiments. At most two lowest
 # visible tile scores may be omitted; geometry is shared by all tiles.
 TILES=[(X>=x)&(X<x+18)&(Y>=y)&(Y<y+18)&VISIBLE for y in (10,28,46,64) for x in (12,30,48,66,84)]
-def tile_score(q,ref):
+def tile_score(q,ref,return_alignment=False):
     t=q[20:65,30:78];canvas=ref[8:-8,8:-8];hyp=[]
     for scale in np.arange(.82,1.361,.04):
         p=cv2.resize(t,None,fx=scale,fy=scale,interpolation=cv2.INTER_LINEAR)
         h,w=p.shape[:2]
         co=cv2.matchTemplate(canvas,p,cv2.TM_CCOEFF_NORMED)
         _,score,_,(xx,yy)=cv2.minMaxLoc(co);hyp.append((score,xx,yy,w,h))
-    best=-2.
+    best=-2.;best_alignment=None
     for central,xx,yy,w,h in sorted(hyp,reverse=True)[:3]:
         mx=(X-30+.5)*(w/48)+xx+7.5;my=(Y-20+.5)*(h/45)+yy+7.5
         valid=(mx>=13)&(mx<107)&(my>=13)&(my<107)
@@ -86,8 +86,11 @@ def tile_score(q,ref):
             if m.sum()<130:continue
             c,d=correlation(q[m],aligned[m]);ts.append(c-.12*d/75)
         if len(ts)>=8:
-            best=max(best,float(.35*central+.65*np.mean(sorted(ts)[2:])))
-    return best
+            value=float(.35*central+.65*np.mean(sorted(ts)[2:]))
+            if value>best:
+                best_alignment={'scaleX':w/48,'scaleY':h/45,'offsetX':(xx+8-30*w/48)/120,'offsetY':(yy+8-20*h/45)/120}
+            best=max(best,value)
+    return (best,best_alignment) if return_alignment else best
 
 # Second verifier: different alignment patch, independent surrounding pixels,
 # no discarded low-scoring tiles. Score is still correlated image evidence.
@@ -153,14 +156,16 @@ class Index:
         ids=self.by_element[element]
         if not len(ids):raise ValueError('empty attribute gacha gallery')
         return ids
-    def rank(self,crop,indices):
+    def rank_matrix(self,crop,indices,rectangles=None):
         im=Image.fromarray(cv2.cvtColor(crop,cv2.COLOR_BGR2RGB))
         w,h=im.size
-        q=np.stack([np.asarray(im.crop(tuple(round(x*(w if i%2==0 else h)) for i,x in enumerate(v))).resize((12,12),Image.Resampling.BILINEAR),dtype=np.float32) for v in variants(self.rect)])
+        q=np.stack([np.asarray(im.crop(tuple(round(x*(w if i%2==0 else h)) for i,x in enumerate(v))).resize((12,12),Image.Resampling.BILINEAR),dtype=np.float32) for v in (variants(self.rect) if rectangles is None else rectangles)])
         x=vector(q,MASK); y=vector(q,INNER)
         co=norm(x)@self.ref[indices].T; co2=norm(y)@self.ref2[indices].T
         ms=np.maximum((x*x).mean(1)[:,None]+self.sq[indices][None,:]-2*(x@self.raw[indices].T)/x.shape[1],0)
-        return (.7*co+.3*co2-.15*np.sqrt(ms)/75).max(0)
+        return .7*co+.3*co2-.15*np.sqrt(ms)/75
+    def rank(self,crop,indices):
+        return self.rank_matrix(crop,indices).max(0)
     def reference(self,row):
         data=self.archive.read(f"{row['dexNo']}.webp")
         if hashlib.sha256(data).hexdigest()!=row['imageSha256']:raise ValueError('reference digest mismatch')
@@ -171,7 +176,7 @@ class Index:
     def risk_pairs(self,threshold=.80):
         # All unordered pairs, not just nearest or high-margin matches.
         # Same singleton destination is exempt; ambiguous destinations are not.
-        n=len(self.rows);pairs=[]
+        n=len(self.rows);pairs=[];same_target_pairs=[]
         for i in range(0,n,128):
             j=min(i+128,n);x=self.raw[i:j]
             ms=np.maximum(self.sq[i:j,None]+self.sq[None,:]-2*(x@self.raw.T)/x.shape[1],0)
@@ -181,10 +186,16 @@ class Index:
                 if a>=b:continue
                 u,v=self.rows[a],self.rows[b]
                 ta,tb=u['terminalCandidates'],v['terminalCandidates']
-                if len(ta)==len(tb)==1 and ta==tb:continue
-                pairs.append({'dexNos':sorted([u['dexNo'],v['dexNo']]),'score':float(sc[k,l]),'sameElement':u['element']==v['element']})
+                item={'dexNos':sorted([u['dexNo'],v['dexNo']]),'score':float(sc[k,l]),'sameElement':u['element']==v['element']}
+                if len(ta)==len(tb)==1 and ta==tb:
+                    # Same registration destination does not prove identical original form.
+                    # Audit separately; existing runtime graph is deliberately unchanged.
+                    same_target_pairs.append({**item,'bothGacha':u.get('acquisition')==v.get('acquisition')=='gacha'})
+                    continue
+                pairs.append(item)
         pairs.sort(key=lambda x:(-x['score'],x['dexNos']))
-        return {'testedPairs':n*(n-1)//2,'threshold':threshold,'pairs':pairs,'autoRegister':False}
+        same_target_pairs.sort(key=lambda x:(-x['score'],x['dexNos']))
+        return {'testedPairs':n*(n-1)//2,'threshold':threshold,'pairs':pairs,'sameTargetPairs':same_target_pairs,'autoRegister':False}
     def load_risk_neighbors(self):
         if self.risk_neighbors is None:
             # Compute against the loaded snapshot; a stale risk list cannot
@@ -331,6 +342,48 @@ class Index:
             item['headTail']=directions[i]
             checked.append(item)
         return {'status':'experimental_review_only','autoRegister':False,'expectedElement':expected_element,'expectedAcquisition':'gacha','gallerySize':len(gallery),'anchorOrderConsistent':consistent,'rangeSizes':expanded,'terminalRevision':getattr(self,'terminal_revision',None),'registrationReview':review_plan(checked,self.rows),'recognitionStages':{'candidateIdentified':sum(x is not None for x in candidates),'rangeWinnerAgrees':sum(x['rangeWinnerAgrees'] for x in evidence.values()),'rangeSeparated':sum(x['rangeSeparated'] for x in evidence.values()),'rangeSingletons':sum(x['singleCandidate'] for x in evidence.values()),'headTailConsistent':sum(x['head'] and x['tail'] for x in directions),'initialPasses':sum(not p['reasons'] for p in initial),'rangePasses':sum(not p['reasons'] for p in proposals),'rangeRecoveryAttempts':len(recovered),'rangeRecoveryPasses':sum(v['passed'] for v in recovered.values()),'finalPasses':sum(x['passesExperimentalDoubleCheck'] for x in checked)},'results':checked}
+    def geometry_retrieval_audit(self):
+        """Shadow-only experiment on labeled public reference crops.
+        No changes to the live retrieval pool, score gates or registration.
+        Test the effect of fewer transforms separately from the effect of
+        fewer returned candidates. Source-derived geometry is not real BOX."""
+        rects=list(variants(self.rect))
+        base=np.asarray(self.rect,dtype=float);center=(base[:2]+base[2:])/2
+        width=base[2]-base[0]
+        priority=sorted(range(len(rects)),key=lambda i:(
+            abs((rects[i][2]-rects[i][0])/width-1)
+            +2*np.abs((rects[i][:2]+rects[i][2:])/2-center).sum(),i))
+        profiles={'center':(5,5,115,115),'shifted':(13,3,119,109),'zoomed':(18,10,114,106)}
+        budgets=sorted(set([6,15,30,len(rects)]))
+        result={}
+        for name,(x0,y0,x1,y1) in profiles.items():
+            metrics={str(k):{'top1':0,'top6':0,'top15':0,'top30':0} for k in budgets}
+            alignments={'scaleX':{},'scaleY':{},'offsetX':{},'offsetY':{}}
+            tested=0;strong=0
+            for element in ELEMENT_ORDER:
+                gallery=self.attribute_indices(element)
+                for j in np.unique(np.linspace(0,len(gallery)-1,min(20,len(gallery)),dtype=int)):
+                    index=int(gallery[j]);ref=self.reference(self.rows[index])
+                    q=cv2.resize(ref[y0:y1,x0:x1],(106,106),interpolation=cv2.INTER_AREA)
+                    q[:18,:18]=0;q[-20:,-34:]=0
+                    matrix=self.rank_matrix(q,gallery,rects)
+                    if matrix.shape!=(len(rects),len(gallery)) or not np.isfinite(matrix).all():
+                        raise ValueError('invalid shadow geometry ranking')
+                    for k in budgets:
+                        scores=matrix[priority[:k]].max(0)
+                        # Stable dexNo tie-break matches browser ordering.
+                        ranked=np.lexsort((np.array([self.rows[int(v)]['dexNo'] for v in gallery]),-scores))
+                        position=int(np.flatnonzero(ranked==int(j))[0])+1
+                        for top in (1,6,15,30):metrics[str(k)]['top'+str(top)]+=int(position<=top)
+                    score,alignment=tile_score(q,ref,return_alignment=True)
+                    if score>=.85 and alignment:
+                        strong+=1
+                        for key,value in alignment.items():
+                            bin=f'{value:.2f}';a=alignments[key];a[bin]=a.get(bin,0)+1
+                    tested+=1
+            result[name]={'tested':tested,'strongKnownAlignments':strong,'retrieval':metrics,'alignmentHistograms':alignments}
+        return {'kind':'public-source-derived-shadow','transformCount':len(rects),'profiles':result,'autoRegister':False}
+
     def known_reference_audit(self,omit_correct=False):
         """Deterministic known-label image trials, not real BOX screenshots.
         Check actual retrieval and both image scorers with degraded source icons.
@@ -364,7 +417,9 @@ class Index:
                     item=apply_weak_image_retry(p,item,alt,((-1,0),(5,0)),element)
                 predicted=item['proposal']['dexNo'] if item['proposal'] else None
                 trials.append({'element':element,'expectedDexNo':n,'predictedDexNo':predicted,'retrieved':any(x['dexNo']==n for x in matches),'passed':item['passesExperimentalDoubleCheck'],'correct':predicted==n,'reasons':item['reasons']})
-        return {'kind':'source-derived-single-crop','correctReferenceOmitted':omit_correct,'tested':len(trials),'galleryCounts':{e:len(self.by_element[e]) for e in ELEMENT_ORDER},'correctPasses':sum(x['passed'] and x['correct'] for x in trials),'incorrectPasses':sum(x['passed'] and not x['correct'] for x in trials),'held':sum(not x['passed'] for x in trials),'trials':trials,'autoRegister':False}
+        result={'kind':'source-derived-single-crop','correctReferenceOmitted':omit_correct,'tested':len(trials),'galleryCounts':{e:len(self.by_element[e]) for e in ELEMENT_ORDER},'correctPasses':sum(x['passed'] and x['correct'] for x in trials),'incorrectPasses':sum(x['passed'] and not x['correct'] for x in trials),'held':sum(not x['passed'] for x in trials),'trials':trials,'autoRegister':False}
+        if not omit_correct:result['geometryAudit']=self.geometry_retrieval_audit()
+        return result
 
     def missing_reference_audit(self,threshold=.94,margin=.20):
         # Closed gallery cannot prove open-set safety. Remove each exact answer
