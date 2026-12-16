@@ -40,5 +40,20 @@ require('../recognition-rows.js');
  const shifted={...b,rgb:new Uint8Array(b.rgb.length)};
  for(let y=0;y<height;y++)shifted.rgb.set(b.rgb.subarray(y*width*3,(y*width+width-30)*3),(y*width+30)*3);
  assert.throws(()=>NuvellRecognitionRows.robustOverlap(a,shifted,0,g,15,0),/overlap/);
+ const geom={xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]};
+ let state=12;const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state>>>24};
+ const icons=Array.from({length:227},()=>Uint8Array.from({length:106*106*3},random));
+ function mkFrame(start,anchor,top){const rgb=new Uint8Array(707*1536*3);for(let y=top-67;y<=top-14;y++)rgb.fill(220,(y*707+48)*3,(y*707+350)*3);
+  for(let k=0;k<8;k++){const y=Math.round(anchor+k*geom.pitch);for(let c=0;c<5;c++){const q=icons[(start+k)*5+c];if(!q)continue;for(let j=0;j<106&&y+j<1361;j++)rgb.set(q.subarray(j*318,(j+1)*318),((y+j)*707+geom.xs[c])*3)}}
+  return {width:707,height:1536,rgb}}
+ const starts=[0,6,12,18,24,30,36,40],anchors=[509,504,516,525,504,508,510,540];
+ const frames=starts.map((v,i)=>mkFrame(v,anchors[i],492)),occ=frames.map(()=>[[450,1290,671,1337]]);
+ const plan=NuvellRecognitionGrid.plan(frames,geom,227,occ);
+ assert.deepEqual(plan.starts,starts);assert.ok(plan.phases.every(p=>p.top===492));
+ const selected=NuvellRecognitionRows.select(null,frames,geom,227,occ);
+ assert.equal(selected.crops.length,227);assert.equal(selected.held.length,0);
+ assert.ok(selected.provenance.every(v=>v.selected&&Math.abs(v.selected.y-(anchors[v.selected.image]+(v.row-starts[v.selected.image])*geom.pitch))<=3));
+ assert.deepEqual(NuvellRecognitionGrid.plan(frames,geom,227,occ),plan);
+ assert.throws(()=>NuvellRecognitionGrid.plan(frames.filter((_,i)=>i!==4),geom,227,occ.slice(1)),/overlap|coverage/);
  console.log('Row alignment Python/WASM parity:',r.crops.length,'physical slots,',r.observationCount,'observations,',r.held.length,'held');
 })().catch(e=>{console.error(e);process.exitCode=1});
