@@ -12,7 +12,7 @@ function viewport(im,g){
  }
  return bands.length===1?bands[0][1]+14:g.top
 }
-function localPhase(im,g,top){
+function phaseCandidates(im,g,top){
  const W=im.width,H=im.height,s=g.icon_size;if(s!==106)throw Error('unsupported local grid scale');
  const gray=new Uint8Array(W*H);for(let i=0,j=0;i<gray.length;i++,j+=3)gray[i]=(4899*im.rgb[j]+9617*im.rgb[j+1]+1868*im.rgb[j+2]+8192)>>14;
  const side=[],edges=[];
@@ -24,52 +24,74 @@ function localPhase(im,g,top){
   const ds=[],es=[];for(let k=0;k<=Math.ceil((g.bottom-top)/g.pitch);k++){const y=rnd(top+j+k*g.pitch);if(y-13<top||y+106>g.bottom)continue;for(let c=0;c<5;c++){const p=side[c],e=edges[c];ds.push((p[y+96]-p[y+10])/86-(p[y-3]-p[y-13])/10);es.push(Math.max(...e.slice(y-1,y+3)))}}
   scores[j]=ds.length>=10?med(ds):-Infinity;tops[j]=es.length>=10?med(es):-Infinity
  }
- let peak=scores.indexOf(Math.max(...scores));const dist=j=>Math.min(Math.abs(j-peak),period-Math.abs(j-peak));let best=-1,rival=-Infinity;
- for(let j=0;j<period;j++){if(dist(j)<=8&&(best<0||tops[j]>tops[best]))best=j;if(dist(j)>12)rival=Math.max(rival,scores[j])}
- if(best<0||!Number.isFinite(scores[peak])||scores[peak]<15||scores[peak]-rival<8)throw Error('weak or ambiguous row phase');
- return {y:top+best,top,sideScore:scores[peak],phaseMargin:scores[peak]-rival}
+ const ranked=scores.map((score,j)=>({score,j})).filter(v=>Number.isFinite(v.score)).sort((a,b)=>b.score-a.score||a.j-b.j),out=[];
+ const dist=(a,b)=>Math.min(Math.abs(a-b),period-Math.abs(a-b));
+ for(const {score,j:peak} of ranked){
+  if(score<5||out.some(v=>dist(v.peak,peak)<=16))continue;
+  let best=-1,rival=-Infinity;for(let j=0;j<period;j++){if(dist(j,peak)<=8&&(best<0||tops[j]>tops[best]))best=j;if(dist(j,peak)>12)rival=Math.max(rival,scores[j])}
+  if(best>=0&&Number.isFinite(tops[best]))out.push({y:top+best,top,sideScore:score,phaseMargin:score-rival,peak,strong:score>=15&&score-rival>=8});
+  if(out.length===3)break
+ }
+ return out
 }
-function plan(images,g,count,occlusions){
- const phases=images.map((im,i)=>{try{return localPhase(im,g,viewport(im,g))}catch(e){throw Error('row phase frame '+(i+1)+': '+e.message)}}),N=Math.ceil(count/5),p=g.pitch,s=g.icon_size;
- const regions=[[36,20,78,33],[36,47,78,60]],step=3;
- const rows=phases.map(f=>{const out=[];for(let k=-1;k<=Math.ceil((g.bottom-f.top)/p);k++){const y=rnd(f.y+k*p);if(y+60<=g.bottom&&y+20>=f.top)out.push({k,y})}return out});
+function localPhase(im,g,top){const f=phaseCandidates(im,g,top)[0];if(!f?.strong)throw Error('weak or ambiguous row phase');const {peak,strong,...result}=f;return result}
+function scrollPosition(im){
+ if(im.width!==707||im.height!==1536)return null;const runs=[];let start=-1;
+ for(let y=300;y<=1361;y++){let n=0;for(let x=685;x<698;x++){const i=(y*707+x)*3,a=im.rgb[i],b=im.rgb[i+1],c=im.rgb[i+2];if(Math.min(a,b,c)>100&&Math.max(a,b,c)-Math.min(a,b,c)<20)n++}
+  if(n>6&&y<1361){if(start<0)start=y}else if(start>=0){if(y-start>=24&&y-start<=48)runs.push([start,y]);start=-1}}
+ const pairs=[];for(let i=1;i<runs.length;i++){const a=runs[i-1],b=runs[i],gap=b[0]-a[1];if(gap>=12&&gap<=34&&Math.abs((a[1]-a[0])-(b[1]-b[0]))<=8)pairs.push((a[0]+b[1])/2)}return pairs.length===1?pairs[0]:null
+}
+function candidatePlan(images,g,count,occlusions,options){
+ const N=Math.ceil(count/5),p=g.pitch,s=g.icon_size,regions=[[36,20,78,33],[36,47,78,60]],step=3;
+ const rows=options.map(fs=>fs.map(f=>{const out=[];for(let k=-1;k<=Math.ceil((g.bottom-f.top)/p);k++){const y=rnd(f.y+k*p);if(y+60<=g.bottom&&y+20>=f.top)out.push({k,y})}return out}));
  const blocked=(rs,x,y,b)=>rs.some(([l,t,r,d])=>x+b[0]<r&&x+b[2]>l&&y+b[1]<d&&y+b[3]>t);
- const patch=(i,x,y,b)=>{const im=images[i],f=phases[i];if(y+b[1]<f.top||y+b[3]>g.bottom||blocked(occlusions[i],x,y,b))return null;const v=[];let sum=0,sq=0;for(let yy=b[1];yy<b[3];yy+=step)for(let xx=b[0];xx<b[2];xx+=step)for(let c=0;c<3;c++){const a=im.rgb[((y+yy)*im.width+x+xx)*3+c];v.push(a);sum+=a;sq+=a*a}const variance=sq-sum*sum/v.length;return variance>=25*v.length?{v,sum,variance}:null};
+ const patch=(i,top,x,y,b)=>{const im=images[i];if(y+b[1]<top||y+b[3]>g.bottom||blocked(occlusions[i],x,y,b))return null;const v=[];let sum=0,sq=0;for(let yy=b[1];yy<b[3];yy+=step)for(let xx=b[0];xx<b[2];xx+=step)for(let c=0;c<3;c++){const a=im.rgb[((y+yy)*im.width+x+xx)*3+c];v.push(a);sum+=a;sq+=a*a}const variance=sq-sum*sum/v.length;return variance>=25*v.length?{v,sum,variance}:null};
  const corr=(a,b)=>{if(!a||!b)return null;let dot=0;for(let i=0;i<a.v.length;i++)dot+=a.v[i]*b.v[i];return (dot-a.sum*b.sum/a.v.length)/Math.sqrt(a.variance*b.variance)};
- // Absolute positions are independent of earlier frames; only integer row indices are linked.
  const cache=images.map(()=>new Map());
- function patches(i,y){const m=cache[i];if(!m.has(y))m.set(y,g.xs.map(x=>regions.map(b=>patch(i,x,y,b))));return m.get(y)}
- const edges=[];
- for(let i=1;i<images.length;i++){
-  const byStep=new Map();
-  for(const a of rows[i-1])for(const b of rows[i]){
-   const advance=a.k-b.k;if(advance<0||advance>Math.ceil((g.bottom-phases[i-1].top)/p))continue;
+ function patches(i,f,y){const m=cache[i],key=f.top+':'+y;if(!m.has(key))m.set(key,g.xs.map(x=>regions.map(b=>patch(i,f.top,x,y,b))));return m.get(key)}
+ const full=options.map(fs=>fs.map(f=>{const ks=[];for(let k=-1;k<=Math.ceil((g.bottom-f.top)/p);k++){const y=rnd(f.y+k*p);if(y>=f.top&&y+s<=g.bottom)ks.push(k)}return ks}));
+ function edgeChoices(i,ai,bi){const af=options[i-1][ai],bf=options[i][bi],byStep=new Map();
+  for(const a of rows[i-1][ai])for(const b of rows[i][bi]){
+   const advance=a.k-b.k;if(advance<0||advance>Math.ceil((g.bottom-af.top)/p))continue;
    for(let dy=-8;dy<=8;dy++){
-    const A=patches(i-1,a.y),B=patches(i,b.y+dy),cs=[];
+    const A=patches(i-1,af,a.y),B=patches(i,bf,b.y+dy),cs=[];
     for(let c=0;c<5;c++){const v=A[c].map((q,j)=>corr(q,B[c][j])).filter(x=>x!==null);if(v.length&&Math.min(...v)>=.78)cs.push({column:c+1,score:v.reduce((x,y)=>x+y,0)/v.length})}
-    if(cs.length<3)continue;cs.sort((a,b)=>b.score-a.score);const chosen=cs.slice(0,Math.min(4,cs.length)),mean=chosen.reduce((s,v)=>s+v.score,0)/chosen.length;
-    if(mean<.88)continue;
+    if(cs.length<3)continue;cs.sort((a,b)=>b.score-a.score);const chosen=cs.slice(0,Math.min(4,cs.length)),mean=chosen.reduce((s,v)=>s+v.score,0)/chosen.length;if(mean<.88)continue;
     const value={row:a.k,otherRow:b.k,dy,mean,columns:chosen.map(v=>v.column).sort((a,b)=>a-b)};
     if(!byStep.has(advance))byStep.set(advance,new Map());const m=byStep.get(advance),old=m.get(a.k);if(!old||mean>old.mean)m.set(a.k,value)
    }
   }
-  const choices=[...byStep].map(([advance,m])=>{const evidence=[...m.values()],quality=evidence.reduce((s,v)=>s+v.mean,0);return {advance,quality,matchedRows:evidence.length,evidence}}).sort((a,b)=>b.quality-a.quality||a.advance-b.advance);
-  if(!choices.length)throw Error('row overlap frames '+i+'-'+(i+1)+': no reliable row overlap');edges.push(choices);cache[i-1].clear()
+  return [...byStep].map(([advance,m])=>{const evidence=[...m.values()],quality=evidence.reduce((s,v)=>s+v.mean,0);return {advance,quality,matchedRows:evidence.length,evidence}})
  }
- // All physical rows must have at least one full observation. Keep the
- // best two paths per state so an ambiguous total cannot silently win.
- const full=phases.map(f=>{const ks=[];for(let k=-1;k<=Math.ceil((g.bottom-f.top)/p);k++){const y=rnd(f.y+k*p);if(y>=f.top&&y+s<=g.bottom)ks.push(k)}return ks});
- let states=new Map([[0,[{start:0,end:-1,score:0,path:[],starts:[0]}]]]);
- function extend(state,i,start,edge){const visible=full[i].map(k=>start+k).filter(k=>k>=0&&k<N);if(!visible.length||visible[0]>state.end+1)return null;return {start,end:Math.max(state.end,visible.at(-1)),score:state.score+(edge?.quality??0),path:edge?[...state.path,edge]:state.path,starts:edge?[...state.starts,start]:state.starts}}
- const initial=extend(states.get(0)[0],0,0,null);if(!initial)throw Error('incomplete row coverage');states=new Map([['0:'+initial.end,[initial]]]);
+ function extend(state,i,choice,start,edge){const visible=full[i][choice].map(k=>start+k).filter(k=>k>=0&&k<N);if(!visible.length||visible[0]>state.end+1)return null;return {choice,start,end:Math.max(state.end,visible.at(-1)),score:state.score+(edge?.quality??0),path:edge?[...state.path,edge]:state.path,starts:[...state.starts,start],choices:[...state.choices,choice]}}
+ let states=new Map();for(let j=0;j<options[0].length;j++){const v=extend({end:-1,score:0,path:[],starts:[],choices:[]},0,j,0,null);if(v)states.set(j+':0:'+v.end,[v])}
+ if(!states.size)throw Error('incomplete row coverage');
  for(let i=1;i<images.length;i++){
-  const next=new Map();for(const group of states.values())for(const state of group)for(const edge of edges[i-1]){const start=state.start+edge.advance;if(start>=N)continue;const v=extend(state,i,start,edge);if(!v)continue;const key=start+':'+v.end,a=next.get(key)??[];a.push(v);a.sort((a,b)=>b.score-a.score);next.set(key,a.slice(0,2))}states=next
+  const next=new Map(),edges=new Map();for(const group of states.values())for(const state of group)for(let j=0;j<options[i].length;j++){
+   const ekey=state.choice+':'+j;if(!edges.has(ekey))edges.set(ekey,edgeChoices(i,state.choice,j));
+   for(const edge of edges.get(ekey)){const start=state.start+edge.advance;if(start>=N)continue;const v=extend(state,i,j,start,edge);if(!v)continue;const key=j+':'+start+':'+v.end,a=next.get(key)??[];a.push(v);a.sort((a,b)=>b.score-a.score);next.set(key,a.slice(0,2))}
+  }
+  if(!next.size)throw Error('row overlap frames '+i+'-'+(i+1)+': no reliable row overlap');states=next;cache[i-1].clear()
  }
- const finals=[...states.values()].flat().filter(v=>v.end===N-1).sort((a,b)=>b.score-a.score);
- if(!finals.length)throw Error('incomplete row coverage');if(finals.length>1&&finals[0].score-finals[1].score<.12)throw Error('ambiguous row overlap');
- const win=finals[0];return {phases,starts:win.starts,alignments:win.path.map(e=>({method:'local-grid-global-coverage',matchedRows:e.matchedRows,scoreSum:e.quality,advance:e.advance,columnEvidence:e.evidence})),full}
+ const finals=[...states.values()].flat().filter(v=>v.end===N-1).sort((a,b)=>b.score-a.score);if(!finals.length)throw Error('incomplete row coverage');
+ const win=finals[0];if(finals.some((v,i)=>i&&win.score-v.score<.12&&(v.starts.some((x,j)=>x!==win.starts[j])||v.choices.some((x,j)=>Math.abs(options[j][x].y-options[j][win.choices[j]].y)>6))))throw Error('ambiguous row overlap');
+ return {phases:win.choices.map((x,i)=>options[i][x]),starts:win.starts,alignments:win.path.map(e=>({method:'local-grid-global-coverage',matchedRows:e.matchedRows,scoreSum:e.quality,advance:e.advance,columnEvidence:e.evidence})),full:win.choices.map((x,i)=>full[i][x])}
 }
-root.NuvellRecognitionGrid=Object.freeze({viewport,localPhase,plan});
+function diagnose(images,g){return images.map(im=>{const top=viewport(im,g),candidates=phaseCandidates(im,g,top);return {top,candidates,scroll:scrollPosition(im)}})}
+function plan(images,g,count,occlusions){
+ const diagnostics=diagnose(images,g),original=images.map((_,i)=>i),sorted=[...original].sort((a,b)=>diagnostics[a].scroll-diagnostics[b].scroll),canSort=diagnostics.every(d=>d.scroll!==null)&&sorted.every((v,i)=>!i||diagnostics[v].scroll-diagnostics[sorted[i-1]].scroll>8);
+ if(images.length===1&&!diagnostics[0].candidates[0]?.strong)throw Error('row phase frame 1: weak or ambiguous row phase');
+ let failure;for(const order of [original,...(canSort&&sorted.some((v,i)=>v!==i)?[sorted]:[])]){
+  const ordered=order.map(i=>images[i]),occ=order.map(i=>occlusions[i]),options=order.map(i=>diagnostics[i].candidates);
+  if(options.some(a=>!a.length)){failure=Error('row phase frame '+(order[options.findIndex(a=>!a.length)]+1)+': no grid evidence');continue}
+  for(const mode of ['primary','multiple']){
+   if(mode==='primary'&&options.some(a=>!a[0].strong))continue;
+   try{const p=candidatePlan(ordered,g,count,occ,mode==='primary'?options.map(a=>a.slice(0,1)):options);return {...p,frameOrder:order,phaseStrategy:mode,diagnostics}}catch(e){failure=e}
+  }
+ }
+ throw failure??Error('no reliable grid layout')
+}
+root.NuvellRecognitionGrid=Object.freeze({viewport,localPhase,phaseCandidates,scrollPosition,diagnose,plan});
 })(globalThis);
 /* Port of recognition_rows.py: physical five-column slots, not identity dedup. */
 (function(root){'use strict';
@@ -263,10 +285,11 @@ function select(cv,images,g,count,occlusions){
   const p=root.NuvellRecognitionGrid.plan(images,g,count,occlusions),rows=new Map(),rowCount=Math.ceil(count/5);
   for(let i=0;i<images.length;i++)for(const k of p.full[i]){
    const row=p.starts[i]+k;if(row<0||row>=rowCount)continue;
-   if(!rows.has(row))rows.set(row,[]);rows.get(row).push([i,round(p.phases[i].y+k*g.pitch)])
+   if(!rows.has(row))rows.set(row,[]);rows.get(row).push([p.frameOrder[i],round(p.phases[i].y+k*g.pitch)])
   }
   if(rows.size!==rowCount)throw Error('incomplete row coverage');
-  return collect(cv,images,g,count,occlusions,rows,p.alignments,p.phases,'local-grid-global-coverage');
+  const phases=Array(images.length);p.frameOrder.forEach((n,i)=>phases[n]=p.phases[i]);
+  return {...collect(cv,images,g,count,occlusions,rows,p.alignments,phases,'local-grid-global-coverage'),frameOrder:p.frameOrder,phaseStrategy:p.phaseStrategy};
  }
  const auto=g.first_y==null,phases=auto?images.map((im,i)=>{try{return phase(cv,im,g)}catch(e){if(i===0||!['weak or ambiguous row phase','insufficient visible rows for automatic phase'].includes(e.message))throw Error('row phase frame '+(i+1)+': '+e.message);return null}}):[],alignments=[],rows=new Map(),rowCount=Math.ceil(count/5);
  let offset=auto?phases[0].y:g.first_y;

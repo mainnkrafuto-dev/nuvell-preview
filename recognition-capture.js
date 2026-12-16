@@ -3,6 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
+const build='grid-recovery-1';let failureLog=null;
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
@@ -11,7 +12,7 @@ function controls(){
  $('cancel').disabled=!busy;$('files').disabled=busy;$('count').disabled=busy;
  for(const b of $('frames').querySelectorAll('button'))b.disabled=busy;
 }
-function clearReview(){nameObserver?.disconnect();plan=null;report=null;reviewImages=[];reviewReferences={};confirmedOpen=true;$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
+function clearReview(){failureLog=null;$('layout-log').hidden=true;nameObserver?.disconnect();plan=null;report=null;reviewImages=[];reviewReferences={};confirmedOpen=true;$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
 function releaseFrames(){for(const f of frames)URL.revokeObjectURL(f.url);frames=[];selected=-1;drag=-1;read=null}
 function move(from,to){if(busy||from===to||!frames[from]||!frames[to])return;[frames[from],frames[to]]=[frames[to],frames[from]];selected=-1;if(read)read={...read,readings:frames.map(f=>f.reading)};clearReview();drawFrames()}
 function drawFrames(){
@@ -53,9 +54,20 @@ function labelPixels(im){
  }
  canvas.width=canvas.height=1;return out;
 }
-async function decode(f){
+function nativeRGB(im){
+ const W=707,H=1536,w=im.naturalWidth,h=im.naturalHeight,sx=w/W,sy=h/H,out=new Uint8Array(W*H*3),c=el('canvas');c.width=w;
+ const weights=Array.from({length:W},(_,x)=>{const l=x*sx,r=(x+1)*sx,a=[];for(let i=Math.floor(l);i<Math.ceil(r)&&i<w;i++)a.push([i,Math.min(r,i+1)-Math.max(l,i)]);return a});
+ try{for(let y0=0;y0<H;y0+=64){
+  const end=Math.min(H,y0+64),top=Math.floor(y0*sy),bottom=Math.min(h,Math.ceil(end*sy));c.height=bottom-top;
+  const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(im,0,top,w,bottom-top,0,0,w,bottom-top);
+  const data=ctx.getImageData(0,0,w,bottom-top).data;
+  for(let y=y0;y<end;y++){const t=y*sy,b=(y+1)*sy;for(let x=0;x<W;x++){let a=0,g=0,z=0,weight=0;for(let j=Math.floor(t);j<Math.ceil(b)&&j<h;j++){const wy=Math.min(b,j+1)-Math.max(t,j);for(const [i,wx] of weights[x]){const q=((j-top)*w+i)*4,k=wx*wy;a+=data[q]*k;g+=data[q+1]*k;z+=data[q+2]*k;weight+=k}}const k=(y*W+x)*3;out[k]=Math.round(a/weight);out[k+1]=Math.round(g/weight);out[k+2]=Math.round(z/weight)}}
+ }}finally{c.width=c.height=1}return out
+}
+async function decode(f,native=false){
  const im=new Image();im.src=f.url;await im.decode();const {naturalWidth:w,naturalHeight:h}=im;
  if(!w||!h||w*h>20000000||Math.abs(w/h-707/1536)>.006)throw Error('未対応のスクショ比率：'+f.file.name);
+ if(native)return {width:707,height:1536,rgb:nativeRGB(im),labelRgb:labelPixels(im)};
  const c=el('canvas');c.width=707;c.height=1536;const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx)throw Error('画像を読み込めません');
  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(im,0,0,c.width,c.height);
  const d=ctx.getImageData(0,0,c.width,c.height).data,rgb=new Uint8Array(c.width*c.height*3);
@@ -191,22 +203,34 @@ $('run').onclick=async()=>{
   if(!Number.isInteger(count)||count<1||count>2000||read.status==='conflict'||read.readings.some(r=>r&&r.count!==count))throw Error('総個体数を確認してください');
   status('認識データを確認中');const m=await manifest(controller.signal);if(token!==generation)return;
   const images=[];for(let i=0;i<frames.length;i++){const f=frames[i];if(!f.image?.rgb?.byteLength){status('画像を読み込み中 '+(i+1)+' / '+frames.length);f.image=await decode(f)}if(token!==generation)return;images.push({width:707,height:1536,rgb:f.image.rgb})}
-  worker=new Worker('recognition-worker.js');
-  worker.onerror=e=>{if(token!==generation)return;$('error').textContent=e.message||'認識処理でエラー';status('認識停止');finish()};
-  worker.onmessage=({data:r})=>{if(token!==generation||r.id!==token)return;
+  let retries=0;const attempts=[];
+  const onError=e=>{if(token!==generation)return;$('error').textContent=e.message||'認識処理でエラー';status('認識停止');finish()};
+  const onMessage=async({data:r})=>{if(token!==generation||r.id!==token)return;
    if(r.type==='progress'){progress(r);return}
    if(r.type==='error'){
+    if(Array.isArray(r.retryImages)){
+     attempts.push({mode:retries?'native-strips':'canvas-scale',message:r.message,layout:r.layoutDiagnostics??null});
+     if(retries===0){
+      retries++;worker?.terminate();worker=null;
+      try{status('画像の読み込み方式を切り替えて再確認中');progressValue=null;
+       const retry=[];for(let i=0;i<frames.length;i++){if(token!==generation)return;const f=frames[i];f.image=await decode(f,true);if(token!==generation)return;retry.push({width:707,height:1536,rgb:f.image.rgb})}
+       launch(retry);return
+      }catch(e){if(token!==generation)return;attempts.push({mode:'native-strips',message:String(e.message||e)})}
+     }
+     failureLog={build,attempts,images:frames.map(f=>({bytes:f.file.size,type:f.file.type})),count};$('layout-log').hidden=false;
+    }
     if(Array.isArray(r.retryImages)&&r.retryImages.length===frames.length&&r.retryImages.every(q=>q instanceof Uint8Array&&q.length===707*1536*3))frames.forEach((f,i)=>{f.image={width:707,height:1536,rgb:r.retryImages[i]}});
     const overlap=r.message.match(/^row overlap frames (\d+)-(\d+): (.*)$/);
     $('error').textContent=(overlap?(overlap[1]+'枚目と'+overlap[2]+'枚目：'+(overlap[3]==='ambiguous row overlap'?'重複位置が複数見つかりました。':'重複位置を確定できませんでした。画像の順序・重複を確認してください。')):null)||(r.message.startsWith('row phase frame ')?'キャラクターの行を判別できませんでした（'+r.message.split(' ')[3]+'枚目）。':null)||({'incomplete row coverage':'画像が足りないか、総個体数が違います。先頭・末尾まで確認してください。','no full-row overlap':'隣り合う画像に同じ横一列がありません。画像の順序を確認してください。','ambiguous row overlap':'画像の重複位置が不明です。順序を確認してください。','weak or ambiguous row phase':'キャラクターの行を判別できませんでした。'})[r.message]||r.message;status('認識停止');finish();return}
    if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);reviewImages=Array.isArray(r.reviewImages)&&r.reviewImages.length===count?r.reviewImages:[];reviewReferences=r.reviewReferences&&typeof r.reviewReferences==='object'?r.reviewReferences:{};report={...r.report,countEvidence:read,clientElapsedMs:performance.now()-started};$('review').hidden=false;render();endProgress(true);status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒');$('review').scrollIntoView({behavior:'smooth',block:'start'})}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
   };
-  status('認識を開始');
-  worker.postMessage({id:token,type:'run-screenshots',reviewImages:true,revision:m.contentRevision,count,strategy:'attribute-first',geometry,occlusions:frames.map(f=>[reader.occlusion(f.reading)]),images},images.map(im=>im.rgb.buffer));for(const f of frames)f.image=null;
+  function launch(batch){worker=new Worker('recognition-worker.js?v='+build);worker.onerror=onError;worker.onmessage=onMessage;worker.postMessage({id:token,type:'run-screenshots',reviewImages:true,revision:m.contentRevision,count,strategy:'attribute-first',geometry,occlusions:frames.map(f=>[reader.occlusion(f.reading)]),images:batch},batch.map(im=>im.rgb.buffer));for(const f of frames)f.image=null}
+  status('認識を開始');launch(images);
  }catch(e){if(token===generation){$('error').textContent=e.message;status('認識停止');finish()}}
 };
 
 $('preview').onclick=()=>{if(!plan)return;const s=api.summary(plan);if(!s.canProceed)return;$('output').textContent=Object.entries(s.counts).map(([n,c])=>name(n)+' × '+c).join('\n');$('output').hidden=false};
+$('layout-log').onclick=()=>{if(!failureLog)return;const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(failureLog,null,2)],{type:'application/json'}));a.href=url;a.download='nuvell-layout-log.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('export').onclick=()=>{if(!report)return;const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'}));a.href=url;a.download='nuvell-recognition-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 controls();
 })();

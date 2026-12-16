@@ -42,7 +42,8 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  const wide=await checkWrap();assert.ok(wide.measured<=wide.width);
  await page.setViewportSize({width:390,height:844});
  await page.locator('#preview').click();assert.equal(await page.locator('#output').textContent(),'武なる炎の天下五剣 鬼丸国網 × 2');assert.deepEqual(writes,[]);
- await page.locator('#count').fill('4');await page.evaluate(()=>window.failNext=true);await page.locator('#run').click();await page.waitForFunction(()=>document.getElementById('error').textContent.includes('1枚目と2枚目'));await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});
+ await page.locator('#count').fill('4');await page.evaluate(()=>window.failNext=true);await page.locator('#run').click();await page.waitForFunction(()=>window.captureCalls.length>=3);await page.locator('#review').waitFor({state:'visible'});
+ assert.equal(await page.locator('#layout-log').isVisible(),false);
  assert.equal(await page.locator('#stats').textContent(),'全 4 体 / 確定 2 / 進化先選択 1 / 要認識確認 1');
  assert.equal(await page.locator('.pending-group .result-card').count(),2);
  assert.equal(await page.locator('.pending-group canvas.reference-thumb').count(),4);

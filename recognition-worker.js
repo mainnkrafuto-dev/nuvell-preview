@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js','recognition-staged.js','recognition-rows.js');
+importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js','recognition-staged.js','recognition-rows.js?v=grid-recovery-1');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -56,7 +56,7 @@ self.onmessage=async({data:m})=>{
     const frames=m.images.map(im=>({width:im.width,height:im.height,rgb:new Uint8Array(im.rgb)}));
     let r;
     try{r=NuvellRecognitionRows.select(cv,frames,m.geometry,m.count,m.occlusions)}
-    catch(e){const images=m.images.map(im=>im.rgb);self.postMessage({id,type:'error',message:String(e.message||e),retryImages:images},images.map(q=>q.buffer));return}
+    catch(e){const images=m.images.map(im=>im.rgb);let diagnostics=null;try{diagnostics=NuvellRecognitionGrid.diagnose(frames,m.geometry)}catch(_){}self.postMessage({id,type:'error',message:String(e.message||e),retryImages:images,layoutDiagnostics:diagnostics},images.map(q=>q.buffer));return}
     ({crops,observations}=r);
     const {crops:discard,observations:discard2,...meta}=r;capture=meta;
    }else{
