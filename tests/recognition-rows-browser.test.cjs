@@ -21,5 +21,12 @@ require('../recognition-rows.js');
  assert.equal(first.offset,-30);assert.equal(first.matchedRows,2);
  for(let i=0;i<10;i++)assert.deepEqual(NuvellRecognitionRows.phaseOverlap(a,b,0,g,15,0),first);
  assert.throws(()=>NuvellRecognitionRows.phaseOverlap(a,{...b,rgb:new Uint8Array(b.rgb.length)},0,g,15,0),/overlap/);
+ const corrupted={...b,rgb:Uint8Array.from(b.rgb)};
+ // One column is unrecognizable even though the other four match.
+ for(let y=0;y<height;y++)for(let x=130;x<155;x++)for(let c=0;c<3;c++)corrupted.rgb[(y*width+x)*3+c]=rand();
+ const recovered=NuvellRecognitionRows.robustOverlap(a,corrupted,0,g,15,0);
+ assert.equal(recovered.offset,-30);assert.equal(recovered.matchedRows,2);assert.equal(recovered.matchedColumns,4);
+ for(let i=0;i<10;i++)assert.deepEqual(NuvellRecognitionRows.robustOverlap(a,corrupted,0,g,15,0),recovered);
+ assert.throws(()=>NuvellRecognitionRows.robustOverlap(a,{...b,rgb:new Uint8Array(b.rgb.length)},0,g,15,0),/overlap/);
  console.log('Row alignment Python/WASM parity:',r.crops.length,'physical slots,',r.observationCount,'observations,',r.held.length,'held');
 })().catch(e=>{console.error(e);process.exitCode=1});
