@@ -15,7 +15,7 @@ function weights(start,end,size){
  const scale=(end-start)/size,support=Math.max(1,scale),out=[];
  for(let i=0;i<size;i++){const center=start+(i+.5)*scale;let sum=0;const a=[];
   for(let j=Math.max(start,Math.floor(center-support+.5));j<Math.min(end,Math.floor(center+support+.5));j++){const v=Math.max(0,1-Math.abs(j+.5-center)/support);if(v){a.push([j,v]);sum+=v}}
-  out.push(a.map(([j,v])=>[j,v/sum]));
+  out.push({indices:Int32Array.from(a,p=>p[0]*3),coefficients:Float64Array.from(a,p=>p[1]/sum)});
  }return out;
 }
 // Geometry-only coefficients: independent of the player image. Bounded per worker.
@@ -32,10 +32,10 @@ function resizeCrop(rgb,width,height,rect,horizontal=null){
  const {wx,wy}=plan,out=new Uint8Array(432),keyX=x0+':'+x1;
  let h=horizontal?.get(keyX);
  if(!h){const start=horizontal?0:y0,end=horizontal?height:y1,tmp=new Uint8Array((end-start)*36);
-  for(let y=start;y<end;y++)for(let x=0;x<12;x++){let r=0,g=0,b=0;for(const [j,a] of wx[x]){const k=(y*width+j)*3;r+=rgb[k]*a;g+=rgb[k+1]*a;b+=rgb[k+2]*a}const k=(y-start)*36+x*3;tmp[k]=Math.round(r);tmp[k+1]=Math.round(g);tmp[k+2]=Math.round(b)}
+  for(let y=start;y<end;y++){const row=y*width*3,target=(y-start)*36;for(let x=0;x<12;x++){const {indices,coefficients}=wx[x];let r=0,g=0,b=0;for(let j=0;j<indices.length;j++){const k=row+indices[j],a=coefficients[j];r+=rgb[k]*a;g+=rgb[k+1]*a;b+=rgb[k+2]*a}const k=target+x*3;tmp[k]=Math.round(r);tmp[k+1]=Math.round(g);tmp[k+2]=Math.round(b)}}
   h={start,tmp};if(horizontal){horizontal.set(keyX,h);if(metrics)metrics.horizontalBuilds++}
  }else if(metrics)metrics.horizontalHits++;
- for(let y=0;y<12;y++)for(let x=0;x<36;x+=3){let r=0,g=0,b=0;for(const [j,a] of wy[y]){const k=(j-h.start)*36+x;r+=h.tmp[k]*a;g+=h.tmp[k+1]*a;b+=h.tmp[k+2]*a}const k=y*36+x;out[k]=Math.round(r);out[k+1]=Math.round(g);out[k+2]=Math.round(b)}
+ for(let y=0;y<12;y++){const {indices,coefficients}=wy[y];for(let x=0;x<36;x+=3){let r=0,g=0,b=0;for(let j=0;j<indices.length;j++){const k=indices[j]*12-h.start*36+x,a=coefficients[j];r+=h.tmp[k]*a;g+=h.tmp[k+1]*a;b+=h.tmp[k+2]*a}const k=y*36+x;out[k]=Math.round(r);out[k+1]=Math.round(g);out[k+2]=Math.round(b)}}
  return out;
 }
 function vector(data,mask){
