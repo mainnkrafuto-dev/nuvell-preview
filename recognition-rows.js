@@ -77,9 +77,9 @@ function candidatePlan(images,g,count,occlusions,options){
  const win=finals[0];if(finals.some((v,i)=>i&&win.score-v.score<.12&&(v.starts.some((x,j)=>x!==win.starts[j])||v.choices.some((x,j)=>Math.abs(options[j][x].y-options[j][win.choices[j]].y)>6))))throw Error('ambiguous row overlap');
  return {phases:win.choices.map((x,i)=>options[i][x]),starts:win.starts,alignments:win.path.map(e=>({method:'local-grid-global-coverage',matchedRows:e.matchedRows,scoreSum:e.quality,advance:e.advance,columnEvidence:e.evidence})),full:win.choices.map((x,i)=>full[i][x])}
 }
-function diagnose(images,g){return images.map(im=>{const top=viewport(im,g),candidates=phaseCandidates(im,g,top);return {top,candidates,scroll:scrollPosition(im)}})}
-function plan(images,g,count,occlusions){
- const diagnostics=diagnose(images,g),original=images.map((_,i)=>i),sorted=[...original].sort((a,b)=>diagnostics[a].scroll-diagnostics[b].scroll),canSort=diagnostics.every(d=>d.scroll!==null)&&sorted.every((v,i)=>!i||diagnostics[v].scroll-diagnostics[sorted[i-1]].scroll>8);
+function diagnose(images,g,onFrame=()=>{}){return images.map((im,i)=>{const top=viewport(im,g),candidates=phaseCandidates(im,g,top),result={top,candidates,scroll:scrollPosition(im)};onFrame(i);return result})}
+function plan(images,g,count,occlusions,onFrame=()=>{}){
+ const diagnostics=diagnose(images,g,onFrame),original=images.map((_,i)=>i),sorted=[...original].sort((a,b)=>diagnostics[a].scroll-diagnostics[b].scroll),canSort=diagnostics.every(d=>d.scroll!==null)&&sorted.every((v,i)=>!i||diagnostics[v].scroll-diagnostics[sorted[i-1]].scroll>8);
  if(images.length===1&&!diagnostics[0].candidates[0]?.strong)throw Error('row phase frame 1: weak or ambiguous row phase');
  let failure;for(const order of [original,...(canSort&&sorted.some((v,i)=>v!==i)?[sorted]:[])]){
   const ordered=order.map(i=>images[i]),occ=order.map(i=>occlusions[i]),options=order.map(i=>diagnostics[i].candidates);
@@ -278,11 +278,11 @@ function crop(cv,im,x,y,s){
  const src=cv.matFromArray(s,s,cv.CV_8UC3,rgb),dst=new cv.Mat();
  try{cv.resize(src,dst,new cv.Size(106,106),0,0,cv.INTER_AREA);return Uint8Array.from(dst.data)}finally{dst.delete();src.delete()}
 }
-function select(cv,images,g,count,occlusions){
+function select(cv,images,g,count,occlusions,onFrame=()=>{}){
  check(images,g,count,occlusions);
  const useLocal=g.first_y==null&&images[0].width===707&&images[0].height===1536&&g.icon_size===106&&g.top===442&&g.bottom===1361&&g.xs.join(',')==='40,168,296,424,552'&&Math.abs(g.pitch-125.9)<.01;
  if(useLocal){
-  const p=root.NuvellRecognitionGrid.plan(images,g,count,occlusions),rows=new Map(),rowCount=Math.ceil(count/5);
+  const p=root.NuvellRecognitionGrid.plan(images,g,count,occlusions,onFrame),rows=new Map(),rowCount=Math.ceil(count/5);
   for(let i=0;i<images.length;i++)for(const k of p.full[i]){
    const row=p.starts[i]+k;if(row<0||row>=rowCount)continue;
    if(!rows.has(row))rows.set(row,[]);rows.get(row).push([p.frameOrder[i],round(p.phases[i].y+k*g.pitch)])

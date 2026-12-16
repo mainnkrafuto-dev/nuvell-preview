@@ -58,6 +58,9 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  await page.locator('#files').setInputFiles(Array.from({length:6},(_,i)=>({name:i+'.png',mimeType:'image/png',buffer:png()})));
  await page.locator('#count').waitFor({state:'visible'});await page.waitForFunction(()=>!document.getElementById('files').disabled);
  const coverage=()=>page.locator('#frames').evaluate(list=>{const v=list.getBoundingClientRect();return [...list.children].map(e=>{const b=e.getBoundingClientRect();return Math.max(0,Math.min(v.right,b.right)-Math.max(v.left,b.left))/b.width})});
+ const original=await page.locator('#frames img').evaluateAll(xs=>xs.map(x=>x.src));
+ const a=await page.locator('.drag-handle').nth(0).boundingBox(),b=await page.locator('.drag-handle').nth(2).boundingBox();await page.mouse.move(a.x+a.width/2,a.y+a.height/2);await page.mouse.down();await page.mouse.move(b.x+b.width/2+8,b.y+b.height/2,{steps:12});await page.waitForFunction(src=>document.querySelectorAll('#frames img')[2].src===src,original[0]);await page.mouse.up();await page.waitForTimeout(220);assert.deepEqual(await page.locator('#frames img').evaluateAll(xs=>xs.map(x=>x.src)),[original[1],original[2],original[0],...original.slice(3)]);
+ await page.locator('#frames').evaluate(e=>e.scrollTo({left:0,behavior:'instant'}));
  const first=await coverage();assert.ok(first.slice(0,3).every(x=>x>.99)&&first[3]>.05&&first[3]<.4&&first[4]===0,JSON.stringify(first));
  await page.locator('#frames').evaluate(list=>{const c=list.children[2],v=list.getBoundingClientRect(),b=c.getBoundingClientRect();list.scrollLeft+=b.left+b.width/2-v.left-v.width/2});
  await page.waitForFunction(()=>{const l=document.getElementById('frames'),r=l.getBoundingClientRect(),b=l.children[2].getBoundingClientRect();return Math.abs(b.left+b.width/2-r.left-r.width/2)<2});

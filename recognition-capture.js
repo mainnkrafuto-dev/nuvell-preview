@@ -3,13 +3,13 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='frame-motion-1';let failureLog=null;
+const build='frame-motion-2';let failureLog=null;
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
  const manual=$('count-wrap').hidden?null:Number($('count').value);
- $('run').disabled=busy||!frames.length||!read||read.status==='conflict'||(read.count===null&&(!Number.isInteger(manual)||manual<1||manual>2000));
- $('cancel').disabled=!busy;$('files').disabled=busy;$('count').disabled=busy;
+ $('run').disabled=busy||!!dragging||!frames.length||!read||read.status==='conflict'||(read.count===null&&(!Number.isInteger(manual)||manual<1||manual>2000));
+ $('cancel').disabled=!busy;$('files').disabled=busy||!!dragging;$('count').disabled=busy;
  for(const b of $('frames').querySelectorAll('button'))b.disabled=busy;
 }
 function clearReview(){resetFrameMeter();failureLog=null;$('layout-log').hidden=true;nameObserver?.disconnect();plan=null;report=null;reviewImages=[];reviewReferences={};confirmedOpen=true;$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
@@ -21,6 +21,7 @@ function insertFrame(from,to){if(from===to||!frames[from]||to<0||to>=frames.leng
 function animateCards(before,except){if(reduced())return;for(const f of frames){if(f===except)continue;const card=cards.get(f),old=before.get(f);if(!card||old===undefined)continue;const dx=old-card.getBoundingClientRect().left;if(Math.abs(dx)>1){card.getAnimations().forEach(a=>a.cancel());card.animate([{transform:'translateX('+dx+'px)'},{transform:'translateX(0)'}],{duration:190,easing:'cubic-bezier(.2,.8,.2,1)'})}}}
 function drawFrames(animated=false){
  const left=list.scrollLeft,before=new Map(frames.filter(f=>cards.has(f)).map(f=>[f,cards.get(f).getBoundingClientRect().left]));
+ if(animated)for(const f of frames)cards.get(f)?.getAnimations().forEach(a=>a.cancel());
  const keep=new Set();
  frames.forEach((f,i)=>{
   let card=cards.get(f);
@@ -43,12 +44,12 @@ function drawFrames(animated=false){
  $('frame-hint').textContent=frames.length?'横にスクロール · 下の持ち手をドラッグして並び替え · 画像タップで拡大':'';controls()
 }
 function centerFrame(f){const card=cards.get(f);if(!card)return;const a=list.getBoundingClientRect(),b=card.getBoundingClientRect();list.scrollTo({left:list.scrollLeft+b.left+b.width/2-a.left-a.width/2,behavior:reduced()?'instant':'smooth'})}
-function beginDrag(e,f){if(busy||dragging||e.button!==0)return;e.preventDefault();clearReview();const card=cards.get(f);dragging={f,id:e.pointerId,x:e.clientX,origin:e.clientX-card.getBoundingClientRect().left};list.classList.add('dragging');card.classList.add('held');list.setPointerCapture(e.pointerId);dragTick()}
+function beginDrag(e,f){if(busy||dragging||e.button!==0)return;e.preventDefault();clearReview();const card=cards.get(f);card.getAnimations().forEach(a=>a.cancel());dragging={f,id:e.pointerId,x:e.clientX,origin:e.clientX-card.getBoundingClientRect().left};list.classList.add('dragging');card.classList.add('held');list.setPointerCapture(e.pointerId);controls();dragTick()}
 function dragTick(){
  if(!dragging)return;const d=dragging,a=list.getBoundingClientRect();const edge=30,dx=d.x<a.left+edge?-Math.min(12,(a.left+edge-d.x)/3):d.x>a.right-edge?Math.min(12,(d.x-a.right+edge)/3):0;if(dx)list.scrollLeft+=dx;
  const i=frames.indexOf(d.f),card=cards.get(d.f);card.style.transform='';let to=i;
  const mid=d.x-d.origin+card.offsetWidth/2;
- for(let j=0;j<frames.length;j++){if(j===i)continue;const other=cards.get(frames[j]),x=list.getBoundingClientRect().left+other.offsetLeft-list.offsetLeft-list.scrollLeft+other.offsetWidth/2;if(j<i&&mid<x){to=j;break}if(j>i&&mid>x)to=j}
+ for(let j=0;j<frames.length;j++){if(j===i)continue;const other=cards.get(frames[j]),x=list.getBoundingClientRect().left+other.offsetLeft-list.scrollLeft+other.offsetWidth/2;if(j<i&&mid<x){to=j;break}if(j>i&&mid>x)to=j}
  if(to!==i)insertFrame(i,to);
  card.style.transform='translateX('+(d.x-d.origin-card.getBoundingClientRect().left)+'px) scale(1.025)';
  dragRAF=requestAnimationFrame(dragTick)
@@ -120,7 +121,7 @@ function countPreview(){
 }
 async function prepareImages(token){
  for(let i=0;i<frames.length;i++){const f=frames[i];status('画像を確認中 '+(i+1)+' / '+frames.length);preparationMeter(i,false);const image=f.image?.rgb?.byteLength&&f.image.labelRgb?f.image:await decode(f);if(token!==generation)return false;f.image=image;preparationMeter(i,true)}
- resetFrameMeter();read=reader.batch(frames.map(f=>f.image));frames.forEach((f,i)=>f.reading=read.readings[i]);
+ resetFrameMeter();list.scrollTo({left:0,behavior:'instant'});read=reader.batch(frames.map(f=>f.image));frames.forEach((f,i)=>f.reading=read.readings[i]);
  $('count-wrap').hidden=read.status==='conflict'||read.count!==null;
  $('count').value=read.count??'';
  $('count-status').textContent=read.status==='conflict'?'画像ごとに表示個体数が違います。画像を選び直してください。':read.count!==null?frames.length+'枚 / '+read.count+'体':'表示個体数を読み取れませんでした。下の画像を見て入力してください。';
@@ -245,7 +246,7 @@ $('run').onclick=async()=>{
   const onError=e=>{if(token!==generation)return;$('error').textContent=e.message||'認識処理でエラー';status('認識停止');finish()};
   const onMessage=async({data:r})=>{if(token!==generation||r.id!==token)return;
    if(r.type==='layout'){const order=r.frameOrder;if(Array.isArray(order)&&order.length===inputFrames.length&&new Set(order).size===order.length&&order.every(i=>Number.isInteger(i)&&i>=0&&i<inputFrames.length)){frames=order.map(i=>inputFrames[i]);syncRead();drawFrames(true)}return}
-   if(r.type==='progress'){progress(r);if(r.frameProgress){const p=r.frameProgress;frameProgress(p.key,p.done,p.total,p.active,inputFrames)}return}
+   if(r.type==='progress'){progress(r);if(r.frameProgress){const p=r.frameProgress;frameProgress(p.key,p.done,p.total,p.active,inputFrames)}else if(r.phase==='fallback'||r.phase==='review-images')resetFrameMeter();return}
    if(r.type==='error'){
     if(Array.isArray(r.retryImages)){
      attempts.push({mode:retries?'native-strips':'canvas-scale',message:r.message,layout:r.layoutDiagnostics??null});

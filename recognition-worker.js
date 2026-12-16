@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js','recognition-staged.js','recognition-rows.js?v=frame-motion-1');
+importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js?v=frame-motion-2','recognition-staged.js?v=frame-motion-2','recognition-rows.js?v=frame-motion-2');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -55,7 +55,7 @@ self.onmessage=async({data:m})=>{
     self.postMessage({id,type:'progress',phase:'row-alignment'});
     const frames=m.images.map(im=>({width:im.width,height:im.height,rgb:im.rgb instanceof Uint8Array?im.rgb:new Uint8Array(im.rgb)}));
     let r;
-    try{r=NuvellRecognitionRows.select(cv,frames,m.geometry,m.count,m.occlusions)}
+    try{r=NuvellRecognitionRows.select(cv,frames,m.geometry,m.count,m.occlusions,i=>{const n=frames.length;self.postMessage({id,type:'progress',phase:'row-alignment',done:i+1,total:n,frameProgress:{key:'row-grid',done:Array.from({length:n},(_,j)=>j<=i?1:0),total:Array(n).fill(1),active:i+1<n?i+1:null}})})}
     catch(e){const images=m.images.map(im=>im.rgb);let diagnostics=null;try{diagnostics=NuvellRecognitionGrid.diagnose(frames,m.geometry)}catch(_){}self.postMessage({id,type:'error',message:String(e.message||e),retryImages:images,layoutDiagnostics:diagnostics},images.map(q=>q.buffer));return}
     ({crops,observations}=r);
     const {crops:discard,observations:discard2,...meta}=r;capture=meta;
