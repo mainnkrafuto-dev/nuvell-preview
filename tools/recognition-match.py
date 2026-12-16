@@ -134,6 +134,67 @@ def verify_weak_image(q,ref,scale_band=None):
         best=max(best,.35*central+.45*hc+.2*fc-.12*fd/75)
     return float(best)
 
+def local_detail_evidence(q,ref):
+    """Inspect the worst visible tiles at the existing best alignment.
+    No reference to the correct label or to an omitted competitor."""
+    score,a=tile_score(q,ref,return_alignment=True)
+    if a is None:return None
+    mx=(X+.5)*a['scaleX']+120*a['offsetX']-.5
+    my=(Y+.5)*a['scaleY']+120*a['offsetY']-.5
+    valid=(mx>=13)&(mx<107)&(my>=13)&(my<107)
+    aligned=cv2.remap(ref,mx.astype(np.float32),my.astype(np.float32),cv2.INTER_LINEAR)
+    details=[]
+    for tile in TILES:
+        m=tile&valid
+        if m.sum()<130:continue
+        c,d=correlation(q[m],aligned[m])
+        details.append((c,d))
+    if len(details)<8:return None
+    # Fixed robust local summaries; no learned cutoffs or cherry-picked regions.
+    cs=sorted(x[0] for x in details);ds=sorted((x[1] for x in details),reverse=True)
+    return {'tileCount':len(details),'worstCorr':float(cs[0]),'secondWorstCorr':float(cs[1]),'worstRms':float(ds[0]),'secondWorstRms':float(ds[1]),'tileScore':score}
+
+def fine_verify(q,ref):
+    """Shadow-only bounded anisotropic/subpixel refinement.
+    Use the original retry hypotheses as seeds, but choose geometry by
+    central patch NCC alone, then independently score held pixels."""
+    t=q[30:61,36:81];canvas=ref[8:-8,8:-8];hyp=[]
+    for scale in np.arange(.82,1.401,.04):
+        p=cv2.resize(t,None,fx=scale,fy=scale,interpolation=cv2.INTER_LINEAR)
+        h,w=p.shape[:2]
+        _,sc,_,(xx,yy)=cv2.minMaxLoc(cv2.matchTemplate(canvas,p,cv2.TM_CCOEFF_NORMED))
+        hyp.append((sc,xx,yy,w,h))
+    best=-2.
+    for _,xx,yy,w,h in sorted(hyp,reverse=True)[:2]:
+        sx=w/45;sy=h/31
+        base_x=xx+7.5+(.5-36)*sx;base_y=yy+7.5+(.5-30)*sy
+        # Preserve the central patch center under anisotropic scale changes.
+        # Only central NCC selects the transform; held pixels do not tune it.
+        winner=None
+        for dx,dy,ax,ay in product((-.5,0.,.5),(-.5,0.,.5),(-.02,0.,.02),(-.02,0.,.02)):
+            nx=sx+ax;ny=sy+ay
+            if not (.80<=nx<=1.42 and .80<=ny<=1.42):continue
+            ox=base_x+dx-58*ax;oy=base_y+dy-45*ay
+            px=(X[30:61,36:81]*nx+ox).astype(np.float32);py=(Y[30:61,36:81]*ny+oy).astype(np.float32)
+            if px.min()<8 or px.max()>=112 or py.min()<8 or py.max()>=112:continue
+            z=cv2.remap(ref,px,py,cv2.INTER_LINEAR)
+            # TM_CCOEFF_NORMED equivalent per-channel centering; no flattened
+            # RGB mean (the held-region scorer intentionally uses that).
+            aa=t.astype(np.float64).reshape(-1,3);bb=z.astype(np.float64).reshape(-1,3)
+            aa-=aa.mean(0);bb-=bb.mean(0)
+            den=np.sqrt(np.sum(aa*aa)*np.sum(bb*bb))
+            central=float(np.sum(aa*bb)/den) if den>1e-9 else 0.
+            if winner is None or central>winner[0]:winner=(central,nx,ny,ox,oy)
+        if winner is None:continue
+        central,nx,ny,ox,oy=winner
+        mx=(X*nx+ox).astype(np.float32);my=(Y*ny+oy).astype(np.float32)
+        valid=(mx>=13)&(mx<107)&(my>=13)&(my<107);hm=RETRY_HELD&valid;mm=RETRY_MASK&valid
+        if hm.sum()<500:continue
+        aligned=cv2.remap(ref,mx,my,cv2.INTER_LINEAR)
+        hc,_=correlation(q[hm],aligned[hm]);fc,fd=correlation(q[mm],aligned[mm])
+        best=max(best,.35*central+.45*hc+.2*fc-.12*fd/75)
+    return float(best)
+
 class Index:
     def __init__(self,root):
         self.root=Path(root)
@@ -401,7 +462,7 @@ class Index:
                 a,b=pair['dexNos'];ra,rb=(self.rows[self.by_dex[n]] for n in (a,b))
                 if ra['element']!=rb['element'] or ra['acquisition']!='gacha' or rb['acquisition']!='gacha':continue
                 pairs.append((kind,a,b))
-        stats={}
+        stats={};details=[];local_gates=((.50,65),(.60,55),(.70,45));
         for kind,a,b in pairs:
             for n,rival in ((a,b),(b,a)):
                 row=self.rows[self.by_dex[n]];element=row['element']
@@ -436,7 +497,17 @@ class Index:
                         m[prefix+('Correct' if passed and pred==n and not omitted else 'Wrong' if passed else 'Held')]+=1
                     m['changedIdentity']+=int(base[0]!=forced[0]);m['changedDecision']+=int(base[1]!=forced[1])
                     m['newWrong']+=int(forced[1] and (omitted or forced[0]!=n) and not (base[1] and (omitted or base[0]!=n)))
-        return {'kind':'source-derived-hard-negative-shadow','pairCount':len(pairs),'profiles':stats,'autoRegister':False}
+                    # Evaluate only the candidate the baseline would accept.
+                    # The omitted reference is never accessed by this gate.
+                    if base[1]:
+                        candidate=self.reference(self.rows[self.by_dex[base[0]]]);d=local_detail_evidence(q,candidate)
+                        correct=not omitted and base[0]==n
+                        details.append({'profile':label,'expectedDexNo':n,'candidateDexNo':base[0],'correct':correct,'detail':d})
+                        for c,rms in local_gates:
+                            g=m.setdefault('detailGates',{}).setdefault(f'{c:.2f}/{rms}',{'correct':0,'wrong':0,'held':0})
+                            passed=d is not None and d['secondWorstCorr']>=c and d['secondWorstRms']<=rms
+                            g['correct' if passed and correct else 'wrong' if passed else 'held']+=1
+        return {'kind':'source-derived-hard-negative-shadow','pairCount':len(pairs),'profiles':stats,'acceptedDetailEvidence':details,'autoRegister':False}
 
     def known_reference_audit(self,omit_correct=False,profile='center'):
         """Deterministic known-label image trials, not real BOX screenshots.
@@ -444,7 +515,7 @@ class Index:
         No ordering claims: this audit tests individual crops, not BOX extraction.
         """
         if profile not in ('center','device-scale-shadow'):raise ValueError('unknown audit profile')
-        trials=[];band_trials=[]
+        trials=[];band_trials=[];fine_trials=[]
         per_element=20 if profile=='center' else 5
         for element in ELEMENT_ORDER:
             gallery=self.attribute_indices(element)
@@ -482,6 +553,18 @@ class Index:
                     alt=[{**x,'precise':verify_weak_image(q,self.reference(self.rows[self.by_dex[x['dexNo']]]))} for x in verified]
                     item=apply_weak_image_retry(p,item,alt,((-1,0),(5,0)),element)
                 predicted=item['proposal']['dexNo'] if item['proposal'] else None
+                # Only on weak absolute image evidence, never rescue a
+                # different identity, a missing proposal, or ambiguous margin.
+                # Keep the complete original competitor pool on a possible pass.
+                if profile=='device-scale-shadow' and not item['passesExperimentalDoubleCheck'] and item['reasons']==['second_weak_image'] and predicted is not None and item['secondImageTop'] and item['secondImageTop']['dexNo']==predicted:
+                    target=self.reference(self.rows[self.by_dex[predicted]])
+                    target_score=fine_verify(q,target)
+                    recovered=False;compared=1;gap=None
+                    if target_score>=.85:
+                        competitors=[fine_verify(q,self.reference(self.rows[self.by_dex[x['dexNo']]])) for x in verified if x['dexNo']!=predicted]
+                        compared+=len(competitors);gap=target_score-max(competitors) if competitors else None
+                        recovered=gap is not None and gap>=.12
+                    fine_trials.append({'expectedDexNo':n,'candidateDexNo':predicted,'correct':not omit_correct and predicted==n,'targetScore':target_score,'margin':gap,'compared':compared,'recovered':recovered})
                 trials.append({'element':element,'expectedDexNo':n,'predictedDexNo':predicted,'retrieved':any(x['dexNo']==n for x in matches),'passed':item['passesExperimentalDoubleCheck'],'correct':predicted==n,'reasons':item['reasons']})
                 # Shadow restricted-scale experiment on the identical complete
                 # candidate pool. No runtime change or threshold override.
@@ -498,6 +581,7 @@ class Index:
         result={'kind':'source-derived-single-crop','correctReferenceOmitted':omit_correct,'tested':len(trials),'galleryCounts':{e:len(self.by_element[e]) for e in ELEMENT_ORDER},'correctPasses':sum(x['passed'] and x['correct'] for x in trials),'incorrectPasses':sum(x['passed'] and not x['correct'] for x in trials),'held':sum(not x['passed'] for x in trials),'trials':trials,'autoRegister':False}
         result['preferredBandAudit']={'kind':'source-derived-shadow','band':list(PREFERRED_BAND),'tested':len(band_trials),'correctReferenceOmitted':omit_correct,'correctPasses':sum(x['passed'] and x['correct'] for x in band_trials),'incorrectPasses':sum(x['passed'] and not x['correct'] for x in band_trials),'held':sum(not x['passed'] for x in band_trials),'changedIdentity':sum(x['predictedDexNo']!=x['fullPredictedDexNo'] for x in band_trials),'changedDecision':sum(x['passed']!=x['fullPassed'] for x in band_trials),'newIncorrectPasses':sum(x['passed'] and (omit_correct or not x['correct']) and not (x['fullPassed'] and (omit_correct or x['fullPredictedDexNo']!=x['expectedDexNo'])) for x in band_trials),'trials':band_trials,'autoRegister':False}
         result['profile']=profile;result['preferredBandAudit']['profile']=profile
+        if profile=='device-scale-shadow':result['fineAlignmentShadow']={'attempted':len(fine_trials),'correctRecovery':sum(x['recovered'] and x['correct'] for x in fine_trials),'wrongRecovery':sum(x['recovered'] and not x['correct'] for x in fine_trials),'trials':fine_trials}
         if not omit_correct and profile=='center':result['geometryAudit']=self.geometry_retrieval_audit()
         return result
 
