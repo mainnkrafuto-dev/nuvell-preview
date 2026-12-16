@@ -41,30 +41,33 @@ function read(im,threshold){
  const value=glyphs.reverse().map(x=>x.c).join('');
  if(!/^[0-9]{1,4}\/[0-9]{1,5}$/.test(value))return null;
  const [count,total]=value.split('/').map(Number);
- if(!Number.isInteger(count)||count<1||count>2000||total<count)return null;
- return {count,total,error:Math.max(...glyphs.map(g=>g.error)),margin:Math.min(...glyphs.map(g=>g.gap)),unverified:/[18]/.test(value),left:glyphs[0].start+X,right:runs.at(-1)[1]+X};
+ if(!Number.isInteger(count)||count<1||count>2000)return null;
+ const slash=glyphs.findIndex(g=>g.c==='/'),leftGlyphs=glyphs.slice(0,slash+1),rightGlyphs=glyphs.slice(slash+1);
+ return {count,total,error:Math.max(...leftGlyphs.map(g=>g.error)),margin:Math.min(...leftGlyphs.map(g=>g.gap)),unverified:leftGlyphs.some(g=>/[18]/.test(g.c)),totalError:Math.max(...rightGlyphs.map(g=>g.error)),totalMargin:Math.min(...rightGlyphs.map(g=>g.gap)),totalUnverified:rightGlyphs.some(g=>/[18]/.test(g.c)),left:glyphs[0].start+X,right:runs.at(-1)[1]+X};
 }
 function detectOne(im){
  const a=read(im,180),b=read(im,200);
- if(!a||!b||a.count!==b.count||a.total!==b.total||a.unverified||b.unverified||a.error>.15||a.margin<.045||b.error>.23)return null;
- return {count:a.count,total:a.total,error:a.error,margin:a.margin,occlusion:[Math.max(0,Math.min(a.left,b.left)-18),1290,Math.min(707,Math.max(a.right,b.right)+14),1337]};
+ if(!a||!b||a.count!==b.count||a.unverified||b.unverified||a.error>.15||a.margin<.045||b.error>.23)return null;
+ const total=a.total===b.total&&a.total>=a.count&&!a.totalUnverified&&!b.totalUnverified&&a.totalError<=.15&&a.totalMargin>=.045&&b.totalError<=.23?a.total:null;
+ return {count:a.count,total,error:a.error,margin:a.margin,occlusion:[Math.max(0,Math.min(a.left,b.left)-18),1290,Math.min(707,Math.max(a.right,b.right)+14),1337]};
 }
 function inspect(im){
  const a=detectOne({...im,labelRgb:null});
  if(!(im.labelRgb instanceof Uint8Array)||im.labelRgb.length!==317*37*3)return {reading:a,conflict:false};
  const b=detectOne(im);
- if(a&&b&&(a.count!==b.count||a.total!==b.total))return {reading:null,conflict:true};
- return {reading:a&&b?{...a,occlusion:[Math.min(a.occlusion[0],b.occlusion[0]),1290,Math.max(a.occlusion[2],b.occlusion[2]),1337]}:a??b,conflict:false};
+ if(a&&b&&(a.count!==b.count||a.total!==null&&b.total!==null&&a.total!==b.total))return {reading:null,conflict:true};
+ return {reading:a&&b?{...a,total:a.total??b.total,occlusion:[Math.min(a.occlusion[0],b.occlusion[0]),1290,Math.max(a.occlusion[2],b.occlusion[2]),1337]}:a??b,conflict:false};
 }
 function detect(im){return inspect(im).reading}
 function batch(images){
  if(!Array.isArray(images)||!images.length)throw Error('empty count batch');
  const checks=images.map(inspect),readings=checks.map(x=>x.reading),known=readings.filter(Boolean);
  if(checks.some(x=>x.conflict))return {status:'conflict',count:null,readings};
- if(known.some(r=>r.count!==known[0].count||r.total!==known[0].total))return {status:'conflict',count:null,readings};
+ if(known.some(r=>r.count!==known[0].count))return {status:'conflict',count:null,readings};
  if(!known.length)return {status:'uncertain',count:null,readings};
- if(known.length!==images.length)return {status:'partial',count:known[0].count,total:known[0].total,readings};
- return {status:'agrees',count:known[0].count,total:known[0].total,readings};
+ const totals=[...new Set(known.map(r=>r.total).filter(n=>n!==null))];
+ if(totals.length>1)return {status:'conflict',count:null,readings};
+ return {status:known.length!==images.length?'partial':'agrees',count:known[0].count,total:totals[0]??null,readings};
 }
 // Unreadable text does not prove the counter is absent. Preserve all
 // potentially obstructed slots until an unobstructed observation is available.
