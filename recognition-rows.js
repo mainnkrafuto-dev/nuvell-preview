@@ -150,22 +150,27 @@ function robustOverlap(previous,current,offset,g,count,currentPhase,previousOccl
    const scores=[];
    for(let c=0;c<5;c++){
     const values=regions.map((b,j)=>blocked(g.xs[c],cy,b,currentOcclusions)?null:similarity(patches[c][j],current,g.xs[c],cy,b)).filter(v=>v!==null);
-    if(values.length) scores.push(values.reduce((a,b)=>a+b,0)/values.length)
+    if(values.length) scores.push({column:c,mean:values.reduce((a,b)=>a+b,0)/values.length,regions:values.length,min:Math.min(...values)})
    }
-   scores.sort((a,b)=>b-a);
-   // Four strong columns suffice. Three are allowed only when the other
-   // columns cannot be observed, not when they visibly disagree.
-   const required=scores.length===3?3:4,threshold=required===3?.94:.86;
-   if(scores.length<required||scores[required-1]<threshold)continue;
-   const quality=scores.slice(0,required).reduce((a,b)=>a+b,0)/required;
-   if(quality<(required===3?.96:.92))continue;
-   candidates.push({k,target,quality,columns:required})
+   scores.sort((a,b)=>b.mean-a.mean||a.column-b.column);
+   // Match each icon only at its original horizontal column. For a
+   // three-column recovery, require agreement in both image regions
+   // for each of the three, even if an overlay obscures the other two.
+   let matched=scores.slice(0,4);
+   let quality=matched.reduce((a,b)=>a+b.mean,0)/4;
+   if(matched.length<4||matched[3].mean<.86||quality<.92){
+    matched=scores.filter(v=>v.regions===2&&v.min>=.94).slice(0,3);
+    if(matched.length<3)continue;
+    quality=matched.reduce((a,b)=>a+b.mean,0)/3;
+    if(quality<.96)continue;
+   }
+   candidates.push({k,target,quality,columns:matched.length,columnPositions:matched.map(v=>v.column).sort((a,b)=>a-b)})
   }
  }
  if(!candidates.length)throw Error('no reliable row overlap');
  // Merge pixel jitter within the same physical displacement, not distinct rows.
  const hypotheses=candidates.map(c=>{const per=new Map();for(const v of candidates)if(Math.abs(v.target-c.target)<=3&&(!per.has(v.k)||v.quality>per.get(v.k).quality))per.set(v.k,v);
-  const vs=[...per.values()];return {offset:median(vs.map(v=>v.target)),matchedRows:vs.length,scoreSum:vs.reduce((s,v)=>s+v.quality,0),matchedColumns:Math.min(...vs.map(v=>v.columns))};
+  const vs=[...per.values()];return {offset:median(vs.map(v=>v.target)),matchedRows:vs.length,scoreSum:vs.reduce((s,v)=>s+v.quality,0),matchedColumns:Math.min(...vs.map(v=>v.columns)),columnEvidence:vs.map(v=>({row:v.k,columns:v.columnPositions.map(c=>c+1)}))};
  }).sort((a,b)=>b.scoreSum-a.scoreSum||b.matchedRows-a.matchedRows||b.matchedColumns-a.matchedColumns||b.offset-a.offset);
  const best=hypotheses[0];
  if(hypotheses.some(v=>Math.abs(v.offset-best.offset)>Math.max(6,12*s/106)&&v.scoreSum>=best.scoreSum-.12))throw Error('ambiguous row overlap');
@@ -194,7 +199,7 @@ function select(cv,images,g,count,occlusions){
     try{r=robustOverlap(images[i-1],images[i],offset,g,count,phaseY,occlusions[i-1],occlusions[i]);method='multi-region'}catch(err){throw Error('row overlap frames '+i+'-'+(i+1)+': '+err.message)}
     if(auto&&!phases[i]&&r.matchedRows<2&&!(r.matchedColumns===4&&r.scoreSum>=.97))throw Error('row overlap frames '+i+'-'+(i+1)+': insufficient overlap evidence');
    }
-   offset=r.offset;const e={matchedRows:r.matchedRows,scoreSum:r.scoreSum,method,...(method==='rgb'?{phaseOverlapRecovered:true}:{}),...(method==='multi-region'?{matchedColumns:r.matchedColumns}:{})};
+   offset=r.offset;const e={matchedRows:r.matchedRows,scoreSum:r.scoreSum,method,...(method==='rgb'?{phaseOverlapRecovered:true}:{}),...(method==='multi-region'?{matchedColumns:r.matchedColumns,columnEvidence:r.columnEvidence}:{})};
    if(auto&&phases[i])e.phaseDifference=delta(offset);
    else if(auto){e.phaseRecoveredFromOverlap=true;phases[i]={y:g.top+mod(offset-g.top,g.pitch),recoveredFromOverlap:true}}
    alignments.push(e);
