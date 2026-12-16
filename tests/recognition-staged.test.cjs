@@ -40,6 +40,19 @@ async function run(spec){
  assert.equal(edge.stagedStats.boundaryJobs,0);
  assert.equal(edge.results[1].stage1.candidate.dexNo,20);
  assert.equal(edge.results[1].passesExperimentalDoubleCheck,false);
+ // Staged path: a weak final boundary score can be rescued only by the
+ // same original candidate with the full competing pool.
+ const boundaryCrops=[crop('火'),crop(null),crop('水')];[20,140,130].forEach((n,i)=>target.set(boundaryCrops[i],n));
+ const originalScore=NuvellRecognitionPrecision.score;
+ for(const [targetScore,rivalScore,expected] of [[.84,.25,false],[.96,.25,true],[.96,.90,false],[.96,.99,false]]){
+  NuvellRecognitionPrecision.score=(cv,q,ref,mode)=>q===boundaryCrops[1]?(mode==='retry'?(ref.dexNo===140?targetScore:ref.dexNo===10?rivalScore:.25):ref.dexNo===140?(mode==='verify'?.83:.96):.25):originalScore(cv,q,ref,mode);
+  const report=await NuvellRecognitionStaged.runRGB({crops:boundaryCrops,revision:'r',loadGroup,cv:{}});
+  const evidence=report.attributePlan.slots[1].boundaryEvidence;
+  assert.equal(evidence.retry.passed,expected);assert.equal(evidence.passed,expected);
+  assert.equal(report.results[1].passesExperimentalDoubleCheck,expected);
+  assert.ok(report.stagedStats.boundaryRetry>0);
+ }
+ NuvellRecognitionPrecision.score=originalScore;
  const d=await run([['水',140],['火',20]]);assert.equal(d.fast.recognitionStrategy,'exhaustive_fallback');assert.equal(d.fast.stagedStats.fallback,'badge_order_conflict');
  // A background correction is allowed only for the same original weak
  // candidate, with all competitors retained and both score gates satisfied.

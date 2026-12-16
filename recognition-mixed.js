@@ -157,6 +157,21 @@ function dexBounds(evidence,p=plan(evidence)){
  }
  return out;
 }
+// Retry only an already-agreeing, well-separated boundary winner whose
+// second score alone is below the absolute gate. Never rescue a changed
+// winner, insufficient margin, or an out-of-range identity.
+async function boundaryRetry(d,job,score){
+ const top=d.secondImageTop;
+ if(d.passed||!top||top.dexNo!==d.candidate?.dexNo||top.element!==d.candidate.element||top.score>=.85||d.secondMargin===null||d.secondMargin<.12||!inRange(top,job.bounds))return null;
+ if(!job.all.has(top.dexNo)||job.verified.size!==job.all.size)throw Error('incomplete boundary retry pool');
+ const read=async r=>{const value=await score(r);if(!Number.isFinite(value))throw Error('invalid boundary retry score');return {...r,score:value}};
+ const first=await read(job.all.get(top.dexNo));
+ if(first.score<.85)return {passed:false,stop:'target_below_threshold',targetScore:first,compared:1,candidatePoolSize:job.all.size};
+ const scores=[first];
+ for(const r of job.all.values())if(r.dexNo!==top.dexNo)scores.push(await read(r));
+ const sorted=rank(scores),winner=sorted[0],margin=sorted.length>1?winner.score-sorted[1].score:null;
+ return {passed:winner.dexNo===top.dexNo&&winner.element===top.element&&winner.score>=.85&&margin!==null&&margin>=.12&&inRange(winner,job.bounds),imageTop:winner,margin,compared:scores.length,candidatePoolSize:job.all.size};
+}
 async function resolveBoundaries({evidence,revision,loadGroup,score,initialScores,onProgress=()=>{}}){
  const p=plan(evidence),bounds=dexBounds(evidence,p);
  if(!bounds.size)return p;
@@ -209,6 +224,15 @@ async function resolveBoundaries({evidence,revision,loadGroup,score,initialScore
   const rs=rank(j.verified.values()),top=rs[0],d=p.slots[i].boundaryEvidence;
   d.secondImageTop=top;d.secondMargin=rs.length>1?top.score-rs[1].score:null;
   d.passed=top.dexNo===d.candidate.dexNo&&top.score>=.85&&d.secondMargin!==null&&d.secondMargin>=.12&&inRange(top,j.bounds);
+  if(!d.passed){
+   let current=null;
+   const retry=await boundaryRetry(d,j,async r=>{
+    if(current?.gallery.element!==r.element){current=await loadGroup(r.element);if(current.gallery.element!==r.element||current.gallery.revision!==revision)throw Error('boundary retry revision mismatch')}
+    if(!current.gallery.refs.some(x=>x.dexNo===r.dexNo))throw Error('boundary retry reference changed');
+    return score(current,i,r.dexNo,'retry');
+   });
+   if(retry){d.retry=retry;if(retry.passed)d.passed=true}
+  }
   d.reason=d.passed?'boundary_range_agreement':'boundary_final_disagreement';
   if(d.passed){p.slots[i].element=top.element;p.slots[i].reason=d.reason}
  }
@@ -237,5 +261,5 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence:indices.map(i=>memo.get(element+':'+i)),onProgress:p=>onProgress({...p,element,slot:indices[p.done-1],frameScope:indices})});
  }});
 }
-root.NuvellRecognitionMixed=Object.freeze({ORDER,neighbors,badgeBounds,plan,dexBounds,resolveBoundaries,recognize,probe,runRGB});
+root.NuvellRecognitionMixed=Object.freeze({ORDER,neighbors,badgeBounds,plan,dexBounds,boundaryRetry,resolveBoundaries,recognize,probe,runRGB});
 })(globalThis);

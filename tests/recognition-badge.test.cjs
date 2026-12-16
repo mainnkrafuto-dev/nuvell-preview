@@ -64,5 +64,14 @@ assert.throws(()=>badge.detect(new Uint8Array(1)));
  assert.equal((await resolve(true)).slots[1].element,null);
  assert.equal((await resolve(false,true)).slots[1].element,null);
  assert.equal((await resolve(false,false,true)).slots[1].boundaryEvidence.rangeSize,6);
+ // Weak boundary verify: do not weaken either gate, retain ALL rivals
+ // (including other attributes and outside-bound previous candidates).
+ for(const [targetScore,rivalScore,expected,compared] of [[.84,.25,false,1],[.93,.25,true,8],[.93,.88,false,8],[.93,.97,false,8]]){
+  const p=await mixed.resolveBoundaries({evidence:evidence2,revision:'r',loadGroup:loadBoundary,initialScores:old,
+   score:async(g,i,n,mode)=>mode==='retry'?(n===210?targetScore:n===110?rivalScore:.25):n===210?(mode==='verify'?.83:.96):.25});
+  const d=p.slots[1].boundaryEvidence;
+  assert.equal(d.retry.passed,expected);assert.equal(d.retry.compared,compared);assert.equal(d.passed,expected);
+  assert.equal(p.slots[1].element,expected?'水':null);
+ }
  console.log('badge color, mixed probe, cached evidence and cross-attribute dex boundary regression passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

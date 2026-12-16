@@ -20,7 +20,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  // only the first 30 are requested. Preserve the exact full ranking once.
  // Bound the retained ranking arrays; do not keep cross-attribute galleries.
  const rankBudget=24*1024*1024,rankingsByCrop=new WeakMap();
- const stats={initialTile:0,boundaryTile:0,boundaryVerify:0,initialRank:0,boundaryRank:0,rankCachedBytes:0,rankShared:0,rankReused:0,assignedBeforeBoundary:0,boundaryJobs:0,fallback:null};
+ const stats={initialTile:0,boundaryTile:0,boundaryVerify:0,boundaryRetry:0,initialRank:0,boundaryRank:0,rankCachedBytes:0,rankShared:0,rankReused:0,assignedBeforeBoundary:0,boundaryJobs:0,fallback:null};
  const slots=badge.map((b,i)=>({slot:i,element:null,possible:hints[i].possible,reason:b?'attribute_ambiguous':'occluded_capture',evidence:b,badgeBounds:hints[i]}));
  const guessed=badge.map((b,i)=>b&&!b.badgeConflict?(b.badge??hints[i].suggested):null);
  const fallback=async reason=>{
@@ -149,6 +149,15 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   const all=rank(j.verified.values()),d=slots[i].boundaryEvidence;
   d.secondImageTop=all[0];d.secondMargin=all.length>1?all[0].score-all[1].score:null;
   d.passed=strong(all)&&all[0].dexNo===d.candidate.dexNo&&inside(all[0],j.bounds);
+  if(!d.passed){
+   let current=null;
+   const retry=await root.NuvellRecognitionMixed.boundaryRetry(d,j,async r=>{
+    if(current?.g.gallery.element!==r.element)current=await group(r.element);
+    if(!current.ids.has(r.dexNo))throw Error('boundary retry reference changed');
+    const value=root.NuvellRecognitionPrecision.score(cv,crops[i],await current.g.getReference(r.dexNo),'retry');stats.boundaryRetry++;return value
+   });
+   if(retry){d.retry=retry;if(retry.passed)d.passed=true}
+  }
   d.reason=d.passed?'boundary_range_agreement':'boundary_final_disagreement';
   if(d.passed){slots[i].element=all[0].element;slots[i].reason=d.reason}
  }
