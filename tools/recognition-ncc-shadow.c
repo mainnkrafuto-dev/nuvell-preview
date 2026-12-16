@@ -1,6 +1,9 @@
 /* Shadow-only FFT normalized RGB correlation, 128x128 padded.
  * 104x104 reference, per-channel means, valid translations only.
  * Never used by recognition-worker or registration. */
+#ifdef __wasm_simd128__
+#include <wasm_simd128.h>
+#endif
 #define N 128
 #define NN (N*N)
 #define SLOTS 16
@@ -25,7 +28,38 @@ static void fft1(Complex*a,int stride,int inverse){
   a[(i+j)*stride]=(Complex){u.re+x,u.im+y};a[(i+j+half)*stride]=(Complex){u.re-x,u.im-y};
  }}
 }
-static void fft2(Complex*a,int inv){for(int y=0;y<N;y++)fft1(a+y*N,1,inv);for(int x=0;x<N;x++)fft1(a+x,N,inv);}
+#ifdef __wasm_simd128__
+// Two complex butterflies across adjacent columns in parallel. All
+// operations and per-lane rounding follow the scalar butterfly.
+static void fft_columns2(Complex*a,int inv){
+ for(int x=0;x<N;x+=2){
+  for(int i=0;i<N;i++){int j=rev[i];if(i<j){
+   v128_t u=wasm_v128_load(a+i*N+x),v=wasm_v128_load(a+j*N+x);
+   wasm_v128_store(a+i*N+x,v);wasm_v128_store(a+j*N+x,u);
+  }}
+  for(int n=2;n<=N;n*=2){int half=n/2,step=N/n;
+   for(int i=0;i<N;i+=n)for(int j=0;j<half;j++){
+    Complex *lo=a+(i+j)*N+x,*hi=a+(i+j+half)*N+x;
+    v128_t u=wasm_v128_load(lo),v=wasm_v128_load(hi);
+    float r=cr[j*step],im=inv?-ci[j*step]:ci[j*step];
+    v128_t swap=wasm_i32x4_shuffle(v,v,1,0,3,2);
+    v128_t re=wasm_f32x4_mul(v,wasm_f32x4_splat(r));
+    v128_t cross=wasm_f32x4_mul(swap,wasm_f32x4_make(-im,im,-im,im));
+    v128_t z=wasm_f32x4_add(re,cross);
+    wasm_v128_store(lo,wasm_f32x4_add(u,z));wasm_v128_store(hi,wasm_f32x4_sub(u,z));
+   }
+  }
+ }
+}
+#endif
+static void fft2(Complex*a,int inv){
+ for(int y=0;y<N;y++)fft1(a+y*N,1,inv);
+#ifdef __wasm_simd128__
+ fft_columns2(a,inv);
+#else
+ for(int x=0;x<N;x++)fft1(a+x,N,inv);
+#endif
+}
 EXPORT("prepare_ref") void prepare_ref(void){
  if(!ready)init();
  for(int c=0;c<3;c++){

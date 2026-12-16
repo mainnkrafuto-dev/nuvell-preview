@@ -4,11 +4,12 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process'),{performance}=require('node:perf_hooks');
 module.exports=async function shadow(cv,fixtures){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nuvell-ncc-')),wasm=path.join(dir,'ncc.wasm');
- try{
+ const scalarMaps=[];
+ try{for(const variant of ['scalar','simd']){
   const source=path.join(__dirname,'../tools/recognition-ncc-shadow.c');
-  const args=['--target=wasm32','-O3','-nostdlib','-Wl,--no-entry','-Wl,--export-memory','-Wl,--initial-memory=8388608','-Wl,--max-memory=8388608','-ffreestanding','-fno-builtin','-o',wasm,source];
+  const args=['--target=wasm32','-O3','-ffp-contract=off',...(variant==='simd'?['-msimd128']:[]),'-nostdlib','-Wl,--no-entry','-Wl,--export-memory','-Wl,--initial-memory=8388608','-Wl,--max-memory=8388608','-ffreestanding','-fno-builtin','-o',wasm,source];
   const build=cp.spawnSync('clang',args,{encoding:'utf8'});
-  if(build.error||build.status!==0){console.log('FFT shadow not executed:',build.error?.message??build.stderr);return}
+  if(build.error||build.status!==0){console.log('FFT shadow not executed:',variant,build.error?.message??build.stderr);continue}
   const {instance}=await WebAssembly.instantiate(fs.readFileSync(wasm)),e=instance.exports,mem=e.memory.buffer;e.init();
   const copy=(ptr,data)=>{new Uint8Array(mem,ptr,data.length).set(data);const read=new Uint8Array(mem,ptr,data.length);if(read.some((v,i)=>v!==data[i]))throw Error('shadow copy mismatch')};
   const packed=(rgb)=>{if(rgb.length!==43200)throw Error('invalid reference dimensions');const out=new Uint8Array(104*104*3);for(let y=0;y<104;y++)out.set(rgb.subarray(((y+8)*120+8)*3,((y+8)*120+112)*3),y*104*3);return out};
@@ -22,7 +23,7 @@ module.exports=async function shadow(cv,fixtures){
    }
    return tv<1e-9?1:rv<1e-9?0:num/Math.sqrt(rv*tv);
   }
-  const metrics={comparisons:0,maxMapError:0,maxPeakError:0,peakPositionAgreements:0,nearTies:0,refMs:0,templateMs:0,matchMs:0,opencvMs:0,workspaceBytes:mem.byteLength,nonfinite:0,directFftMaxError:0,directOpenCVMaxError:0,roiPackedMaxError:0,roiDataNoncontiguous:0};
+  const metrics={comparisons:0,maxMapError:0,maxPeakError:0,peakPositionAgreements:0,nearTies:0,refMs:0,templateMs:0,matchMs:0,opencvMs:0,workspaceBytes:mem.byteLength,nonfinite:0,directFftMaxError:0,directOpenCVMaxError:0,roiPackedMaxError:0,roiDataNoncontiguous:0,variant,scalarMapMaxError:0,scalarMapExact:0};
   for(const f of fixtures){
    const q=cv.matFromArray(106,106,cv.CV_8UC3,Uint8Array.from(f.query)),patch=q.roi(new cv.Rect(30,20,48,45)),mats=[];
    try{
@@ -39,6 +40,8 @@ module.exports=async function shadow(cv,fixtures){
        const m=mats[k];t=performance.now();const n=e.match(k);const actual=new Float32Array(mem,e.out_ptr(),n);metrics.matchMs+=performance.now()-t;
        t=performance.now();cv.matchTemplate(canvas,m,match,cv.TM_CCOEFF_NORMED);const peak=cv.minMaxLoc(match);metrics.opencvMs+=performance.now()-t;
        const expected=Float32Array.from(match.data32F);if(n!==expected.length)throw Error('shadow map dimensions differ');
+       if(variant==='scalar')scalarMaps.push(Float32Array.from(actual));
+       else if(scalarMaps.length){const base=scalarMaps[metrics.comparisons];if(!base||base.length!==n)throw Error('scalar SIMD dimensions differ');let diff=0;for(let i=0;i<n;i++)diff=Math.max(diff,Math.abs(base[i]-actual[i]));metrics.scalarMapMaxError=Math.max(metrics.scalarMapMaxError,diff);if(diff===0)metrics.scalarMapExact++}
        cv.matchTemplate(roi,m,original,cv.TM_CCOEFF_NORMED);const originalMap=original.data32F;if(originalMap.length!==n)throw Error('ROI dimensions differ');
        for(let i=0;i<n;i++)metrics.roiPackedMaxError=Math.max(metrics.roiPackedMaxError,Math.abs(expected[i]-originalMap[i]));
        for(const [x,y] of [[0,0],[Math.floor(match.cols/2),Math.floor(match.rows/2)],[match.cols-1,match.rows-1],[peak.maxLoc.x,peak.maxLoc.y]]){const idx=y*match.cols+x,v=direct(bytes,m.data,m.cols,m.rows,x,y);metrics.directFftMaxError=Math.max(metrics.directFftMaxError,Math.abs(actual[idx]-v));metrics.directOpenCVMaxError=Math.max(metrics.directOpenCVMaxError,Math.abs(expected[idx]-v))}
@@ -55,5 +58,5 @@ module.exports=async function shadow(cv,fixtures){
   // not permission to silently accept altered production scores.
   console.log('FFT alignment shadow:',JSON.stringify(metrics));
   if(metrics.nonfinite)throw Error('nonfinite shadow scores');
- }finally{fs.rmSync(dir,{recursive:true,force:true})}
+ }}finally{fs.rmSync(dir,{recursive:true,force:true})}
 };
