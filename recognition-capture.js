@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='frame-motion-5';let failureLog=null;
+const build='frame-motion-6';let failureLog=null;
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
@@ -290,14 +290,14 @@ $('run').onclick=async()=>{
   const count=read.count??manual;
   if(!Number.isInteger(count)||count<1||count>2000||read.status==='conflict'||read.readings.some(r=>r&&r.count!==count))throw Error('総個体数を確認してください');
   status('認識データを確認中');const m=await manifest(controller.signal);if(token!==generation)return;
-  const inputFrames=frames.slice(),inputRead=read;const images=[];for(let i=0;i<frames.length;i++){const f=frames[i];if(!f.image?.rgb?.byteLength){status('画像を読み込み中 '+(i+1)+' / '+frames.length);f.image=await decode(f)}if(token!==generation)return;images.push({width:707,height:1536,rgb:f.image.rgb})}
+  const inputFrames=frames.slice(),inputRead=read;const images=[];for(let i=0;i<frames.length;i++){const f=frames[i];if(!f.image?.rgb?.byteLength){status('画像を読み込み中 '+(i+1)+' / '+frames.length);const image=await decode(f);if(token!==generation)return;f.image=image}if(token!==generation)return;images.push({width:707,height:1536,rgb:f.image.rgb})}
   let retries=0;const attempts=[];
-  const onError=e=>{if(token!==generation)return;$('error').textContent=e.message||'認識処理でエラー';status('認識停止');finish()};
-  const onMessage=async({data:r})=>{if(token!==generation||r.id!==token)return;
+  const onError=(e,owner)=>{if(token!==generation||worker!==owner)return;$('error').textContent=e.message||'認識処理でエラー';status('認識停止');finish()};
+  const onMessage=async({data:r},owner)=>{if(token!==generation||worker!==owner||r.id!==token)return;
    if(r.type==='layout'){const order=r.frameOrder;if(Array.isArray(order)&&order.length===inputFrames.length&&new Set(order).size===order.length&&order.every(i=>Number.isInteger(i)&&i>=0&&i<inputFrames.length)){frames=order.map(i=>inputFrames[i]);syncRead();drawFrames(true)}return}
    if(r.type==='progress'){progress(r);if(r.frameProgress){const p=r.frameProgress;frameProgress(p.key,p.done,p.total,p.active,inputFrames)}else if(r.phase==='fallback')resetFrameMeter();return}
    if(r.type==='error'){
-    if(Array.isArray(r.retryImages)){
+    if(Array.isArray(r.retryImages)&&r.retryImages.length===inputFrames.length&&r.retryImages.every(q=>q instanceof Uint8Array&&q.length===707*1536*3)){
      attempts.push({mode:retries?'native-strips':'canvas-scale',message:r.message,layout:r.layoutDiagnostics??null,occlusions:inputFrames.map(f=>reader.occlusion(f.reading))});
      if(retries===0){
       retries++;worker?.terminate();worker=null;
@@ -319,12 +319,12 @@ $('run').onclick=async()=>{
      }
      failureLog={build,attempts,images:frames.map(f=>({bytes:f.file.size,type:f.file.type})),count};$('layout-log').hidden=false;
     }
-    if(Array.isArray(r.retryImages)&&r.retryImages.length===frames.length&&r.retryImages.every(q=>q instanceof Uint8Array&&q.length===707*1536*3))frames.forEach((f,i)=>{f.image={width:707,height:1536,rgb:r.retryImages[i]}});
+    if(Array.isArray(r.retryImages)&&r.retryImages.length===inputFrames.length&&r.retryImages.every(q=>q instanceof Uint8Array&&q.length===707*1536*3))inputFrames.forEach((f,i)=>{f.image={width:707,height:1536,rgb:r.retryImages[i]}});
     const overlap=r.message.match(/^row overlap frames (\d+)-(\d+): (.*)$/);
     $('error').textContent=(overlap?(overlap[1]+'枚目と'+overlap[2]+'枚目：'+(overlap[3]==='ambiguous row overlap'?'重複位置が複数見つかりました。':'重複位置を確定できませんでした。画像の順序・重複を確認してください。')):null)||(r.message.startsWith('row phase frame ')?'キャラクターの行を判別できませんでした（'+r.message.split(' ')[3]+'枚目）。':null)||({'incomplete row coverage':'画像が足りないか、総個体数が違います。先頭・末尾まで確認してください。','no full-row overlap':'隣り合う画像に同じ横一列がありません。画像の順序を確認してください。','ambiguous row overlap':'画像の重複位置が不明です。順序を確認してください。','weak or ambiguous row phase':'キャラクターの行を判別できませんでした。'})[r.message]||r.message;status('認識停止');finish();return}
    if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);reviewImages=Array.isArray(r.reviewImages)&&r.reviewImages.length===count?r.reviewImages:[];reviewReferences=r.reviewReferences&&typeof r.reviewReferences==='object'?r.reviewReferences:{};report={...r.report,countEvidence:inputRead,clientElapsedMs:performance.now()-started};$('review').hidden=false;render();endProgress(true);status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒');$('review').scrollIntoView({behavior:'smooth',block:'start'})}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
   };
-  function launch(batch){worker=new Worker('recognition-worker.js?v='+build);worker.onerror=onError;worker.onmessage=onMessage;worker.postMessage({id:token,type:'run-screenshots',reviewImages:true,revision:m.contentRevision,count,strategy:'attribute-first',geometry,occlusions:frames.map(f=>[reader.occlusion(f.reading)]),images:batch},batch.map(im=>im.rgb.buffer));for(const f of frames)f.image=null}
+  function launch(batch){const owner=new Worker('recognition-worker.js?v='+build);worker=owner;owner.onerror=e=>onError(e,owner);owner.onmessage=e=>onMessage(e,owner);owner.postMessage({id:token,type:'run-screenshots',reviewImages:true,revision:m.contentRevision,count,strategy:'attribute-first',geometry,occlusions:inputFrames.map(f=>[reader.occlusion(f.reading)]),images:batch},batch.map(im=>im.rgb.buffer));for(const f of frames)f.image=null}
   status('認識を開始');launch(images);
  }catch(e){if(token===generation){$('error').textContent=e.message;status('認識停止');finish()}}
 };
