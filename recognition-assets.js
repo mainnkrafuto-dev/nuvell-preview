@@ -57,8 +57,8 @@ function decodeRGB(encoded,b){
 // bounded decoded-reference LRU. Never persist player data or cache scores.
 function session(base,revision,manifest){
  if(!permitted(base)||!revision)throw Error('invalid asset session');
- const small=new Map(),blocks=new Map(),budget=48*1024*1024;
- const stats={assetReads:0,assetBodyBytes:0,assetReadMs:0,smallHits:0,blockHits:0,blockMisses:0,blockEvictions:0,decodedBytes:0,peakDecodedBytes:0,decodeMs:0,groupLoads:0,groupLoadMs:0};
+ const small=new Map(),blocks=new Map(),groups=new Map(),budget=48*1024*1024,groupBudget=8*1024*1024,groupLimit=2;
+ const stats={assetReads:0,assetBodyBytes:0,assetReadMs:0,smallHits:0,blockHits:0,blockMisses:0,blockEvictions:0,decodedBytes:0,peakDecodedBytes:0,decodeMs:0,groupLoads:0,groupLoadMs:0,groupBuilds:0,groupHits:0,groupEvictions:0,groupVectorBytes:0,peakGroupVectorBytes:0};
  const read=async info=>{const t=performance.now(),b=await verified(base,info);stats.assetReads++;stats.assetBodyBytes+=b.length;stats.assetReadMs+=performance.now()-t;return b};
  function smallAsset(info,asJSON=false){
   const k=info.path+':'+info.sha256+':'+asJSON;
@@ -79,7 +79,27 @@ function session(base,revision,manifest){
   blocks.set(k,e);e.promise.catch(()=>{if(blocks.get(k)===e){blocks.delete(k);stats.decodedBytes-=e.size}});
   return e.promise;
  }
- const shared={base,revision,manifest,smallAsset,blockAsset,stats,load:async element=>{const t=performance.now();stats.groupLoads++;try{return await load(base,element,revision,manifest,shared)}finally{stats.groupLoadMs+=performance.now()-t}}};
+ // The group owns immutable verified feature vectors and lookup tables,
+ // not decoded RGB blocks. Keep at most two groups, with an independent
+ // byte cap on the vector payload (JS object overhead is not included).
+ // No cross-session sharing or bypass of initial checksum validation.
+ async function loadGroup(element){
+  const t=performance.now();stats.groupLoads++;
+  try{
+   if(groups.has(element)){const e=groups.get(element);groups.delete(element);groups.set(element,e);stats.groupHits++;return e.value}
+   const value=await load(base,element,revision,manifest,shared);stats.groupBuilds++;
+   let bytes=0;for(const r of value.gallery.refs)for(const v of [r.main,r.inner])bytes+=v.raw.byteLength+v.normalized.byteLength;
+   if(bytes<=groupBudget){
+    while(groups.size&&(groups.size>=groupLimit||stats.groupVectorBytes+bytes>groupBudget)){const [old,e]=groups.entries().next().value;groups.delete(old);stats.groupVectorBytes-=e.bytes;stats.groupEvictions++}
+    // A caller may have concurrently loaded this same group. The engine
+    // normally loads serially, but account for replacement explicitly.
+    if(groups.has(element)){stats.groupVectorBytes-=groups.get(element).bytes;groups.delete(element)}
+    groups.set(element,{value,bytes});stats.groupVectorBytes+=bytes;stats.peakGroupVectorBytes=Math.max(stats.peakGroupVectorBytes,stats.groupVectorBytes);
+   }
+   return value;
+  }finally{stats.groupLoadMs+=performance.now()-t}
+ }
+ const shared={base,revision,manifest,smallAsset,blockAsset,stats,load:loadGroup};
  return shared;
 }
 async function load(base,element,revision,manifest=null,shared=null){

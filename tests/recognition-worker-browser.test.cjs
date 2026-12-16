@@ -103,7 +103,7 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
    },fixture);
    assert.deepEqual(cacheResult.ids,[fixture.dexNo,fixture.dexNo]);
    assert.ok(cacheResult.metrics.workerMs>=0&&cacheResult.metrics.recognitionMs>=0);
-   assert.ok(cacheResult.metrics.assets.blockHits>0&&cacheResult.metrics.assets.smallHits>0);
+   assert.ok(cacheResult.metrics.assets.blockHits>0&&(cacheResult.metrics.assets.smallHits>0||cacheResult.metrics.assets.groupHits>0));assert.ok(cacheResult.metrics.assets.groupHits>0);assert.ok(cacheResult.metrics.assets.peakGroupVectorBytes<=8*1024*1024);assert.equal(cacheResult.metrics.assets.groupLoads,cacheResult.metrics.assets.groupBuilds+cacheResult.metrics.assets.groupHits);
    assert.ok(cacheResult.metrics.assets.peakDecodedBytes<=48*1024*1024);
    console.log(engine.name(),'recognition cache metrics',JSON.stringify(cacheResult.metrics));
    assert.deepEqual(writes,[]);
