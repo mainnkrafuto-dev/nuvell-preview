@@ -292,6 +292,7 @@ function fineScore(cv,q,reference){
   if(!Number.isFinite(best))throw Error('nonfinite fine precision score');return best
  }finally{for(let i=owned.length-1;i>=0;i--)owned[i].delete();if(stats)stats.fine.ms+=performance.now()-started}
 }
+function initialPoolAudit(variants){if(!batch)return;const a=batch.stats.initialPoolAudit??={groups:0,policies:{}};a.groups++;for(const [k,v] of Object.entries(variants)){const r=a.policies[k]??={};for(const [field,value] of Object.entries(v))r[field]=(r[field]??0)+value}}
 function finalPoolAudit(full,variants){if(!batch)return;const a=batch.stats.finalPoolAudit;a.slots++;a.full+=full;for(const [k,v] of Object.entries(variants)){const r=a.policies[k];r.compared+=v.compared;r.winnerChanges+=v.winnerChanges;r.decisionChanges+=v.decisionChanges;r.runnerUpChanges+=v.runnerUpChanges}}
-root.NuvellRecognitionPrecision=Object.freeze({score,fineScore,finalPoolAudit,beginBatch,endBatch,backgroundMask,expandMask,scoreBackground:(cv,q,r,mode,mask)=>mask?score(cv,q,r,mode,[mask,expandMask(mask)].filter(Boolean)):null});
+root.NuvellRecognitionPrecision=Object.freeze({score,fineScore,finalPoolAudit,initialPoolAudit,beginBatch,endBatch,backgroundMask,expandMask,scoreBackground:(cv,q,r,mode,mask)=>mask?score(cv,q,r,mode,[mask,expandMask(mask)].filter(Boolean)):null});
 })(globalThis);

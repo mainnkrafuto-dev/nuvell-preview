@@ -493,6 +493,34 @@ class Index:
             d=stats.setdefault('fullRejectionReasons',{}).setdefault(reason,{'correctCandidate':0,'wrongCandidate':0})
             d['correctCandidate' if correct else 'wrongCandidate']+=1
 
+    def record_initial_pool(self,stats,matches,expected,omitted):
+        # Compare coarse retrieval cutoffs, not precision-score cutoffs.
+        # Only existing scores are used. Risk neighbors are retained.
+        order=sorted(matches,key=lambda x:(-x['coarse'],x['dexNo']))
+        neighbors=self.load_risk_neighbors()
+        base=ordered_proposals([matches])[0]
+        base_id=base['proposal']['dexNo'] if base['proposal'] else None
+        base_pass=not base['reasons']
+        for k in (5,10,15):
+            keep={x['dexNo'] for x in order[:k]}
+            for n in list(keep):keep.update(neighbors.get(n,()))
+            subset=[x for x in matches if x['dexNo'] in keep]
+            first=ordered_proposals([subset])[0]
+            for mode in ('fixed','adaptive'):
+                fallback=mode=='adaptive' and bool(first['reasons'])
+                used=matches if fallback else subset
+                p=base if fallback else first
+                pred=p['proposal']['dexNo'] if p['proposal'] else None
+                passed=not p['reasons']
+                correct=not omitted and pred==expected
+                a=stats.setdefault(f'{k}_{mode}',{'tested':0,'full':0,'compared':0,'fallback':0,'correct':0,'wrong':0,'held':0,'winnerChanges':0,'newWrong':0,'lostCorrect':0,'expectedMissing':0})
+                a['tested']+=1;a['full']+=len(matches);a['compared']+=len(used);a['fallback']+=int(fallback and len(subset)<len(matches))
+                a['correct' if passed and correct else 'wrong' if passed else 'held']+=1
+                a['winnerChanges']+=int(pred!=base_id)
+                a['newWrong']+=int(passed and not correct and not (base_pass and (omitted or base_id!=expected)))
+                a['lostCorrect']+=int(not (passed and correct) and base_pass and not omitted and base_id==expected)
+                a['expectedMissing']+=int(not omitted and not any(x['dexNo']==expected for x in used))
+
     def lookalike_shadow_audit(self):
         """Explicit hard negatives, including identical registration targets.
         Public source-derived crops only; no change to runtime risk graph."""
@@ -503,7 +531,7 @@ class Index:
                 a,b=pair['dexNos'];ra,rb=(self.rows[self.by_dex[n]] for n in (a,b))
                 if ra['element']!=rb['element'] or ra['acquisition']!='gacha' or rb['acquisition']!='gacha':continue
                 pairs.append((kind,a,b))
-        stats={};final_value={};details=[];local_gates=((.50,65),(.60,55),(.70,45));
+        stats={};final_value={};initial_pool={};details=[];local_gates=((.50,65),(.60,55),(.70,45));
         for kind,a,b in pairs:
             for n,rival in ((a,b),(b,a)):
                 row=self.rows[self.by_dex[n]];element=row['element']
@@ -528,6 +556,7 @@ class Index:
                             retry=[{**x,'precise':verify_weak_image(q,self.reference(self.rows[self.by_dex[x['dexNo']]]))} for x in second]
                             item=apply_weak_image_retry(proposal,item,retry,((-1,0),(5,0)),element)
                         return (item['proposal']['dexNo'] if item['proposal'] else None,item['passesExperimentalDoubleCheck'])
+                    self.record_initial_pool(initial_pool.setdefault(label,{}),matches,n,omitted)
                     base=decide(matches,verified)
                     sample=self.final_value_sample(matches,verified,n,omitted,element)
                     self.record_final_value(final_value.setdefault(label,{}),sample,base[1])
@@ -550,7 +579,7 @@ class Index:
                             g=m.setdefault('detailGates',{}).setdefault(f'{c:.2f}/{rms}',{'correct':0,'wrong':0,'held':0})
                             passed=d is not None and d['secondWorstCorr']>=c and d['secondWorstRms']<=rms
                             g['correct' if passed and correct else 'wrong' if passed else 'held']+=1
-        return {'kind':'source-derived-hard-negative-shadow','pairCount':len(pairs),'profiles':stats,'finalValueAudit':final_value,'acceptedDetailEvidence':details,'autoRegister':False}
+        return {'kind':'source-derived-hard-negative-shadow','pairCount':len(pairs),'profiles':stats,'initialPoolAudit':initial_pool,'finalValueAudit':final_value,'acceptedDetailEvidence':details,'autoRegister':False}
 
     def known_reference_audit(self,omit_correct=False,profile='center'):
         """Deterministic known-label image trials, not real BOX screenshots.
@@ -558,7 +587,7 @@ class Index:
         No ordering claims: this audit tests individual crops, not BOX extraction.
         """
         if profile not in ('center','device-scale-shadow'):raise ValueError('unknown audit profile')
-        trials=[];band_trials=[];fine_trials=[];final_value={}
+        trials=[];band_trials=[];fine_trials=[];final_value={};initial_pool={}
         per_element=20 if profile=='center' else 5
         for element in ELEMENT_ORDER:
             gallery=self.attribute_indices(element)
@@ -596,6 +625,7 @@ class Index:
                     alt=[{**x,'precise':verify_weak_image(q,self.reference(self.rows[self.by_dex[x['dexNo']]]))} for x in verified]
                     item=apply_weak_image_retry(p,item,alt,((-1,0),(5,0)),element)
                 predicted=item['proposal']['dexNo'] if item['proposal'] else None
+                self.record_initial_pool(initial_pool,matches,n,omit_correct)
                 sample=self.final_value_sample(matches,verified,n,omit_correct,element)
                 self.record_final_value(final_value,sample,item['passesExperimentalDoubleCheck'])
                 # Only on weak absolute image evidence, never rescue a
@@ -625,7 +655,7 @@ class Index:
                 band_trials.append({'expectedDexNo':n,'predictedDexNo':bn,'passed':bi['passesExperimentalDoubleCheck'],'correct':bn==n,'fullPredictedDexNo':predicted,'fullPassed':item['passesExperimentalDoubleCheck']})
         result={'kind':'source-derived-single-crop','correctReferenceOmitted':omit_correct,'tested':len(trials),'galleryCounts':{e:len(self.by_element[e]) for e in ELEMENT_ORDER},'correctPasses':sum(x['passed'] and x['correct'] for x in trials),'incorrectPasses':sum(x['passed'] and not x['correct'] for x in trials),'held':sum(not x['passed'] for x in trials),'trials':trials,'autoRegister':False}
         result['preferredBandAudit']={'kind':'source-derived-shadow','band':list(PREFERRED_BAND),'tested':len(band_trials),'correctReferenceOmitted':omit_correct,'correctPasses':sum(x['passed'] and x['correct'] for x in band_trials),'incorrectPasses':sum(x['passed'] and not x['correct'] for x in band_trials),'held':sum(not x['passed'] for x in band_trials),'changedIdentity':sum(x['predictedDexNo']!=x['fullPredictedDexNo'] for x in band_trials),'changedDecision':sum(x['passed']!=x['fullPassed'] for x in band_trials),'newIncorrectPasses':sum(x['passed'] and (omit_correct or not x['correct']) and not (x['fullPassed'] and (omit_correct or x['fullPredictedDexNo']!=x['expectedDexNo'])) for x in band_trials),'trials':band_trials,'autoRegister':False}
-        result['profile']=profile;result['preferredBandAudit']['profile']=profile;result['finalValueAudit']=final_value
+        result['profile']=profile;result['preferredBandAudit']['profile']=profile;result['finalValueAudit']=final_value;result['initialPoolAudit']=initial_pool
         if profile=='device-scale-shadow':result['fineAlignmentShadow']={'attempted':len(fine_trials),'correctRecovery':sum(x['recovered'] and x['correct'] for x in fine_trials),'wrongRecovery':sum(x['recovered'] and not x['correct'] for x in fine_trials),'trials':fine_trials}
         if not omit_correct and profile=='center':result['geometryAudit']=self.geometry_retrieval_audit()
         return result
@@ -692,6 +722,7 @@ if __name__=='__main__':
             print(json.dumps(audit,ensure_ascii=False))
             import sys
             print('Geometry retrieval shadow:',json.dumps(audit['geometryAudit'],ensure_ascii=False,separators=(',',':')),file=sys.stderr)
+            print('Initial pool known:',json.dumps(audit['initialPoolAudit'],ensure_ascii=False),file=sys.stderr)
             print('Final verifier value known:',json.dumps(audit['finalValueAudit'],ensure_ascii=False),file=sys.stderr)
             print('Preferred scale band known shadow:',json.dumps({k:v for k,v in audit['preferredBandAudit'].items() if k!='trials'}),file=sys.stderr)
             device=index.known_reference_audit(profile='device-scale-shadow')
@@ -701,6 +732,7 @@ if __name__=='__main__':
             audit=index.known_reference_audit(omit_correct=True)
             print(json.dumps(audit,ensure_ascii=False))
             import sys
+            print('Initial pool unknown:',json.dumps(audit['initialPoolAudit'],ensure_ascii=False),file=sys.stderr)
             print('Final verifier value unknown:',json.dumps(audit['finalValueAudit'],ensure_ascii=False),file=sys.stderr)
             print('Preferred scale band unknown shadow:',json.dumps({k:v for k,v in audit['preferredBandAudit'].items() if k!='trials'}),file=sys.stderr)
             device=index.known_reference_audit(omit_correct=True,profile='device-scale-shadow')

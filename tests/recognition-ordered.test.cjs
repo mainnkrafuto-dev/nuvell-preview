@@ -84,6 +84,23 @@ function same(a,b,path='root'){
   const rival=await trial('selective',{},.90);assert.equal(rival.item.finalVerification.mode,'full');assert.equal(rival.item.passesExperimentalDoubleCheck,false);
   console.log('Range retry reuse: exact stored evidence, risk fallback, rival rejection passed');
  }
+ // Initial shortlist shadow must detect a hidden stronger rival, a
+ // false anchor, and an expanded order window, without changing results.
+ {
+  const rows=Array.from({length:35},(_,i)=>({dexNo:101+i,element:'火',acquisition:'gacha',terminalCandidates:[101+i],mappingStatus:'active'}));
+  const expected=[130,120,110];let audit=null;
+  const args={rows,element:'火',revision:'initial-shadow',count:3,rankSlot:i=>rows.map(r=>({dexNo:r.dexNo,coarse:r.dexNo===expected[i]?.99:r.dexNo===expected[i]+1?.98:r.dexNo===expected[i]-1?.4:.7})),scoreSlot:(i,n)=>n===expected[i]?(i===1?.88:.96):i===1&&n===119?.90:.20};
+  const baseline=await NuvellRecognitionOrdered.run(args),shadow=await NuvellRecognitionOrdered.run({...args,initialPoolAudit:v=>audit=v});
+  assert.deepEqual(shadow,baseline);
+  // 119 is not necessarily in the first 30 under a tied coarse ranking;
+  // use an explicit rank-10 rival for the false-anchor test.
+  const args2={...args,rankSlot:i=>rows.map(r=>({dexNo:r.dexNo,coarse:r.dexNo===expected[i]?.99:r.dexNo===119?.60:r.dexNo>=101&&r.dexNo<=108?.7:.1}))};
+  await NuvellRecognitionOrdered.run({...args2,initialPoolAudit:v=>audit=v});
+  assert.equal(audit['5_adaptive'].winnerChanges,1);assert.equal(audit['5_adaptive'].newStrong,1);
+  assert.equal(audit['15_adaptive'].winnerChanges,0);assert.ok(audit['5_adaptive'].compared<audit['5_adaptive'].full);
+  assert.ok(audit['5_adaptive'].boundsChanges>0);
+  console.log('Initial shortlist shadow: hidden rival, false anchor, range change and unchanged actual output passed');
+ }
  console.log('Fine recovery strict gates: 5 cases');
  console.log('1500-slot / 4500-reference synthetic ordered scale regression passed');
  console.log('Ordered recognition Python/JS parity:',cases.length,'complete synthetic batches');

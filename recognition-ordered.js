@@ -69,6 +69,31 @@ function recheck(p,rs,bounds,element){
  return {slot:p.slot,proposal:p.proposal,imageTop:p.imageTop,secondImageTop:top,secondMargin:gap,bounds,reasons,passesExperimentalDoubleCheck:!reasons.length,autoRegister:false};
 }
 const formation={'進化前':0,'未進化':0,'獣神化前':0,'真獣神化前':0,'進化':1,'神化':1,'獣神化':2,'獣神化・改':3,'獣神化改':3,'真獣神化':4};
+function initialPoolShadow(results,topIds,expand,domain,fullWindows){
+ const strong=rs=>rs.length>=2&&valid(rs[0])&&!invalid(rs)&&rs[0].precise>=.85&&rs[0].precise-rs[1].precise>=.12;
+ const full=results.map(ranked),base=proposals(full),out={};
+ for(const k of [5,10,15]){
+  const small=full.map((rs,i)=>{const keep=expand(topIds[i].slice(0,k));return rs.filter(r=>keep.has(r.dexNo))});
+  const adaptive=small.map((rs,i)=>strong(rs)?rs:full[i]);
+  for(const [name,trial] of [['fixed',small],['adaptive',adaptive]]){
+   const win=windows(trial),ps=proposals(trial);
+   const a={slots:0,full:0,compared:0,expandedToFull:0,winnerChanges:0,runnerUpChanges:0,newStrong:0,lostStrong:0,proposalChanges:0,initialDecisionChanges:0,anchorConsistencyChanges:Number(win.consistent!==fullWindows.consistent),boundsChanges:0,fullRangeUnion:0,trialRangeUnion:0};
+   for(let i=0;i<full.length;i++){
+    const f=full[i],r=trial[i];if(!f.length)continue;
+    a.slots++;a.full+=f.length;a.compared+=r.length;a.expandedToFull+=Number(name==='adaptive'&&!strong(small[i])&&small[i].length<f.length);
+    a.winnerChanges+=Number(f[0]?.dexNo!==r[0]?.dexNo);a.runnerUpChanges+=Number(f[1]?.dexNo!==r[1]?.dexNo);
+    a.newStrong+=Number(!strong(f)&&strong(r));a.lostStrong+=Number(strong(f)&&!strong(r));
+    a.proposalChanges+=Number(base[i].proposal?.dexNo!==ps[i].proposal?.dexNo);a.initialDecisionChanges+=Number(!base[i].reasons.length!==!ps[i].reasons.length);
+    const b=fullWindows.all.get(i),d=win.all.get(i);
+    a.boundsChanges+=Number(JSON.stringify(b)!==JSON.stringify(d));
+    a.fullRangeUnion+=new Set([...f.map(x=>x.dexNo),...(b?domain(b):[])]).size;
+    a.trialRangeUnion+=new Set([...r.map(x=>x.dexNo),...(d?domain(d):[])]).size;
+   }
+   out[k+'_'+name]=a;
+  }
+ }
+ return out;
+}
 function registration(results,byDex){
  const slots=results.map(x=>{
   const n=x.stage1.candidate?.dexNo??null,row=byDex.get(n),ids=row?.terminalCandidates||[],mappingReasons=[];
@@ -92,7 +117,7 @@ function registration(results,byDex){
  const counts={},mappingCounts={};for(const x of slots){counts[x.decision]=(counts[x.decision]||0)+1;mappingCounts[x.mappingDecision]=(mappingCounts[x.mappingDecision]||0)+1}
  return {slots,counts,mappingCounts,autoRegister:false};
 }
-async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,alternateObservation=null,fineSlot=null,finalPoolAudit=null,fastRetries=false,finalPolicy='full',onProgress=()=>{}}){
+async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,scoreSlot,backgroundEligible=null,backgroundSlot=null,alternateObservation=null,fineSlot=null,finalPoolAudit=null,initialPoolAudit=null,fastRetries=false,finalPolicy='full',onProgress=()=>{}}){
  if(!elements.includes(element)||!revision||!Number.isSafeInteger(count)||count<1||!Array.isArray(rows))throw Error('invalid recognition batch');
  const byDex=new Map(rows.map(r=>[r.dexNo,r]));if(byDex.size!==rows.length||rows.some(r=>!Number.isSafeInteger(r.dexNo)||r.dexNo<1))throw Error('invalid catalog identity');
  const gallery=rows.filter(r=>r.element===element&&r.acquisition==='gacha'),allowed=new Set(gallery.map(r=>r.dexNo)),hold=new Set(holds);
@@ -119,16 +144,17 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
   const scores=[];for(const n of nums(pool))scores.push(n===target?first:await score(i,n,'retry'));
   return {scores};
  }
- const results=[];
+ const results=[],topIds=[];
  for(let i=0;i<count;i++){
-  if(hold.has(i)){results.push([]);continue}
+  if(hold.has(i)){results.push([]);topIds.push([]);continue}
   const ranking=await rankSlot(i);
   if(ranking.length!==allowed.size||new Set(ranking.map(r=>r.dexNo)).size!==allowed.size||ranking.some(r=>!allowed.has(r.dexNo)||!Number.isFinite(r.coarse)))throw Error('incomplete coarse ranking');
   const coarse=new Map(ranking.map(r=>[r.dexNo,r.coarse])),top=[...ranking].sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,30);
-  const p=expand(top.map(r=>r.dexNo)),out=[];for(const n of nums(p))out.push(await score(i,n,'tile',coarse.get(n),true));
+  topIds.push(top.map(r=>r.dexNo));const p=expand(top.map(r=>r.dexNo)),out=[];for(const n of nums(p))out.push(await score(i,n,'tile',coarse.get(n),true));
   results.push(out.sort((a,b)=>b.precise-a.precise||b.coarse-a.coarse||a.dexNo-b.dexNo));onProgress({phase:'initial',done:i+1,total:count});
  }
  const initial=proposals(results),win=windows(results),expanded={},recovered={},ev={};
+ if(initialPoolAudit)initialPoolAudit(initialPoolShadow(results,topIds,expand,domain,win));
  for(const [i,b] of win.all){
   if(hold.has(i))continue;
   const ids=domain(b),prior=new Map(results[i].map(r=>[r.dexNo,r]));
@@ -303,6 +329,7 @@ async function runRGB({cv,gallery,rows,crops,observations,getReference,neighbors
   ...(observations?{alternateObservation}:{}),
   ...(precision.fineScore?{fineSlot}:{}),
   ...(precision.finalPoolAudit?{finalPoolAudit:precision.finalPoolAudit}:{}),
+  ...(precision.initialPoolAudit?{initialPoolAudit:precision.initialPoolAudit}:{}),
   ...(precision.backgroundMask&&precision.scoreBackground?{backgroundEligible:async(i,n)=>!!(await referenceMask(n)).mask,backgroundSlot:async(i,n,mode)=>{const {ref,mask}=await referenceMask(n);return mask?precision.scoreBackground(cv,crops[i],ref,mode,mask):null}}:{}),
   rankSlot:i=>{
    const cached=initialEvidence?.[i]?.ranking;

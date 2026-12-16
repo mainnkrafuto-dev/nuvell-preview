@@ -235,7 +235,7 @@ jobs:
     # Experimental artifact only. Does not gate or write the app catalog.
     needs: audit
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     permissions:
       contents: read
     steps:
