@@ -90,5 +90,6 @@ require('../recognition-precision.js');
  assert.equal(retained.alignmentBuilds,probes.reduce((n,p)=>n+p.refs.length*3,0));
  }finally{NuvellRecognitionPrecision.endBatch()}
  console.log('Interleaved alignment reuse:',retained.crossQueryAlignmentHits);
+ await require('./recognition-ncc-shadow.cjs')(cv,fixtures);
  console.log('Precision parity:',fixtures.length,'pairs x modes:',compared,'max score error:',max);
 })().catch(e=>{console.error(e);process.exitCode=1});
