@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-21','recognition-precision.js?v=engine-metrics-17b','recognition-ordered.js?v=engine-metrics-22','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-22','recognition-staged.js?v=engine-metrics-22','recognition-rows.js?v=engine-metrics-19');
+importScripts('recognition-coarse.js?v=engine-metrics-21','recognition-precision.js?v=engine-metrics-17b','recognition-ordered.js?v=engine-metrics-23','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-22','recognition-staged.js?v=engine-metrics-22','recognition-rows.js?v=engine-metrics-19');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -156,8 +156,8 @@ self.onmessage=async({data:m})=>{
     }
     for(const n of wanted)if(!reviewReferences[n]&&!missingReferenceImages.includes(n))missingReferenceImages.push(n)
    }
-   const omitted=report.results.filter(r=>r.finalVerification?.mode==='stage1_only_experiment');
-   const performanceMetrics={nccBackend:backend,finalPolicy,finalVerification:{omittedSlots:omitted.length,omittedComparisons:omitted.reduce((n,r)=>n+r.finalVerification.omittedComparisons,0),fullOrHeldSlots:report.results.length-omitted.length},workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,exactCropReuse:{ms:dedupMs,duplicateSlots:dedup.reused,logicalBytesShared:dedup.bytes},precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
+   const omitted=report.results.filter(r=>['stage1_only_experiment','range_retry_reused_experiment'].includes(r.finalVerification?.mode));
+   const performanceMetrics={nccBackend:backend,finalPolicy,finalVerification:{omittedSlots:omitted.length,rangeRetryReusedSlots:omitted.filter(r=>r.finalVerification.mode==='range_retry_reused_experiment').length,omittedComparisons:omitted.reduce((n,r)=>n+r.finalVerification.omittedComparisons,0),fullOrHeldSlots:report.results.length-omitted.length},workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,exactCropReuse:{ms:dedupMs,duplicateSlots:dedup.reused,logicalBytesShared:dedup.bytes},precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
    const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics,reviewLabels,missingReferenceImages}};
    if(m.type==='run-screenshots'&&m.reviewImages===true){
     result.reviewImages=crops;result.reviewReferences=reviewReferences;

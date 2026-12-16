@@ -153,10 +153,22 @@ async function run({rows,element,revision,count,holds=[],neighbors={},rankSlot,s
    // Use existing strict gates; no new score threshold and no omitted
    // first-stage competitor. Both independent adjacent anchor bounds,
    // full range evidence and forward/backward order must already agree.
-   // Risk pairs, weak/recovered candidates, endpoints and incomplete
+   // Risk pairs, unresolved weak candidates, endpoints and incomplete
    // evidence retain the original full verifier and recovery pipeline.
-   const eligible=win.consistent&&!win.weak.has(i)&&!recovered[i]&&!p.reasons.length&&!first.reasons.length&&target===first.proposal?.dexNo&&target===candidates[i]?.dexNo&&dir[i].head&&dir[i].tail&&e?.bothAnchors&&e.rangeWinnerAgrees&&e.rangeSeparated&&!e.invalidScores&&e.globalMargin>=.12&&inside(p.proposal,b)&&!risky.has(target)&&pool.size>=2&&[...pool].every(n=>scored.has(n));
-   if(eligible){
+   const eligible=win.consistent&&!p.reasons.length&&target===first.proposal?.dexNo&&target===candidates[i]?.dexNo&&dir[i].head&&dir[i].tail&&e?.bothAnchors&&e.rangeWinnerAgrees&&e.rangeSeparated&&!e.invalidScores&&e.globalMargin>=.12&&inside(p.proposal,b)&&!risky.has(target)&&pool.size>=2&&[...pool].every(n=>scored.has(n));
+   // A successful range retry already compared the entire competing pool
+   // with the alternate central patch and held/full-region scorer. Reuse
+   // those actual scores only if the final pool is also fully covered.
+   // The original proposal must have agreed and failed only absolute score.
+   const rescue=recovered[i];
+   if(eligible&&win.weak.has(i)&&rescue?.passed&&first.reasons.length===1&&first.reasons[0]==='weak_image'&&rescue.initialTop?.dexNo===target&&rescue.alternateTop?.[0]?.dexNo===target&&rescue.compared===scored.size){
+    const prior=recheck(p,results[i].filter(r=>pool.has(r.dexNo)),b,element);
+    if(prior.passesExperimentalDoubleCheck){
+     checked.push({...prior,rangeSize:ids.length,compared:0,finalVerification:{mode:'range_retry_reused_experiment',omittedComparisons:pool.size,reusedComparisons:pool.size,scoreMode:'retry'},rangeRecovery:rescue,stage1,headTail:dir[i]});
+     onProgress({phase:'final',done:i+1,total:count});continue
+    }
+   }
+   if(eligible&&!win.weak.has(i)&&!rescue&&!first.reasons.length){
     // Compatibility pass flag is experimental acceptance only. Do not
     // fabricate a second-image score or claim a second-image match.
     checked.push({slot:p.slot,proposal:p.proposal,imageTop:p.imageTop,secondImageTop:null,secondMargin:null,bounds:b,reasons:[],passesExperimentalDoubleCheck:true,autoRegister:false,rangeSize:ids.length,compared:0,finalVerification:{mode:'stage1_only_experiment',omittedComparisons:pool.size},rangeRecovery:null,stage1,headTail:dir[i]});

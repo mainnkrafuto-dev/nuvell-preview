@@ -63,6 +63,27 @@ function same(a,b,path='root'){
   assert.equal(selective.report.autoRegister,false);
   console.log('Selective final verification: strict interior, risk, weak, endpoints and no fabricated score passed');
  }
+ // A fully evaluated successful range retry need not be scored again
+ // under the selective experiment. Keep original fallback on any risk,
+ // changed winner, insufficient margin or normal full-policy run.
+ {
+  const rows=[101,102,103,104,105].map(dexNo=>({dexNo,element:'火',acquisition:'gacha',terminalCandidates:[dexNo],mappingStatus:'active'})),expected=[105,104,103,102,101];
+  async function trial(policy,risk={},retryRival=.25){
+   const calls=[];
+   const report=await NuvellRecognitionOrdered.run({rows,element:'火',revision:'reuse-retry',count:5,finalPolicy:policy,neighbors:risk,fastRetries:true,rankSlot:i=>rows.map(r=>({dexNo:r.dexNo,coarse:r.dexNo===expected[i]?.99:.2})),scoreSlot:(i,n,mode)=>{calls.push([i,n,mode]);if(i!==2)return n===expected[i]?.96:.2;return n===103?(mode==='tile'?.83:mode==='retry'?.94:.81):mode==='retry'?retryRival:.2}});
+   return {item:report.results[2],calls};
+  }
+  const full=await trial('full'),reuse=await trial('selective');
+  assert.equal(full.item.rangeRecovery.passed,true);
+  assert.equal(full.item.passesExperimentalDoubleCheck,false);
+  assert.equal(reuse.item.finalVerification.mode,'range_retry_reused_experiment');
+  assert.equal(reuse.item.secondImageTop.precise,.94);
+  assert.equal(reuse.item.passesExperimentalDoubleCheck,true);
+  assert.equal(reuse.calls.filter(x=>x[0]===2&&x[2]==='verify').length,0);
+  const risk=await trial('selective',{101:[103]});assert.equal(risk.item.finalVerification.mode,'full');assert.equal(risk.item.passesExperimentalDoubleCheck,false);
+  const rival=await trial('selective',{},.90);assert.equal(rival.item.finalVerification.mode,'full');assert.equal(rival.item.passesExperimentalDoubleCheck,false);
+  console.log('Range retry reuse: exact stored evidence, risk fallback, rival rejection passed');
+ }
  console.log('Fine recovery strict gates: 5 cases');
  console.log('1500-slot / 4500-reference synthetic ordered scale regression passed');
  console.log('Ordered recognition Python/JS parity:',cases.length,'complete synthetic batches');
