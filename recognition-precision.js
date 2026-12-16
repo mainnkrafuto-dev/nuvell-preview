@@ -72,10 +72,16 @@ function clearQuery(){
 }
 function beginBatch(cv){
  endBatch();
- batch={cv,query:null,patches:new Map(),hypotheses:new WeakMap(),stats:{patchBuilds:0,patchHits:0,alignmentBuilds:0,alignmentHits:0,skippedRemaps:0}};
+ batch={cv,query:null,patches:new Map(),hypotheses:new WeakMap(),scratch:null,stats:{patchBuilds:0,patchHits:0,alignmentBuilds:0,alignmentHits:0,skippedRemaps:0,scratchBuilds:0,scratchHits:0,patchMs:0,alignmentMs:0,templateCalls:0,remapCalls:0,remapMs:0,scoreMs:0,modes:{tile:{calls:0,ms:0},verify:{calls:0,ms:0},retry:{calls:0,ms:0}},backgroundCalls:0,backgroundMs:0,tileStrongAlignment:{count:0,scaleX:{},scaleY:{},offsetX:{},offsetY:{}}}};
  return batch.stats
 }
-function endBatch(){if(batch){clearQuery();batch=null}}
+function endBatch(){if(batch){const old=batch;try{clearQuery()}finally{try{for(const m of old.scratch?.mats??[])m.delete()}finally{batch=null}}}}
+function scratch(cv,keep,active){
+ if(active&&batch.scratch){batch.stats.scratchHits++;return batch.scratch}
+ const mats=[],make=(...args)=>{const m=active?new cv.Mat(...args):keep(new cv.Mat(...args));if(active)mats.push(m);return m};
+ try{const s={mats,mapX:make(W,W,cv.CV_32FC1),mapY:make(W,W,cv.CV_32FC1),aligned:make(),baseValid:new Uint8Array(N),xs:new Float32Array(W),ys:new Float32Array(W),xValid:new Uint8Array(W)};if(active){batch.scratch=s;batch.stats.scratchBuilds++}return s}catch(e){for(const m of mats)m.delete();throw e}
+}
+function recordAlignment(stats,h,pw,ph,x0,y0){const [,x,y,w,height]=h,a=stats.tileStrongAlignment;const bin=(o,v)=>{const k=String(Math.round(v*100)/100);o[k]=(o[k]??0)+1};a.count++;bin(a.scaleX,w/pw);bin(a.scaleY,height/ph);bin(a.offsetX,(x+8-x0*w/pw)/120);bin(a.offsetY,(y+8-y0*height/ph)/120)}
 function patchesFor(cv,query,mode,x0,y0,pw,ph,step,end){
  const active=batch?.cv===cv;
  if(active&&batch.query!==query){clearQuery();batch.query=query}
@@ -99,8 +105,10 @@ function score(cv,query,reference,mode,background=null){
  const step=mode==='verify'?.08:.04,end=tile?1.361:1.401,owned=[];
  const centralIndices=background?Array.from({length:pw*ph},(_,i)=>(y0+Math.floor(i/pw))*W+x0+i%pw):null;
  const keep=m=>{owned.push(m);return m};
+ const active=batch?.cv===cv,stats=active?batch.stats:null,start=stats?performance.now():0;let bestHyp=null;
+ if(stats){stats.modes[mode].calls++;if(background)stats.backgroundCalls++}
  try{
-  const active=batch?.cv===cv,mats=patchesFor(cv,query,mode,x0,y0,pw,ph,step,end);
+  const patchStart=stats?performance.now():0,mats=patchesFor(cv,query,mode,x0,y0,pw,ph,step,end);if(stats)stats.patchMs+=performance.now()-patchStart;
   if(!active)owned.push(...mats);
   const ref=keep(cv.matFromArray(120,120,cv.CV_8UC3,reference));
   let byOffset=null,hyp=null;
@@ -112,29 +120,29 @@ function score(cv,query,reference,mode,background=null){
   }
   if(hyp){batch.stats.alignmentHits++}
   else{
-   const canvas=keep(ref.roi(new cv.Rect(8,8,104,104))),match=keep(new cv.Mat());hyp=[];
+   const alignStart=stats?performance.now():0,canvas=keep(ref.roi(new cv.Rect(8,8,104,104))),match=keep(new cv.Mat());hyp=[];
    for(const scaled of mats){
     cv.matchTemplate(canvas,scaled,match,cv.TM_CCOEFF_NORMED);
     const m=cv.minMaxLoc(match);
     hyp.push([m.maxVal,m.maxLoc.x,m.maxLoc.y,scaled.cols,scaled.rows]);
    }
    hyp.sort((a,b)=>{for(let i=0;i<5;i++){if(a[i]!==b[i])return b[i]-a[i]}return 0});
-   if(active){byOffset.set(key,hyp);batch.stats.alignmentBuilds++}
+   if(active){byOffset.set(key,hyp);stats.alignmentBuilds++;stats.templateCalls+=mats.length;stats.alignmentMs+=performance.now()-alignStart}
   }
-  const mapX=keep(new cv.Mat(W,W,cv.CV_32FC1)),mapY=keep(new cv.Mat(W,W,cv.CV_32FC1)),aligned=keep(new cv.Mat());
+  const {mapX,mapY,aligned,baseValid,xs,ys,xValid}=scratch(cv,keep,active);
   let best=-2;
-  for(const [rawCentral,xx,yy,w,h] of hyp.slice(0,mode==='verify'?2:3)){
+  for(const hypothesis of hyp.slice(0,mode==='verify'?2:3)){
+   const [rawCentral,xx,yy,w,h]=hypothesis;
    // Correlations cannot exceed one and distance penalties cannot be
    // negative. This exact bound does not apply after background masking.
    if(!background&&.35*rawCentral+.65+1e-9<best){if(active)batch.stats.skippedRemaps++;continue}
-   const mx=mapX.data32F,my=mapY.data32F,baseValid=new Uint8Array(N);
+   const mx=mapX.data32F,my=mapY.data32F;baseValid.fill(0);
    // The map is separable. Preserve Float32 rounding and the original
    // arithmetic order while calculating only 106 values per axis.
-   const xs=new Float32Array(W),ys=new Float32Array(W),xValid=new Uint8Array(W);
    for(let x=0;x<W;x++){xs[x]=(x-x0+.5)*(w/pw)+xx+7.5;xValid[x]=xs[x]>=13&&xs[x]<107?1:0}
    for(let y=0;y<W;y++)ys[y]=(y-y0+.5)*(h/ph)+yy+7.5;
    for(let y=0;y<W;y++){const start=y*W;mx.set(xs,start);my.fill(ys[y],start,start+W);if(ys[y]>=13&&ys[y]<107)baseValid.set(xValid,start)}
-   cv.remap(ref,aligned,mapX,mapY,cv.INTER_LINEAR,cv.BORDER_CONSTANT,new cv.Scalar(0,0,0,0));
+   const remapStart=stats?performance.now():0;cv.remap(ref,aligned,mapX,mapY,cv.INTER_LINEAR,cv.BORDER_CONSTANT,new cv.Scalar(0,0,0,0));if(stats){stats.remapCalls++;stats.remapMs+=performance.now()-remapStart}
    const pixels=aligned.data;
    for(const mask of background||[null]){
    let central=rawCentral;const valid=mask?baseValid.slice():baseValid;
@@ -149,7 +157,7 @@ function score(cv,query,reference,mode,background=null){
    if(tile){
     const ts=[];
     for(const mask of tiles){const c=corr(query,pixels,mask,valid,130);if(c)ts.push(c[0]-.12*c[1]/75)}
-    if(ts.length>=8){ts.sort((a,b)=>a-b);best=Math.max(best,.35*central+.65*ts.slice(2).reduce((s,v)=>s+v,0)/(ts.length-2))}
+    if(ts.length>=8){ts.sort((a,b)=>a-b);const v=.35*central+.65*ts.slice(2).reduce((s,v)=>s+v,0)/(ts.length-2);if(v>best)bestHyp=hypothesis;best=Math.max(best,v)}
    }else{
     const hc=corr(query,pixels,weak?retryHeld:held,valid,weak?500:700);
     const fc=corr(query,pixels,weak?retry:visible,valid,1);
@@ -158,8 +166,9 @@ function score(cv,query,reference,mode,background=null){
    }
   }
   if(!Number.isFinite(best))throw Error('nonfinite precision score');
+  if(stats&&tile&&!background&&best>=.85&&bestHyp)recordAlignment(stats,bestHyp,pw,ph,x0,y0);
   return background&&best===-2?null:best;
- }finally{for(let i=owned.length-1;i>=0;i--)owned[i].delete()}
+ }finally{for(let i=owned.length-1;i>=0;i--)owned[i].delete();if(stats){const elapsed=performance.now()-start;stats.scoreMs+=elapsed;stats.modes[mode].ms+=elapsed;if(background)stats.backgroundMs+=elapsed}}
 }
 root.NuvellRecognitionPrecision=Object.freeze({score,beginBatch,endBatch,backgroundMask,expandMask,scoreBackground:(cv,q,r,mode,mask)=>mask?score(cv,q,r,mode,[mask,expandMask(mask)].filter(Boolean)):null});
 })(globalThis);

@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js?v=frame-motion-3','recognition-staged.js?v=frame-motion-3','recognition-rows.js?v=frame-motion-3');
+importScripts('recognition-coarse.js?v=engine-metrics-1','recognition-precision.js?v=engine-metrics-1','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js?v=frame-motion-3','recognition-staged.js?v=frame-motion-3','recognition-rows.js?v=frame-motion-3');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -65,7 +65,7 @@ self.onmessage=async({data:m})=>{
     crops=m.crops.map(q=>q===null?null:new Uint8Array(q));
     observations=m.observations?.map(a=>a.map(q=>new Uint8Array(q)));
    }
-   const rowMs=performance.now()-rowStart,recognitionStart=performance.now(),precisionStats=NuvellRecognitionPrecision.beginBatch(cv);
+   const rowMs=performance.now()-rowStart,recognitionStart=performance.now(),precisionStats=NuvellRecognitionPrecision.beginBatch(cv),coarseStats=NuvellRecognitionCoarse.beginBatch();
    const strategy=m.strategy??'attribute-first';
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
@@ -99,7 +99,7 @@ self.onmessage=async({data:m})=>{
     const item=NuvellRecognitionOrdered.registration([r],metadata).slots[0];report.registrationReview.slots[r.slot]=item;
    }
    if(metadata){const counts={},mappingCounts={};for(const s of report.registrationReview.slots){counts[s.decision]=(counts[s.decision]||0)+1;mappingCounts[s.mappingDecision]=(mappingCounts[s.mappingDecision]||0)+1}report.registrationReview.counts=counts;report.registrationReview.mappingCounts=mappingCounts}
-   const recognitionMs=performance.now()-recognitionStart;NuvellRecognitionPrecision.endBatch();
+   const recognitionMs=performance.now()-recognitionStart;NuvellRecognitionPrecision.endBatch();NuvellRecognitionCoarse.endBatch();
    // Return the selected source crops separately for local visual review.
    // They are never included in the JSON report or persisted.
    const ids=new Set(report.registrationReview.slots.flatMap(s=>[s.sourceDexNo,...s.targetCandidates]).filter(Number.isSafeInteger));
@@ -119,7 +119,7 @@ self.onmessage=async({data:m})=>{
     }
     for(const n of wanted)if(!reviewReferences[n]&&!missingReferenceImages.includes(n))missingReferenceImages.push(n)
    }
-   const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,precision:{...precisionStats},assets:{...assetSession.stats}};
+   const performanceMetrics={workerMs:performance.now()-started,releaseMs,wasmMs,rowMs,recognitionMs,precision:{...precisionStats},coarse:{...coarseStats},assets:{...assetSession.stats}};
    const result={id,type:'result',report:{...report,...(capture?{capture}:{}),performanceMetrics,reviewLabels,missingReferenceImages}};
    if(m.type==='run-screenshots'&&m.reviewImages===true){
     result.reviewImages=crops;result.reviewReferences=reviewReferences;
@@ -134,5 +134,5 @@ self.onmessage=async({data:m})=>{
    self.postMessage({id,type:'result',report});
   }else throw Error('unknown request');
  }catch(e){self.postMessage({id,type:'error',message:String(e.message||e)})}
- finally{NuvellRecognitionPrecision.endBatch();busy=false}
+ finally{NuvellRecognitionPrecision.endBatch();NuvellRecognitionCoarse.endBatch();busy=false}
 };

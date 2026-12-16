@@ -18,11 +18,17 @@ function weights(start,end,size){
   out.push(a.map(([j,v])=>[j,v/sum]));
  }return out;
 }
+// Geometry-only coefficients: independent of the player image. Bounded per worker.
+const plans=new Map();let metrics=null;
+function beginBatch(){plans.clear();metrics={rankCalls:0,rankMs:0,featureMs:0,variants:0,referenceVariantPairs:0,planBuilds:0,planHits:0};return metrics}
+function endBatch(){plans.clear();metrics=null}
 function resizeCrop(rgb,width,height,rect){
  if(!(rgb instanceof Uint8Array)||rgb.length!==width*height*3||!Number.isInteger(width)||!Number.isInteger(height)||width<32||height<32)throw Error('invalid RGB crop');
  const [x0,y0,x1,y1]=rect.map((x,i)=>round(x*(i%2?height:width)));
  if(x1<=x0||y1<=y0)throw Error('empty feature crop');
- const wx=weights(x0,x1,12),wy=weights(y0,y1,12),tmp=new Uint8Array((y1-y0)*36),out=new Uint8Array(432);
+ const key=[x0,y0,x1,y1].join(':');let plan=plans.get(key);
+ if(!plan){plan={wx:weights(x0,x1,12),wy:weights(y0,y1,12)};if(plans.size>=256)plans.delete(plans.keys().next().value);plans.set(key,plan);if(metrics)metrics.planBuilds++}else if(metrics)metrics.planHits++;
+ const {wx,wy}=plan,tmp=new Uint8Array((y1-y0)*36),out=new Uint8Array(432);
  for(let y=y0;y<y1;y++)for(let x=0;x<12;x++)for(let c=0;c<3;c++){let v=0;for(const [j,a] of wx[x])v+=rgb[(y*width+j)*3+c]*a;tmp[(y-y0)*36+x*3+c]=Math.round(v)}
  for(let y=0;y<12;y++)for(let x=0;x<36;x++){let v=0;for(const [j,a] of wy[y])v+=tmp[(j-y0)*36+x]*a;out[y*36+x]=Math.round(v)}
  return out;
@@ -68,6 +74,6 @@ function rankFeatures(gallery,features,limit=30){
   }return {dexNo:ref.dexNo,coarse:best}
  });return out.sort((a,b)=>b.coarse-a.coarse||a.dexNo-b.dexNo).slice(0,limit);
 }
-function rankRGB(gallery,rgb,w,h,limit=30){return rankFeatures(gallery,variants(gallery.rect).map(v=>resizeCrop(rgb,w,h,v)),limit)}
-root.NuvellRecognitionCoarse=Object.freeze({variants,resizeCrop,createGallery,verifiedGallery,rankFeatures,rankRGB});
+function rankRGB(gallery,rgb,w,h,limit=30){const t=metrics?performance.now():0,features=variants(gallery.rect).map(v=>resizeCrop(rgb,w,h,v)),middle=metrics?performance.now():0;const result=rankFeatures(gallery,features,limit);if(metrics){metrics.rankCalls++;metrics.variants+=features.length;metrics.referenceVariantPairs+=features.length*gallery.refs.length;metrics.featureMs+=middle-t;metrics.rankMs+=performance.now()-middle}return result}
+root.NuvellRecognitionCoarse=Object.freeze({variants,resizeCrop,createGallery,verifiedGallery,rankFeatures,rankRGB,beginBatch,endBatch});
 })(globalThis);
