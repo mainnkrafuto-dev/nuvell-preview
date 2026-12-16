@@ -129,7 +129,7 @@ async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{}
    if(!top)throw Error('empty attribute image evidence');
    evidence[i].images.push({...top,runnerUpScore:runner?.score??null});
    if(memo)memo.set(element+':'+i,cached);
-   onProgress({phase:'attribute-probe',element,done:i+1,total:crops.length});
+   onProgress({phase:'attribute-probe',element,slot:i,frameScope:crops.flatMap((q,j)=>q?[j]:[]),done:i+1,total:crops.length});
   }
  }
  return evidence;
@@ -172,7 +172,7 @@ async function resolveBoundaries({evidence,revision,loadGroup,score,initialScore
     if(!Number.isFinite(v))throw Error('invalid boundary score');
     j.all.set(n,{element,dexNo:n,score:v});
    }
-   onProgress({phase:'boundary-range',element,slot:i});
+   onProgress({phase:'boundary-range',element,slot:i,frameScope:[...jobs.keys()]});
   }
  }
  const eligible=new Map();
@@ -194,7 +194,7 @@ async function resolveBoundaries({evidence,revision,loadGroup,score,initialScore
     if(!Number.isFinite(v))throw Error('invalid boundary verification');
     j.verified.set(r.dexNo,{...r,score:v});
    }
-   onProgress({phase:'boundary-verify',element,slot:i});
+   onProgress({phase:'boundary-verify',element,slot:i,frameScope:[...eligible].filter(([,job])=>[...job.all.values()].some(v=>v.element===element)).map(([j])=>j)});
   }
  }
  for(const [i,j] of eligible){
@@ -227,7 +227,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   score:async(g,i,n,mode)=>root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),mode),onProgress});
  return recognize({evidence,revision,prepared,runGroup:async(element,indices)=>{
   const g=await loadGroup(element);
-  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence:indices.map(i=>memo.get(element+':'+i)),onProgress:p=>onProgress({...p,element})});
+  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence:indices.map(i=>memo.get(element+':'+i)),onProgress:p=>onProgress({...p,element,slot:indices[p.done-1],frameScope:indices})});
  }});
 }
 root.NuvellRecognitionMixed=Object.freeze({ORDER,badgeBounds,plan,dexBounds,resolveBoundaries,recognize,probe,runRGB});

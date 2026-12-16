@@ -324,8 +324,8 @@ function collect(cv,images,g,count,occlusions,rows,alignments,phases,layoutStrat
   const clean=choices.filter(v=>!v.occluded).sort((a,b)=>Math.min(b.y-top(b.image),g.bottom-b.y-s)-Math.min(a.y-top(a.image),g.bottom-a.y-s)||a.image-b.image);
   const selected=clean[0]??null;
   if(!selected){held.push(slot);crops.push(null);observations.push([])}else{
-   const v=selected;crops.push(crop(cv,images[v.image],v.x,v.y,s));
-   observations.push(clean.map(v=>crop(cv,images[v.image],v.x,v.y,s)));
+   const v=selected,q=crop(cv,images[v.image],v.x,v.y,s);crops.push(q);
+   observations.push(clean.map(v=>v===selected?q:crop(cv,images[v.image],v.x,v.y,s)));
   }
   provenance.push({slot,row,column,observations:choices,selected});
  }

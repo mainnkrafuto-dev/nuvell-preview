@@ -70,7 +70,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   const {g,ids}=await group(element);
   for(const i of indices){
    initial[i]=await evaluate(g,ids,i,[],'initial');
-   onProgress({phase:'attribute-first',element,slot:i,done:++initialDone,total:initialTotal,overall:.08+.34*initialDone/Math.max(1,initialTotal)});
+   onProgress({phase:'attribute-first',element,slot:i,frameScope:guessed.flatMap((v,j)=>v?[j]:[]),framePass:'attribute-first',done:++initialDone,total:initialTotal,overall:.08+.34*initialDone/Math.max(1,initialTotal)});
   }
  }
  // Only strong image matches with independently observed badges anchor
@@ -116,7 +116,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
    for(const n of domain)j.domain.add(n);
    const rs=await evaluate(g,ids,i,domain,'boundary');
    for(const r of rs){if(j.all.has(r.dexNo))throw Error('duplicate boundary identity');j.all.set(r.dexNo,r)}
-   onProgress({phase:'boundary-range',element,slot:i,done:++boundaryDone,total:boundaryTotal,overall:.42+.08*boundaryDone/Math.max(1,boundaryTotal)});
+   onProgress({phase:'boundary-range',element,slot:i,frameScope:active.map(([j])=>j),done:++boundaryDone,total:boundaryTotal,overall:.42+.08*boundaryDone/Math.max(1,boundaryTotal)});
   }
  }
  const eligible=new Map();
@@ -138,7 +138,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
     if(!Number.isFinite(s))throw Error('invalid boundary verify score');
     j.verified.set(r.dexNo,{...r,score:s});const entry=memo.get(element+':'+i);if(entry)(entry.verifyScores??=new Map()).set(r.dexNo,s);stats.boundaryVerify++;
    }
-   onProgress({phase:'boundary-verify',element,slot:i,done:++verifyDone,total:verifyTotal,overall:.50+.05*verifyDone/Math.max(1,verifyTotal)});
+   onProgress({phase:'boundary-verify',element,slot:i,frameScope:active.map(([j])=>j),done:++verifyDone,total:verifyTotal,overall:.50+.05*verifyDone/Math.max(1,verifyTotal)});
   }
  }
  for(const [i,j] of eligible){
@@ -157,7 +157,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   const {g}=await group(element);
   const initialEvidence=indices.map(i=>memo.get(element+':'+i));
   stats.rankReused+=initialEvidence.filter(e=>e?.ranking).length;
-  const r=await root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence,onProgress:p=>{const stage={initial:0,range:1,final:2}[p.phase]??0;const fraction=(stage+(p.total?p.done/p.total:0))/3;onProgress({...p,element,overall:.55+.38*(processed+indices.length*fraction)/Math.max(1,groupTotal)})}});processed+=indices.length;return r;
+  const r=await root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence,onProgress:p=>{const stage={initial:0,range:1,final:2}[p.phase]??0;const fraction=(stage+(p.total?p.done/p.total:0))/3;onProgress({...p,element,slot:indices[p.done-1],frameScope:indices,overall:.55+.38*(processed+indices.length*fraction)/Math.max(1,groupTotal)})}});processed+=indices.length;return r;
  }});
  // Any discovered sequence or identity contradiction must not be silently
  // accepted. The exhaustive strategy remains the fail-closed comparison path.

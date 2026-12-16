@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js','recognition-staged.js','recognition-rows.js?v=grid-recovery-1');
+importScripts('recognition-coarse.js','recognition-precision.js','recognition-ordered.js','recognition-assets.js','recognition-badge.js','recognition-mixed.js','recognition-staged.js','recognition-rows.js?v=frame-motion-1');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -53,12 +53,13 @@ self.onmessage=async({data:m})=>{
    let crops,observations,capture=null;
    if(m.type==='run-screenshots'){
     self.postMessage({id,type:'progress',phase:'row-alignment'});
-    const frames=m.images.map(im=>({width:im.width,height:im.height,rgb:new Uint8Array(im.rgb)}));
+    const frames=m.images.map(im=>({width:im.width,height:im.height,rgb:im.rgb instanceof Uint8Array?im.rgb:new Uint8Array(im.rgb)}));
     let r;
     try{r=NuvellRecognitionRows.select(cv,frames,m.geometry,m.count,m.occlusions)}
     catch(e){const images=m.images.map(im=>im.rgb);let diagnostics=null;try{diagnostics=NuvellRecognitionGrid.diagnose(frames,m.geometry)}catch(_){}self.postMessage({id,type:'error',message:String(e.message||e),retryImages:images,layoutDiagnostics:diagnostics},images.map(q=>q.buffer));return}
     ({crops,observations}=r);
     const {crops:discard,observations:discard2,...meta}=r;capture=meta;
+    self.postMessage({id,type:'layout',frameOrder:capture.frameOrder??frames.map((_,i)=>i)});m.images=[];
    }else{
     if(!Array.isArray(m.crops)||m.crops.length!==m.count)throw Error('invalid mixed crop count');
     crops=m.crops.map(q=>q===null?null:new Uint8Array(q));
@@ -69,9 +70,21 @@ self.onmessage=async({data:m})=>{
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
    let labels=null,metadata=null;
+   let meter=null;
+   function sendProgress(p){
+    const {frameScope,framePass,...event}=p;
+    if(capture&&Array.isArray(frameScope)&&Number.isInteger(p.slot)){
+     const key=framePass??p.phase+':'+(p.element??'');
+     if(!meter||meter.key!==key){const n=capture.rowPhases.length,total=Array(n).fill(0),sources=new Map();for(const slot of frameScope){const im=capture.provenance[slot]?.selected?.image;if(Number.isInteger(im)){sources.set(slot,im);total[im]++}}meter={key,total,done:Array(n).fill(0),sources,seen:new Set()}}
+     const i=meter.sources.get(p.slot);if(i!==undefined&&!meter.seen.has(p.slot)){meter.seen.add(p.slot);meter.done[i]++}
+     const order=capture.frameOrder??meter.total.map((_,j)=>j),active=i!==undefined&&meter.done[i]<meter.total[i]?i:order.find(j=>meter.done[j]<meter.total[j])??null;
+     event.frameProgress={key,done:meter.done.slice(),total:meter.total.slice(),active};
+    }else if(p.phase==='fallback')meter=null;
+    self.postMessage({id,type:'progress',...event})
+   }
    const report=await engine.runRGB({crops,observations,revision:m.revision,cv,
     loadGroup:async element=>{const g=await assetSession.load(element);if(!labels){metadata=new Map(g.rows.map(r=>[r.dexNo,r]));labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation,element:r.element}]))}return g},
-    onProgress:p=>self.postMessage({id,type:'progress',...p})});
+    onProgress:sendProgress});
    // Preserve a visually comparable tentative candidate for unresolved attribute
    // slots. Keep the original fail-closed reasons and never grant a pass.
    if(metadata)for(const r of report.results){
