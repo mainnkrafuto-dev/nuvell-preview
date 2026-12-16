@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='frame-motion-4';let failureLog=null;
+const build='frame-motion-5';let failureLog=null;
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
@@ -16,10 +16,29 @@ function clearReview(){resetFrameMeter();failureLog=null;$('layout-log').hidden=
 function releaseFrames(){resetFrameMeter();for(const f of frames)URL.revokeObjectURL(f.url);frames=[];selected=-1;drag=-1;read=null}
 const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 const list=$('frames'),cards=new WeakMap();let dragging=null,dragRAF=0,frameMeter=null,lastMeterPaint=0;
-// Explicit closed path: top-centre -> right -> bottom -> left -> top-centre.
-// Real SVG user-unit length, not pathLength normalization (Safari can mix units).
+// Draw the actual completed portion. No stroke dashes or moving mask.
 const ringPath='M50 2 H92 A6 6 0 0 1 98 8 V206 A6 6 0 0 1 92 212 H8 A6 6 0 0 1 2 206 V8 A6 6 0 0 1 8 2 H50 Z';
-const ringLength=2*(96+210)-8*6+2*Math.PI*6;
+const ringSegments=[
+ ['line',50,2,92,2],['arc',92,8,-Math.PI/2],
+ ['line',98,8,98,206],['arc',92,206,0],
+ ['line',92,212,8,212],['arc',8,206,Math.PI/2],
+ ['line',2,206,2,8],['arc',8,8,Math.PI],
+ ['line',8,2,50,2]
+];
+const segmentLength=s=>s[0]==='line'?Math.hypot(s[3]-s[1],s[4]-s[2]):3*Math.PI;
+const ringLength=ringSegments.reduce((sum,s)=>sum+segmentLength(s),0);
+function partialRing(progress){
+ const p=Math.max(0,Math.min(1,progress));if(p===1)return ringPath;
+ let remaining=ringLength*p,d='M50 2';
+ for(const s of ringSegments){
+  if(remaining<=1e-8)break;
+  const length=segmentLength(s),fraction=Math.min(1,remaining/length);
+  if(s[0]==='line'){d+=' L'+(s[1]+(s[3]-s[1])*fraction).toFixed(5)+' '+(s[2]+(s[4]-s[2])*fraction).toFixed(5)}
+  else{const angle=s[3]+Math.PI/2*fraction;d+=' A6 6 0 0 1 '+(s[1]+6*Math.cos(angle)).toFixed(5)+' '+(s[2]+6*Math.sin(angle)).toFixed(5)}
+  remaining-=length
+ }
+ return d
+}
 function syncRead(){if(read)read={...read,readings:frames.map(f=>f.reading)}}
 function insertFrame(from,to){if(from===to||!frames[from]||to<0||to>=frames.length)return;const [f]=frames.splice(from,1);frames.splice(to,0,f);syncRead();drawFrames(true)}
 function animateCards(before,except){if(reduced())return;for(const f of frames){if(f===except)continue;const card=cards.get(f),old=before.get(f);if(!card||old===undefined)continue;const dx=old-card.getBoundingClientRect().left;if(Math.abs(dx)>1){card.getAnimations().forEach(a=>a.cancel());card.animate([{transform:'translateX('+dx+'px)'},{transform:'translateX(0)'}],{duration:190,easing:'cubic-bezier(.2,.8,.2,1)'})}}}
@@ -34,7 +53,7 @@ function drawFrames(animated=false){
    const b=el('button');b.type='button';b.className='frame-pick';
    const img=el('img');img.src=f.url;img.draggable=false;b.append(img,el('span'));
    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 100 214');svg.setAttribute('preserveAspectRatio','none');svg.setAttribute('aria-hidden','true');svg.classList.add('frame-ring');
-   for(const cls of ['ring-track','ring-value']){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',ringPath);path.setAttribute('class',cls);if(cls==='ring-value'){path.setAttribute('stroke-dasharray',ringLength+' '+ringLength);path.setAttribute('stroke-dashoffset',String(ringLength))}svg.append(path)}b.append(svg);card.append(b);
+   for(const cls of ['ring-track','ring-value']){const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',cls==='ring-track'?ringPath:partialRing(0));path.setAttribute('class',cls);if(cls==='ring-value')path.style.visibility='hidden';svg.append(path)}b.append(svg);card.append(b);
    b.onclick=()=>{if(dragging||busy)return;$('zoom-image').src=f.url;$('zoom-dialog').showModal()};
    const handle=el('button','⠿ 並び替え');handle.type='button';handle.className='zoom drag-handle';handle.onpointerdown=e=>beginDrag(e,f);handle.onkeydown=e=>{if(busy||!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const i=frames.indexOf(f),j=i+(e.key==='ArrowLeft'?-1:1);if(j>=0&&j<frames.length){insertFrame(i,j);clearReview();centerFrame(f);handle.focus({preventScroll:true})}};card.append(handle);
    const remove=el('button','×');remove.type='button';remove.className='frame-remove';remove.onclick=()=>removeFrame(frames.indexOf(f));card.append(remove);cards.set(f,card)
@@ -61,17 +80,17 @@ function dragTick(){
 function finishDrag(e){if(!dragging||e.pointerId!==dragging.id)return;const f=dragging.f,card=cards.get(f),x=card.getBoundingClientRect().left;cancelAnimationFrame(dragRAF);dragging=null;card.style.transform='';card.classList.remove('held');list.classList.remove('dragging');if(list.hasPointerCapture(e.pointerId))list.releasePointerCapture(e.pointerId);if(!reduced())card.animate([{transform:'translateX('+(x-card.getBoundingClientRect().left)+'px)'},{transform:'translateX(0)'}],{duration:180,easing:'ease-out'});controls()}
 list.addEventListener('pointermove',e=>{if(dragging&&e.pointerId===dragging.id){e.preventDefault();dragging.x=e.clientX}},{passive:false});for(const event of ['pointerup','pointercancel','lostpointercapture'])list.addEventListener(event,finishDrag);
 document.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault()});
-function paintRing(card,p,animate){
- const path=card.querySelector('.ring-value'),last=Number(card.dataset.ringProgress??0);
+function paintRing(card,p){
+ const path=card.querySelector('.ring-value'),last=Number(card.dataset.ringProgress??-1);
+ if(p===last)return;
  card.dataset.ringProgress=String(p);
- path.style.transition=animate&&p>=last&&!reduced()?'stroke-dashoffset .15s linear':'none';
- path.setAttribute('stroke-dashoffset',String(ringLength*(1-p)));
+ path.setAttribute('d',partialRing(p));
  path.style.visibility=p>0?'visible':'hidden'
 }
-function resetFrameMeter(){frameMeter=null;lastMeterPaint=0;list.classList.remove('processing');for(const f of frames){const c=cards.get(f);if(c){c.classList.remove('waiting','active','done');paintRing(c,0,false)}}}
+function resetFrameMeter(){frameMeter=null;lastMeterPaint=0;list.classList.remove('processing');for(const f of frames){const c=cards.get(f);if(c){c.classList.remove('waiting','active','done');paintRing(c,0)}}}
 function completeFrameMeter(){
  frameMeter=null;lastMeterPaint=0;list.classList.remove('processing');
- for(const f of frames){const c=cards.get(f);if(c){c.classList.remove('waiting','active');c.classList.add('done');paintRing(c,1,false)}}
+ for(const f of frames){const c=cards.get(f);if(c){c.classList.remove('waiting','active');c.classList.add('done');paintRing(c,1)}}
 }
 function frameProgress(key,done,total,active,source=frames){
  if(!Array.isArray(total)||total.length!==source.length||!Array.isArray(done)||done.length!==source.length)return;
@@ -83,7 +102,7 @@ function frameProgress(key,done,total,active,source=frames){
  const completion=source.some((f,i)=>next[i]===1&&Number(cards.get(f)?.dataset.ringProgress??0)!==1);
  if(!changed&&!completion&&now-lastMeterPaint<125&&active!==null)return;
  lastMeterPaint=now;frameMeter={key,active};list.classList.add('processing');
- for(let i=0;i<source.length;i++){const card=cards.get(source[i]);if(!card)continue;const n=total[i],p=next[i];card.classList.toggle('waiting',n>0&&p<1&&i!==active);card.classList.toggle('active',n>0&&p<1&&i===active);card.classList.toggle('done',p===1);paintRing(card,p,!newStage)}
+ for(let i=0;i<source.length;i++){const card=cards.get(source[i]);if(!card)continue;const n=total[i],p=next[i];card.classList.toggle('waiting',n>0&&p<1&&i!==active);card.classList.toggle('active',n>0&&p<1&&i===active);card.classList.toggle('done',p===1);paintRing(card,p)}
  if(changed&&active!==null&&source[active])centerFrame(source[active])
 }
 function preparationMeter(i,complete,key='画像読み込み'){const total=frames.map(()=>1),done=frames.map((_,j)=>j<i||j===i&&complete?1:0);frameProgress(key,done,total,complete?(i+1<frames.length?i+1:null):i)}
