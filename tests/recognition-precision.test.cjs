@@ -82,5 +82,13 @@ require('../recognition-precision.js');
  }}finally{NuvellRecognitionPrecision.endBatch()}
  assert.ok(reverseStats.templateReusedAcrossModes>0);
  console.log('Cross-mode exact reuse:',JSON.stringify({forward:cacheStats.templateReusedAcrossModes,reverse:reverseStats.templateReusedAcrossModes,band:cacheStats.preferredBand}));
+ // Return to an earlier query after another query has released its
+ // matrices; immutable numeric alignment hypotheses remain reusable.
+ const retained=NuvellRecognitionPrecision.beginBatch(cv);
+ try{for(const i of [0,1,0])for(let j=0;j<probes[i].refs.length;j++)for(const mode of modes)assert.equal(NuvellRecognitionPrecision.score(cv,probes[i].q,probes[i].refs[j],mode),baseline[i][j][modes.indexOf(mode)]);
+ assert.ok(retained.crossQueryAlignmentHits>=probes[0].refs.length*3);
+ assert.equal(retained.alignmentBuilds,probes.reduce((n,p)=>n+p.refs.length*3,0));
+ }finally{NuvellRecognitionPrecision.endBatch()}
+ console.log('Interleaved alignment reuse:',retained.crossQueryAlignmentHits);
  console.log('Precision parity:',fixtures.length,'pairs x modes:',compared,'max score error:',max);
 })().catch(e=>{console.error(e);process.exitCode=1});

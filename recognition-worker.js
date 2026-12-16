@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-2','recognition-precision.js?v=engine-metrics-5','recognition-ordered.js?v=engine-metrics-3','recognition-assets.js','recognition-badge.js','recognition-mixed.js?v=engine-metrics-6','recognition-staged.js?v=engine-metrics-6','recognition-rows.js?v=frame-motion-3');
+importScripts('recognition-coarse.js?v=engine-metrics-2','recognition-precision.js?v=engine-metrics-7','recognition-ordered.js?v=engine-metrics-3','recognition-assets.js','recognition-badge.js','recognition-mixed.js?v=engine-metrics-6','recognition-staged.js?v=engine-metrics-6','recognition-rows.js?v=frame-motion-3');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -40,7 +40,7 @@ async function opencv(release){
 // selects a bucket; every reuse requires full byte equality.
 function canonicalize(crops){const buckets=new Map(),duplicates=new WeakSet();let reused=0,bytes=0;
  for(let i=0;i<crops.length;i++){const q=crops[i];if(!q)continue;let hash=2166136261;for(let j=0;j<q.length;j+=16)hash=Math.imul(hash^q[j],16777619)>>>0;
-  const bucket=buckets.get(hash)??[];let same=null;for(const a of bucket){if(a.length!==q.length)continue;let equal=true;for(let j=0;j<q.length;j++)if(q[j]!==a[j]){equal=false;break}if(equal){same=a;break}}
+  const bucket=buckets.get(hash)??[];let same=null;for(const a of bucket){if(a.length!==q.length)continue;if(a===q){same=a;break}let equal=true;for(let j=0;j<q.length;j++)if(q[j]!==a[j]){equal=false;break}if(equal){same=a;break}}
   if(same){crops[i]=same;duplicates.add(same);reused++;bytes+=q.byteLength}else if(bucket.length<8){bucket.push(q);buckets.set(hash,bucket)}
  }return {duplicates,reused,bytes}}
 self.onmessage=async({data:m})=>{
