@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='engine-metrics-17c',nccBackend=new URLSearchParams(location.search).get('ncc')==='fft'?'fft':'opencv';if(nccBackend==='fft')document.getElementById('ncc-experiment').hidden=false;let failureLog=null,reviewView=null,layoutHistory=[];
+const build='engine-metrics-18',nccBackend=new URLSearchParams(location.search).get('ncc')==='fft'?'fft':'opencv';if(nccBackend==='fft')document.getElementById('ncc-experiment').hidden=false;let failureLog=null,reviewView=null,layoutHistory=[];
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
@@ -101,9 +101,9 @@ function frameProgress(key,done,total,active,source=frames){
  const next=source.map((f,i)=>{const old=newStage?0:Number(cards.get(f)?.dataset.ringProgress??0);return Math.max(old,total[i]>0?Math.min(1,Math.max(0,done[i]/total[i])):0)});
  const completion=source.some((f,i)=>next[i]===1&&Number(cards.get(f)?.dataset.ringProgress??0)!==1);
  if(!changed&&!completion&&now-lastMeterPaint<125&&active!==null)return;
- lastMeterPaint=now;frameMeter={key,active};list.classList.add('processing');
+ lastMeterPaint=now;const forwardOnly=key==='ordered-all',furthest=newStage?-1:previous.furthest??-1,position=active===null?-1:frames.indexOf(source[active]);frameMeter={key,active,furthest:Math.max(furthest,position)};list.classList.add('processing');
  for(let i=0;i<source.length;i++){const card=cards.get(source[i]);if(!card)continue;const n=total[i],p=next[i];card.classList.toggle('waiting',n>0&&p<1&&i!==active);card.classList.toggle('active',n>0&&p<1&&i===active);card.classList.toggle('done',p===1);paintRing(card,p)}
- if(changed&&active!==null&&source[active])centerFrame(source[active])
+ if(changed&&active!==null&&source[active]&&(!forwardOnly||position>=furthest))centerFrame(source[active])
 }
 function preparationMeter(i,complete,key='画像読み込み'){const total=frames.map(()=>1),done=frames.map((_,j)=>j<i||j===i&&complete?1:0);frameProgress(key,done,total,complete?(i+1<frames.length?i+1:null):i)}
 function closeZoom(){$('zoom-dialog').close();$('zoom-image').removeAttribute('src')}

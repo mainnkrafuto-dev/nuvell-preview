@@ -278,9 +278,10 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
    const entry=memo.get(g.gallery.element+':'+i),prior=cache.read(entry,n,mode);if(prior!==undefined)return prior;
    const value=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(n),mode);cache.write(entry,n,mode,value);return value;
   },onProgress});
+ const orderedScope=prepared.slots.filter(s=>s.element).map(s=>s.slot);
  const report=await recognize({evidence,revision,prepared,runGroup:async(element,indices)=>{
   const g=await loadGroup(element);
-  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?indices.map(i=>observations[i]):undefined,initialEvidence:indices.map(i=>memo.get(element+':'+i)),retained:cache,onProgress:p=>onProgress({...p,element,slot:indices[p.done-1],frameScope:indices})});
+  return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),observations:observations?indices.map(i=>observations[i]):undefined,initialEvidence:indices.map(i=>memo.get(element+':'+i)),retained:cache,onProgress:p=>onProgress({...p,element,slot:indices[p.done-1],frameScope:orderedScope,framePass:'ordered-all',frameStep:({initial:1,range:2,final:3}[p.phase]??1)})});
  }});
  return {...report,retainedEvidenceStats:cache.stats};
 }

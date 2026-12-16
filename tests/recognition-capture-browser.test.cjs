@@ -42,6 +42,10 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  await page.evaluate(()=>window.emitFrameProgress('initial:火',[4,1],[4,4],1));await waitOpacity();values=await meter();assert.ok(values.some(v=>v.done&&v.progress===1&&v.full&&Math.abs(v.end[0]-50)<.01&&Math.abs(v.end[1]-2)<.01&&Math.abs(Number(v.opacity)-1)<.001&&Math.abs(Number(v.imgOpacity)-1)<.001&&v.visible==='visible'));assert.ok(values.some(v=>v.active&&Math.abs(Number(v.imgOpacity)-.35)<.001));
  await page.evaluate(()=>window.emitFrameProgress('initial:火',[3,2],[4,4],1));await page.waitForTimeout(150);assert.ok((await meter()).some(v=>v.done&&v.full));
  await page.evaluate(()=>window.emitFrameProgress('range:火',[0,0],[4,4],0));values=await meter();assert.ok(values.every(v=>!v.done&&v.progress===0&&v.visible==='hidden'));
+ // Cumulative ordered meter: phase/attribute changes share one key.
+ await page.evaluate(()=>window.emitFrameProgress('ordered-all',[3,1],[6,6],1,'initial'));await page.waitForTimeout(150);assert.deepEqual((await meter()).map(v=>v.progress).sort((a,b)=>a-b),[1/6,.5]);
+ await page.evaluate(()=>window.emitFrameProgress('ordered-all',[6,1],[6,6],0,'final'));await page.waitForTimeout(150);assert.ok((await meter()).some(v=>v.done&&v.progress===1));
+ await page.evaluate(()=>window.emitFrameProgress('ordered-all',[6,2],[6,6],1,'range'));await page.waitForTimeout(150);assert.ok((await meter()).some(v=>v.done&&v.full));assert.ok((await meter()).some(v=>v.progress===1/3));
  await page.evaluate(()=>{window.holdMock=false;window.finishMock()});await page.locator('#review').waitFor({state:'visible'});assert.ok((await meter()).every(v=>v.done&&v.full));
  const calls=await page.evaluate(()=>window.captureCalls);
  assert.equal(calls.length,1);assert.equal(await page.locator('.frame-ring').count(),2);assert.equal(calls[0].type,'run-screenshots');assert.equal(calls[0].reviewImages,true);assert.equal(calls[0].transfer,2);assert.equal(calls[0].geometry.first_y,null);assert.equal(calls[0].strategy,'attribute-first');assert.deepEqual(calls[0].occlusions,[[[332,1290,671,1337]],[[332,1290,671,1337]]]);assert.deepEqual(calls[0].images,[[707,1536,707*1536*3],[707,1536,707*1536*3]]);
@@ -56,7 +60,8 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  await page.setViewportSize({width:390,height:844});
  await page.locator('#preview').click();assert.equal(await page.locator('#output').textContent(),'武なる炎の天下五剣 鬼丸国網 × 2');assert.deepEqual(writes,[]);
  await page.locator('#count').fill('4');await page.evaluate(()=>window.failNext=true);await page.locator('#run').click();await page.waitForFunction(()=>window.captureCalls.length>=3);await page.locator('#review').waitFor({state:'visible'});
- assert.equal(await page.locator('#layout-log').isVisible(),false);assert.equal(await page.locator('#error').textContent(),'');
+ assert.equal(await page.locator('#layout-log').isVisible(),true);assert.equal(await page.locator('#error').textContent(),'');
+ const downloaded=page.waitForEvent('download');await page.locator('#export').click();const reportFile=await (await downloaded).path();const retryReport=JSON.parse(require('node:fs').readFileSync(reportFile,'utf8'));assert.equal(retryReport.layoutRetryHistory.length,1);assert.equal(retryReport.layoutRetryHistory[0].outcome,'recovered');assert.equal(retryReport.layoutRetryHistory[0].attempts[0].message,'row overlap frames 1-2: no full-row overlap');
  assert.equal(await page.locator('#stats').textContent(),'全 4 体 / 確定 2 / 進化先選択 1 / 要認識確認 1');
  assert.equal(await page.locator('.pending-group .result-card').count(),2);
  assert.equal(await page.locator('.pending-group canvas.reference-thumb').count(),4);

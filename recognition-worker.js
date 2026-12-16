@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-13','recognition-precision.js?v=engine-metrics-17b','recognition-ordered.js?v=engine-metrics-17b','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-12','recognition-staged.js?v=engine-metrics-12','recognition-rows.js?v=engine-metrics-15');
+importScripts('recognition-coarse.js?v=engine-metrics-13','recognition-precision.js?v=engine-metrics-17b','recognition-ordered.js?v=engine-metrics-17b','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-18','recognition-staged.js?v=engine-metrics-18','recognition-rows.js?v=engine-metrics-15');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -106,12 +106,14 @@ self.onmessage=async({data:m})=>{
    let labels=null,metadata=null;
    let meter=null;
    function sendProgress(p){
-    const {frameScope,framePass,...event}=p;
+    const {frameScope,framePass,frameStep,...event}=p;
     if(capture&&Array.isArray(frameScope)&&Number.isInteger(p.slot)){
      const key=framePass??p.phase+':'+(p.element??'');
-     if(!meter||meter.key!==key){const n=capture.rowPhases.length,total=Array(n).fill(0),sources=new Map();for(const slot of frameScope){const im=capture.provenance[slot]?.selected?.image;if(Number.isInteger(im)){sources.set(slot,im);total[im]++}}meter={key,total,done:Array(n).fill(0),sources,seen:new Set()}}
-     const i=meter.sources.get(p.slot);if(i!==undefined&&!meter.seen.has(p.slot)){meter.seen.add(p.slot);meter.done[i]++}
-     const order=capture.frameOrder??meter.total.map((_,j)=>j),active=i!==undefined&&meter.done[i]<meter.total[i]?i:order.find(j=>meter.done[j]<meter.total[j])??null;
+     const ordered=key==='ordered-all',steps=ordered?3:1;
+     if(!meter||meter.key!==key){const n=capture.rowPhases.length,total=Array(n).fill(0),sources=new Map();for(const slot of frameScope){const im=capture.provenance[slot]?.selected?.image;if(Number.isInteger(im)&&!sources.has(slot)){sources.set(slot,im);total[im]+=steps}}meter={key,total,done:Array(n).fill(0),sources,seen:new Map()}}
+     const i=meter.sources.get(p.slot),step=ordered?frameStep:1;
+     if(i!==undefined&&Number.isInteger(step)&&step>=1&&step<=steps){const prior=meter.seen.get(p.slot)??0;if(step>prior){meter.seen.set(p.slot,step);meter.done[i]+=step-prior}}
+     const order=capture.frameOrder??meter.total.map((_,j)=>j),active=i!==undefined&&meter.done[i]<meter.total[i]?i:ordered?null:order.find(j=>meter.done[j]<meter.total[j])??null;
      event.frameProgress={key,done:meter.done.slice(),total:meter.total.slice(),active};
     }else if(p.phase==='fallback')meter=null;
     self.postMessage({id,type:'progress',...event})
