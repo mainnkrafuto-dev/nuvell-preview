@@ -19,12 +19,12 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
     const slots=results.map(({slot})=>({slot,sourceDexNo:101,targetCandidates:[101],suggestedDexNo:101,mappingDecision:'exact_active',mappingReasons:[],decision:'registration_preview',autoRegister:false}));
     if(m.count===4){
      results[2].passesExperimentalDoubleCheck=false;results[2].reasons=['second_weak_image'];slots[2].decision='recognition_review';
-     slots[3].targetCandidates=[102,103];slots[3].suggestedDexNo=null;slots[3].mappingDecision='choose_target';slots[3].decision='mapping_review';
+     results[3].proposal.dexNo=100;results[3].stage1.candidate.dexNo=100;slots[3].sourceDexNo=100;slots[3].targetCandidates=[102,103];slots[3].suggestedDexNo=null;slots[3].mappingDecision='choose_target';slots[3].decision='mapping_review';
     }
     setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'layout',frameOrder:m.images.map((_,i)=>i).reverse()}})},1);
-    const reviewReferences=Object.fromEntries([101,102,103].map(n=>[n,new Uint8Array(64*64*3).fill(n)]));
+    const reviewReferences=Object.fromEntries([100,101,102,103].filter(n=>!(window.missingReference&&n===101)).map(n=>[n,new Uint8Array(64*64*3).fill(n)]));
     window.emitFrameProgress=(key,done,total,active,phase='initial')=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'progress',phase,overall:.6,done:1,total:2,frameProgress:{key,done,total,active}}})};
-    window.finishMock=()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'result',reviewImages:results.map(()=>new Uint8Array(106*106*3).fill(128)),reviewReferences,report:{status:'experimental_review_only',autoRegister:false,terminalRevision:'r',results,reviewLabels:{101:{name:'武なる炎の天下五剣 鬼丸国網'},102:{name:'進化先A'},103:{name:'進化先B'}},registrationReview:{slots,autoRegister:false}}}})};
+    window.finishMock=()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'result',reviewImages:results.map(()=>new Uint8Array(106*106*3).fill(128)),reviewReferences,report:{status:'experimental_review_only',autoRegister:false,terminalRevision:'r',results,reviewLabels:{100:{name:'旧形態'},101:{name:'武なる炎の天下五剣 鬼丸国網'},102:{name:'進化先A'},103:{name:'進化先B'}},registrationReview:{slots,autoRegister:false}}}})};
     if(!window.holdMock){setTimeout(()=>window.emitFrameProgress('initial:火',[1,0],[1,1],1),5);setTimeout(()=>window.finishMock(),10)}
    }}
  });
@@ -37,8 +37,9 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  const meter=()=>page.locator('.frame').evaluateAll(cards=>cards.map(c=>{const p=c.querySelector('.ring-value'),track=c.querySelector('.ring-track'),l=p.getTotalLength(),a=l?p.getPointAtLength(0):null,b=l?p.getPointAtLength(Math.min(12,l)):null,z=l?p.getPointAtLength(l):null;return {progress:Number(c.dataset.ringProgress),done:c.classList.contains('done'),active:c.classList.contains('active'),waiting:c.classList.contains('waiting'),opacity:getComputedStyle(c.querySelector('.frame-pick')).opacity,imgOpacity:getComputedStyle(c.querySelector('img')).opacity,length:l,trackLength:track.getTotalLength(),start:a?[a.x,a.y]:null,next:b?[b.x,b.y]:null,end:z?[z.x,z.y]:null,visible:getComputedStyle(p).visibility,full:p.getAttribute('d')===track.getAttribute('d'),dash:getComputedStyle(p).strokeDasharray}}));
  let values=await meter();assert.ok(values.every(v=>v.dash==='none'));
  const quarter=values.find(v=>v.progress===.25);assert.ok(quarter);assert.ok(Math.abs(quarter.start[0]-50)<.01&&Math.abs(quarter.start[1]-2)<.01&&quarter.next[0]>50&&Math.abs(quarter.next[1]-2)<.01&&Math.abs(quarter.length/quarter.trackLength-.25)<.001);
- await page.waitForTimeout(230);values=await meter();assert.ok(values.some(v=>v.active&&v.opacity==='1'&&v.imgOpacity==='0.35'));assert.ok(values.some(v=>v.waiting&&v.opacity==='1'&&v.imgOpacity==='0.35'));
- await page.evaluate(()=>window.emitFrameProgress('initial:火',[4,1],[4,4],1));await page.waitForTimeout(230);values=await meter();assert.ok(values.some(v=>v.done&&v.progress===1&&v.full&&Math.abs(v.end[0]-50)<.01&&Math.abs(v.end[1]-2)<.01&&v.opacity==='1'&&v.imgOpacity==='1'&&v.visible==='visible'));assert.ok(values.some(v=>v.active&&v.imgOpacity==='0.35'));
+ const waitOpacity=()=>page.waitForFunction(()=>{const cards=[...document.querySelectorAll('.frame')];const expected=(c,n)=>Math.abs(Number(getComputedStyle(c.querySelector('img')).opacity)-n)<.001&&Math.abs(Number(getComputedStyle(c.querySelector('.frame-pick')).opacity)-1)<.001;return cards.some(c=>c.classList.contains('active'))&&cards.every(c=>c.classList.contains('active')||c.classList.contains('waiting')?expected(c,.35):!c.classList.contains('done')||expected(c,1))});
+ await waitOpacity();values=await meter();assert.ok(values.some(v=>v.active&&Math.abs(Number(v.imgOpacity)-.35)<.001));assert.ok(values.some(v=>v.waiting&&Math.abs(Number(v.imgOpacity)-.35)<.001));
+ await page.evaluate(()=>window.emitFrameProgress('initial:火',[4,1],[4,4],1));await waitOpacity();values=await meter();assert.ok(values.some(v=>v.done&&v.progress===1&&v.full&&Math.abs(v.end[0]-50)<.01&&Math.abs(v.end[1]-2)<.01&&v.opacity==='1'&&v.imgOpacity==='1'&&v.visible==='visible'));assert.ok(values.some(v=>v.active&&Math.abs(Number(v.imgOpacity)-.35)<.001));
  await page.evaluate(()=>window.emitFrameProgress('initial:火',[3,2],[4,4],1));await page.waitForTimeout(150);assert.ok((await meter()).some(v=>v.done&&v.full));
  await page.evaluate(()=>window.emitFrameProgress('range:火',[0,0],[4,4],0));values=await meter();assert.ok(values.every(v=>!v.done&&v.progress===0&&v.visible==='hidden'));
  await page.evaluate(()=>{window.holdMock=false;window.finishMock()});await page.locator('#review').waitFor({state:'visible'});assert.ok((await meter()).every(v=>v.done&&v.full));
@@ -64,6 +65,7 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  assert.equal(await page.locator('#preview').isDisabled(),true);
  await page.getByRole('button',{name:'候補と一致している'}).click();await page.getByRole('button',{name:'進化先A No. 102',exact:true}).click();
  assert.equal(await page.locator('.pending-group').count(),0);assert.equal(await page.locator('#preview').isDisabled(),false);
+ await page.evaluate(()=>window.missingReference=true);await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});assert.equal(await page.getByRole('button',{name:'候補と一致している'}).isDisabled(),true);assert.equal(await page.locator('#preview').isDisabled(),true);await page.evaluate(()=>window.missingReference=false);
  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);await page.getByRole('button',{name:'1枚目を削除'}).click();await page.locator('#count').waitFor({state:'visible'});assert.equal(await page.locator('#frames img').count(),1);
  // Three complete thumbnails; only adjacent images are clipped.
  await page.locator('#files').setInputFiles(Array.from({length:6},(_,i)=>({name:i+'.png',mimeType:'image/png',buffer:png()})));

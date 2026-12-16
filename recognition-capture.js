@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='frame-motion-6';let failureLog=null;
+const build='frame-motion-7';let failureLog=null;
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
@@ -204,6 +204,8 @@ function thumbnail(q,size,cls,alt){
  const c=el('canvas');c.width=c.height=size;c.className=cls;c.setAttribute('role','img');c.setAttribute('aria-label',alt);
  const ctx=c.getContext('2d'),im=ctx.createImageData(size,size);for(let i=0,j=0;i<q.length;i+=3,j+=4){im.data[j]=q[i];im.data[j+1]=q[i+1];im.data[j+2]=q[i+2];im.data[j+3]=255}ctx.putImageData(im,0,0);return c
 }
+const validSource=slot=>reviewImages[slot] instanceof Uint8Array&&reviewImages[slot].length===106*106*3;
+const validReference=n=>reviewReferences[n] instanceof Uint8Array&&[64*64*3,120*120*3].includes(reviewReferences[n].length);
 const sourceThumbnail=slot=>thumbnail(reviewImages[slot],106,'source-thumb','スクショのキャラクター');
 const referenceThumbnail=n=>thumbnail(reviewReferences[n],reviewReferences[n]?.length===120*120*3?120:64,'reference-thumb','候補キャラクターの画像');
 const name=n=>report?.reviewLabels?.[n]?.name||'No. '+n;
@@ -256,9 +258,9 @@ function compareCard(x){
  const original=el('div');original.className='compare-side';original.append(el('small','スクショ'),sourceThumbnail(x.slot));comparison.append(original);
  const candidate=el('div');candidate.className='compare-side candidate';candidate.append(el('small',x.recognitionAudited?'認識候補':'参考候補'),referenceThumbnail(x.sourceDexNo),identity(x.sourceDexNo));comparison.append(candidate);section.append(comparison);
  if(x.choices.length>1){const label=el('p','進化先');label.className='review-reason';section.append(label);const choices=el('div');choices.className='choices';
-  for(const n of x.choices){const b=el('button');b.type='button';b.className='choice';b.setAttribute('aria-label',name(n)+' No. '+n);b.append(referenceThumbnail(n),identity(n));b.setAttribute('aria-pressed',String(x.target===n));b.onclick=()=>{plan=api.change(plan,x.slot,x.recognitionAudited?'choose':'select',n);render()};choices.append(b)}section.append(choices)}
+  for(const n of x.choices){const b=el('button');b.type='button';b.className='choice';b.setAttribute('aria-label',name(n)+' No. '+n);b.append(referenceThumbnail(n),identity(n));b.setAttribute('aria-pressed',String(x.target===n));b.disabled=!validReference(n);b.onclick=()=>{if(!validReference(n))return;plan=api.change(plan,x.slot,x.recognitionAudited?'choose':'select',n);render()};choices.append(b)}section.append(choices)}
  else if(x.target!==null&&x.target!==x.sourceDexNo){const target=el('div');target.className='target-row';target.append(el('small','登録先'),referenceThumbnail(x.target),identity(x.target));section.append(target)}
- if(recognition&&x.target!==null){const b=el('button','候補と一致している');b.type='button';b.className='confirm-candidate';b.onclick=()=>{plan=api.change(plan,x.slot,'confirm');render()};section.append(b)}
+ if(recognition&&x.target!==null){const b=el('button','候補と一致している');b.type='button';b.className='confirm-candidate';const comparable=()=>validSource(x.slot)&&validReference(x.sourceDexNo)&&(x.target===x.sourceDexNo||validReference(x.target));b.disabled=!comparable();b.onclick=()=>{if(!comparable())return;plan=api.change(plan,x.slot,'confirm');render()};section.append(b)}
  if(recognition){const hint=el('small','一致しない場合は確認せず、そのままにしてください。');hint.className='review-hint';section.append(hint)}
  return section
 }
@@ -293,7 +295,7 @@ $('run').onclick=async()=>{
   const inputFrames=frames.slice(),inputRead=read;const images=[];for(let i=0;i<frames.length;i++){const f=frames[i];if(!f.image?.rgb?.byteLength){status('画像を読み込み中 '+(i+1)+' / '+frames.length);const image=await decode(f);if(token!==generation)return;f.image=image}if(token!==generation)return;images.push({width:707,height:1536,rgb:f.image.rgb})}
   let retries=0;const attempts=[];
   const onError=(e,owner)=>{if(token!==generation||worker!==owner)return;$('error').textContent=e.message||'認識処理でエラー';status('認識停止');finish()};
-  const onMessage=async({data:r},owner)=>{if(token!==generation||worker!==owner||r.id!==token)return;
+  const onMessage=async({data:r},owner)=>{if(token!==generation||worker!==owner)return;if(!r||typeof r!=='object'){onError({message:'認識処理の応答が不正です'},owner);return}if(r.id!==token)return;
    if(r.type==='layout'){const order=r.frameOrder;if(Array.isArray(order)&&order.length===inputFrames.length&&new Set(order).size===order.length&&order.every(i=>Number.isInteger(i)&&i>=0&&i<inputFrames.length)){frames=order.map(i=>inputFrames[i]);syncRead();drawFrames(true)}return}
    if(r.type==='progress'){progress(r);if(r.frameProgress){const p=r.frameProgress;frameProgress(p.key,p.done,p.total,p.active,inputFrames)}else if(r.phase==='fallback')resetFrameMeter();return}
    if(r.type==='error'){
@@ -324,7 +326,7 @@ $('run').onclick=async()=>{
     $('error').textContent=(overlap?(overlap[1]+'枚目と'+overlap[2]+'枚目：'+(overlap[3]==='ambiguous row overlap'?'重複位置が複数見つかりました。':'重複位置を確定できませんでした。画像の順序・重複を確認してください。')):null)||(r.message.startsWith('row phase frame ')?'キャラクターの行を判別できませんでした（'+r.message.split(' ')[3]+'枚目）。':null)||({'incomplete row coverage':'画像が足りないか、総個体数が違います。先頭・末尾まで確認してください。','no full-row overlap':'隣り合う画像に同じ横一列がありません。画像の順序を確認してください。','ambiguous row overlap':'画像の重複位置が不明です。順序を確認してください。','weak or ambiguous row phase':'キャラクターの行を判別できませんでした。'})[r.message]||r.message;status('認識停止');finish();return}
    if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);reviewImages=Array.isArray(r.reviewImages)&&r.reviewImages.length===count?r.reviewImages:[];reviewReferences=r.reviewReferences&&typeof r.reviewReferences==='object'?r.reviewReferences:{};report={...r.report,countEvidence:inputRead,clientElapsedMs:performance.now()-started};$('review').hidden=false;render();endProgress(true);status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒');$('review').scrollIntoView({behavior:'smooth',block:'start'})}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
   };
-  function launch(batch){const owner=new Worker('recognition-worker.js?v='+build);worker=owner;owner.onerror=e=>onError(e,owner);owner.onmessage=e=>onMessage(e,owner);owner.postMessage({id:token,type:'run-screenshots',reviewImages:true,revision:m.contentRevision,count,strategy:'attribute-first',geometry,occlusions:inputFrames.map(f=>[reader.occlusion(f.reading)]),images:batch},batch.map(im=>im.rgb.buffer));for(const f of frames)f.image=null}
+  function launch(batch){const owner=new Worker('recognition-worker.js?v='+build);worker=owner;owner.onerror=e=>onError(e,owner);owner.onmessageerror=()=>onError({message:'認識処理のデータを受信できません'},owner);owner.onmessage=e=>onMessage(e,owner).catch(error=>onError(error,owner));owner.postMessage({id:token,type:'run-screenshots',reviewImages:true,revision:m.contentRevision,count,strategy:'attribute-first',geometry,occlusions:inputFrames.map(f=>[reader.occlusion(f.reading)]),images:batch},batch.map(im=>im.rgb.buffer));for(const f of frames)f.image=null}
   status('認識を開始');launch(images);
  }catch(e){if(token===generation){$('error').textContent=e.message;status('認識停止');finish()}}
 };

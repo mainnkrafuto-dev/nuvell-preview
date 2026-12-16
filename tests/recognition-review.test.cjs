@@ -15,4 +15,15 @@ const single=structuredClone(report);single.registrationReview.slots[2]=slot(2,2
 const auto=api.prepare(single,manifest);assert.equal(auto.slots[2].confirmed,true);assert.equal(auto.slots[2].target,12);assert.equal(auto.slots[3].target,11);assert.equal(auto.slots[3].confirmed,false);
 const weakSingle=structuredClone(single);weakSingle.results[2].passesExperimentalDoubleCheck=false;assert.equal(api.prepare(weakSingle,manifest).slots[2].confirmed,false);
 const choice=api.change(api.prepare(report,manifest),2,'choose',12);assert.equal(choice.slots[2].confirmed,true);
+for(const modify of [
+ x=>{x.registrationReview.slots[3].targetCandidates=[12];x.registrationReview.slots[3].suggestedDexNo=12},
+ x=>{x.registrationReview.slots[3].mappingDecision='unknown'},
+ x=>{x.registrationReview.slots[3].mappingReasons=null},
+ x=>{x.registrationReview.slots[4].targetCandidates=[12];x.registrationReview.slots[4].suggestedDexNo=12},
+ x=>{x.registrationReview.slots[3].mappingDecision='choose_target';x.registrationReview.slots[3].targetCandidates=[11,12];x.registrationReview.slots[3].suggestedDexNo=null},
+ x=>{x.results[3].stage1.candidate=null;x.registrationReview.slots[3].sourceDexNo=null}
+]){
+ const bad=structuredClone(report);modify(bad);const index=bad.registrationReview.slots[4].targetCandidates[0]===12?4:3;
+ const p=api.prepare(bad,manifest);assert.equal(p.slots[index].confirmed,false);assert.deepEqual(p.slots[index].choices,[]);assert.throws(()=>api.change(p,index,'confirm'));
+}
 console.log('recognition review regression passed');

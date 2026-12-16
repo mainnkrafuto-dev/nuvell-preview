@@ -6,7 +6,7 @@
 <h1>nuvell / 認識結果レビュー</h1><p>検証用の独立画面。認識済みJSONを端末内で読み込み、進化先と個体数を確認する。スクショの直接認識・所持データへの登録はまだ行わない。</p>
 <input type="file" id="file" accept=".json,application/json" aria-label="認識結果JSON">
 <p id="error" role="alert"></p><div id="main" hidden><p class="status" id="stats" aria-live="polite"></p><div class="controls"><label><input type="checkbox" id="pending">未確認だけ表示</label><button id="preview" disabled>登録予定数を確認</button></div><div id="rows"></div><pre id="output" hidden></pre></div>
-<script src="recognition-review.js"></script><script>
+<script src="recognition-review.js?v=frame-motion-7"></script><script>
 'use strict';let plan=null, generation=0;
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview;
 const el=(tag,value)=>{const node=document.createElement(tag);if(value!==undefined)node.textContent=value;return node};

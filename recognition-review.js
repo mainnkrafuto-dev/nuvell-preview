@@ -7,7 +7,7 @@ function prepare(report,manifest){
  const active=new Set(manifest.activeDexNos);
  if(active.size!==manifest.activeDexNos.length||[...active].some(n=>!id(n)))throw Error('カタログが不正です');
  const source=report.registrationReview;
- if(source?.autoRegister!==false||!Array.isArray(source.slots)||!Array.isArray(report.results)||!source.slots.length||source.slots.length!==report.results.length)throw Error('認識結果が不正です');
+ if(source?.autoRegister!==false||!Array.isArray(source.slots)||!Array.isArray(report.results)||!source.slots.length||source.slots.length>2000||source.slots.length!==report.results.length)throw Error('認識結果が不正です');
  const rows=new Map();
  for(const r of report.results){if(!Number.isSafeInteger(r?.slot)||r.slot<0||rows.has(r.slot))throw Error('個体枠が不正です');rows.set(r.slot,r)}
  const seen=new Set();
@@ -21,10 +21,13 @@ function prepare(report,manifest){
   const audited=!!(x.sourceDexNo&&r.proposal?.dexNo===x.sourceDexNo&&r.passesExperimentalDoubleCheck===true&&r.headTail?.head===true&&r.headTail?.tail===true);
   const exact=x.mappingDecision==='exact_active'&&x.targetCandidates.length===1&&validTargets[0]===x.sourceDexNo&&x.suggestedDexNo===x.sourceDexNo;
   const successor=x.mappingDecision==='approved_successor'&&x.targetCandidates.length===1&&validTargets[0]===x.suggestedDexNo&&manifest.retiredTo?.[x.sourceDexNo]===x.suggestedDexNo;
-  const clean=validTargets.length===x.targetCandidates.length&&!x.mappingReasons?.length;
-  const single=x.mappingDecision==='single_target_review'&&x.targetCandidates.length===1&&validTargets[0]===x.suggestedDexNo;
+  const single=x.mappingDecision==='single_target_review'&&x.targetCandidates.length===1&&validTargets[0]===x.suggestedDexNo&&x.suggestedDexNo!==x.sourceDexNo;
+  const branch=x.mappingDecision==='choose_target'&&validTargets.length>=2&&x.suggestedDexNo===null;
+  // A manual image confirmation cannot repair an inconsistent evolution mapping.
+  const coherent=x.sourceDexNo!==null&&(active.has(x.sourceDexNo)?exact:exact||successor||single||branch)&&(!manifest.retiredTo?.[x.sourceDexNo]||successor);
+  const clean=coherent&&validTargets.length===x.targetCandidates.length&&Array.isArray(x.mappingReasons)&&x.mappingReasons.length===0;
   const ready=audited&&clean&&((x.decision==='registration_preview'&&(exact||successor))||(x.decision==='mapping_review'&&single));
-  const choices=clean&&x.mappingDecision!=='unresolved'?validTargets:[];
+  const choices=clean?validTargets:[];
   return {slot:x.slot,sourceDexNo:x.sourceDexNo,sourceName:r.stage1?.candidate?.name||'',choices,recognitionAudited:audited,decision:ready?'ready':!audited?'recognition_review':choices.length>1?'choose_target':'mapping_unresolved',target:ready?x.suggestedDexNo:choices.length===1?choices[0]:null,confirmed:ready,excluded:false};
  }).sort((a,b)=>a.slot-b.slot);
  if(slots.some((x,i)=>x.slot!==i))throw Error('連続した個体枠ではありません');
