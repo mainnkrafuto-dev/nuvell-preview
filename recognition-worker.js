@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-13','recognition-precision.js?v=engine-metrics-17','recognition-ordered.js?v=engine-metrics-17','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-12','recognition-staged.js?v=engine-metrics-12','recognition-rows.js?v=engine-metrics-15');
+importScripts('recognition-coarse.js?v=engine-metrics-13','recognition-precision.js?v=engine-metrics-17b','recognition-ordered.js?v=engine-metrics-17b','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-12','recognition-staged.js?v=engine-metrics-12','recognition-rows.js?v=engine-metrics-15');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -94,8 +94,8 @@ self.onmessage=async({data:m})=>{
    if(backend==='fft'){
     // Explicit opt-in only. An unsupported SIMD device fails visibly;
     // never silently report an OpenCV run as an FFT benchmark.
-    importScripts('recognition-fft-experiment.js?v=engine-metrics-17');
-    const response=await fetch(new URL('recognition-ncc-experiment.wasm?v=engine-metrics-17',self.location.href));
+    importScripts('recognition-fft-experiment.js?v=engine-metrics-17b');
+    const response=await fetch(new URL('recognition-ncc-experiment.wasm?v=engine-metrics-17b',self.location.href));
     if(!response.ok)throw Error('FFT experimental asset unavailable');
     fft=await NuvellRecognitionFFT.create(await response.arrayBuffer());
    }
