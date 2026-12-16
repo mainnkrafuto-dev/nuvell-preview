@@ -18,14 +18,20 @@ function inspect(slot){
  // A badge alone is not a trusted anchor; require independent image agreement.
  return {missing:false,badge,winner:a[0].element,strong,anchor:strong&&!slot.badgeConflict&&badge===a[0].element?a[0].element:null,images:a};
 }
+// Strictly previous/next anchors, in two linear scans. Missing slots and
+// consecutive equal IDs remain distinct and cannot self-anchor.
+function neighbors(count,anchors,slot){const at=Array(count).fill(null),out=Array(count);for(const a of anchors)at[slot(a)]=a;let prev=null,next=null;
+ for(let i=0;i<count;i++){out[i]=[prev,null];if(at[i])prev=at[i]}
+ for(let i=count-1;i>=0;i--){out[i][1]=next;if(at[i])next=at[i]}
+ return out}
 // Badge-only bounds are a provisional retrieval hint, not a trusted image anchor.
 function badgeBounds(input){
  const anchors=input.map((x,i)=>x&&!x.badgeConflict&&valid(x.badge)?{i,e:x.badge}:null).filter(Boolean);
  const consistent=!anchors.some((a,i)=>i&&ORDER.indexOf(anchors[i-1].e)>ORDER.indexOf(a.e));
+ const bounds=consistent?neighbors(input.length,anchors,a=>a.i):null;
  return input.map((x,i)=>{
   if(!consistent)return {possible:ORDER.slice(),suggested:null};
-  let l=0,h=4;
-  for(const a of anchors){if(a.i<i)l=ORDER.indexOf(a.e);else if(a.i>i){h=ORDER.indexOf(a.e);break}}
+  const [prev,next]=bounds[i],l=prev?ORDER.indexOf(prev.e):0,h=next?ORDER.indexOf(next.e):4;
   const possible=ORDER.slice(l,h+1);
   return {possible,suggested:x&&!x.badgeConflict&&x.badge==null&&l===h?ORDER[l]:null};
  });
@@ -35,10 +41,9 @@ function plan(input){
  const provisional=badgeBounds(input),ev=input.map(inspect),anchors=ev.map((r,i)=>r.anchor?{slot:i,element:r.anchor}:null).filter(Boolean);
  const consistent=!anchors.some((a,i)=>i&&ORDER.indexOf(anchors[i-1].element)>ORDER.indexOf(a.element));
  if(!consistent)return {consistent:false,anchors,slots:ev.map((r,slot)=>({slot,element:null,possible:ORDER.slice(),reason:r.missing?'occluded_capture':'attribute_anchor_conflict',evidence:r,badgeBounds:provisional[slot]}))};
+ const bounds=neighbors(ev.length,anchors,a=>a.slot);
  const slots=ev.map((r,i)=>{
-  // Leave this slot out: it cannot use its own anchor to prove itself.
-  let l=0,h=4;
-  for(const a of anchors){if(a.slot<i)l=ORDER.indexOf(a.element);else if(a.slot>i){h=ORDER.indexOf(a.element);break}}
+  const [prev,next]=bounds[i],l=prev?ORDER.indexOf(prev.element):0,h=next?ORDER.indexOf(next.element):4;
   const possible=ORDER.slice(l,h+1);
   let element=null,reason='attribute_ambiguous';
   if(r.missing)reason='occluded_capture';
@@ -105,6 +110,7 @@ async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{}
   const b=root.NuvellRecognitionBadge.combine(observations?.[i]??[q]);
   return {badge:b.element,badgeConflict:b.conflict,badgeEvidence:b.evidence,images:[]};
  });
+ const frameScope=crops.flatMap((q,j)=>q?[j]:[]);
  for(const element of ORDER){
   const g=await loadGroup(element);
   if(g.gallery.element!==element||g.gallery.revision!==revision)throw Error('mixed gallery revision mismatch');
@@ -129,7 +135,7 @@ async function probe({crops,observations,revision,loadGroup,cv,onProgress=()=>{}
    if(!top)throw Error('empty attribute image evidence');
    evidence[i].images.push({...top,runnerUpScore:runner?.score??null});
    if(memo)memo.set(element+':'+i,cached);
-   onProgress({phase:'attribute-probe',element,slot:i,frameScope:crops.flatMap((q,j)=>q?[j]:[]),done:i+1,total:crops.length});
+   onProgress({phase:'attribute-probe',element,slot:i,frameScope,done:i+1,total:crops.length});
   }
  }
  return evidence;
@@ -143,10 +149,10 @@ function dexBounds(evidence,p=plan(evidence)){
   return image&&Number.isFinite(image.runnerUpScore)&&image.score-image.runnerUpScore>=.12?{slot:a.slot,...image}:null;
  }).filter(Boolean);
  if(anchors.some((a,i)=>i&&compareKey(orderKey(anchors[i-1]),orderKey(a))>0))return new Map();
- const out=new Map();
+ const out=new Map(),bounds=neighbors(evidence.length,anchors,a=>a.slot);
  for(const s of p.slots){
   if(s.reason!=='attribute_ambiguous'||!evidence[s.slot])continue;
-  const left=anchors.filter(a=>a.slot<s.slot).at(-1),right=anchors.find(a=>a.slot>s.slot);
+  const [left,right]=bounds[s.slot];
   if(left&&right)out.set(s.slot,[orderKey(left),orderKey(right)]);
  }
  return out;
@@ -154,7 +160,7 @@ function dexBounds(evidence,p=plan(evidence)){
 async function resolveBoundaries({evidence,revision,loadGroup,score,initialScores,onProgress=()=>{}}){
  const p=plan(evidence),bounds=dexBounds(evidence,p);
  if(!bounds.size)return p;
- const jobs=new Map([...bounds].map(([i,b])=>[i,{bounds:b,domain:new Set(),all:new Map(),verified:new Map()}]));
+ const jobs=new Map([...bounds].map(([i,b])=>[i,{bounds:b,domain:new Set(),all:new Map(),verified:new Map()}])),jobScope=[...jobs.keys()];
  for(const element of ORDER){
   const g=await loadGroup(element);
   if(g.gallery.element!==element||g.gallery.revision!==revision)throw Error('boundary gallery revision mismatch');
@@ -172,7 +178,7 @@ async function resolveBoundaries({evidence,revision,loadGroup,score,initialScore
     if(!Number.isFinite(v))throw Error('invalid boundary score');
     j.all.set(n,{element,dexNo:n,score:v});
    }
-   onProgress({phase:'boundary-range',element,slot:i,frameScope:[...jobs.keys()]});
+   onProgress({phase:'boundary-range',element,slot:i,frameScope:jobScope});
   }
  }
  const eligible=new Map();
@@ -186,6 +192,7 @@ async function resolveBoundaries({evidence,revision,loadGroup,score,initialScore
   if(candidate&&all[0].dexNo===candidate.dexNo&&candidate.score>=.85&&globalMargin!==null&&globalMargin>=.12&&(!evidence[i].badge||evidence[i].badge===candidate.element)&&!evidence[i].badgeConflict)eligible.set(i,j);
  }
  if(eligible.size)for(const element of ORDER){
+  const frameScope=[...eligible].filter(([,job])=>[...job.all.values()].some(v=>v.element===element)).map(([j])=>j);
   const g=await loadGroup(element);
   if(g.gallery.element!==element||g.gallery.revision!==revision)throw Error('boundary verification revision mismatch');
   for(const [i,j] of eligible){
@@ -194,7 +201,7 @@ async function resolveBoundaries({evidence,revision,loadGroup,score,initialScore
     if(!Number.isFinite(v))throw Error('invalid boundary verification');
     j.verified.set(r.dexNo,{...r,score:v});
    }
-   onProgress({phase:'boundary-verify',element,slot:i,frameScope:[...eligible].filter(([,job])=>[...job.all.values()].some(v=>v.element===element)).map(([j])=>j)});
+   onProgress({phase:'boundary-verify',element,slot:i,frameScope});
   }
  }
  for(const [i,j] of eligible){
@@ -230,5 +237,5 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   return root.NuvellRecognitionOrdered.runRGB({...g,cv,crops:indices.map(i=>crops[i]),initialEvidence:indices.map(i=>memo.get(element+':'+i)),onProgress:p=>onProgress({...p,element,slot:indices[p.done-1],frameScope:indices})});
  }});
 }
-root.NuvellRecognitionMixed=Object.freeze({ORDER,badgeBounds,plan,dexBounds,resolveBoundaries,recognize,probe,runRGB});
+root.NuvellRecognitionMixed=Object.freeze({ORDER,neighbors,badgeBounds,plan,dexBounds,resolveBoundaries,recognize,probe,runRGB});
 })(globalThis);

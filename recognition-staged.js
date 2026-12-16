@@ -19,8 +19,8 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  // Coarse ranking is computed over the entire selected gallery even when
  // only the first 30 are requested. Preserve the exact full ranking once.
  // Bound the retained ranking arrays; do not keep cross-attribute galleries.
- const rankBudget=24*1024*1024;
- const stats={initialTile:0,boundaryTile:0,boundaryVerify:0,initialRank:0,boundaryRank:0,rankCachedBytes:0,rankReused:0,assignedBeforeBoundary:0,boundaryJobs:0,fallback:null};
+ const rankBudget=24*1024*1024,rankingsByCrop=new WeakMap();
+ const stats={initialTile:0,boundaryTile:0,boundaryVerify:0,initialRank:0,boundaryRank:0,rankCachedBytes:0,rankShared:0,rankReused:0,assignedBeforeBoundary:0,boundaryJobs:0,fallback:null};
  const slots=badge.map((b,i)=>({slot:i,element:null,possible:hints[i].possible,reason:b?'attribute_ambiguous':'occluded_capture',evidence:b,badgeBounds:hints[i]}));
  const guessed=badge.map((b,i)=>b&&!b.badgeConflict?(b.badge??hints[i].suggested):null);
  const fallback=async reason=>{
@@ -41,16 +41,19 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   const element=g.gallery.element,k=element+':'+i;
   let entry=memo.get(k);
   if(!entry){
-   const rough=root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,g.gallery.refs.length);
-   if(rough.length!==ids.size||new Set(rough.map(r=>r.dexNo)).size!==ids.size||rough.some(r=>!ids.has(r.dexNo)||!Number.isFinite(r.coarse)))throw Error('invalid staged ranking');
-   entry={scores:new Map(),prior:rough.slice(0,30).map(r=>r.dexNo)};
-   // Float64 preserves the original JavaScript score and safe-integer dex.
-   const bytes=rough.length*16;
-   if(stats.rankCachedBytes+bytes<=rankBudget){
-    entry.ranking={element,revision,dexNos:Float64Array.from(rough,r=>r.dexNo),scores:Float64Array.from(rough,r=>r.coarse)};
-    stats.rankCachedBytes+=bytes;
+   let byElement=rankingsByCrop.get(crops[i]),shared=byElement?.get(element);
+   if(shared){entry={scores:new Map(),prior:shared.prior,ranking:shared.ranking};stats.rankShared++}
+   else{
+    const rough=root.NuvellRecognitionCoarse.rankRGB(g.gallery,crops[i],106,106,g.gallery.refs.length);
+    if(rough.length!==ids.size||new Set(rough.map(r=>r.dexNo)).size!==ids.size||rough.some(r=>!ids.has(r.dexNo)||!Number.isFinite(r.coarse)))throw Error('invalid staged ranking');
+    entry={scores:new Map(),prior:rough.slice(0,30).map(r=>r.dexNo)};stats[phase+'Rank']++;
+    const bytes=rough.length*16;
+    if(stats.rankCachedBytes+bytes<=rankBudget){
+     entry.ranking={element,revision,dexNos:Float64Array.from(rough,r=>r.dexNo),scores:Float64Array.from(rough,r=>r.coarse)};
+     stats.rankCachedBytes+=bytes;if(!byElement){byElement=new Map();rankingsByCrop.set(crops[i],byElement)}byElement.set(element,{prior:entry.prior,ranking:entry.ranking});
+    }
    }
-   memo.set(k,entry);stats[phase+'Rank']++;
+   memo.set(k,entry);
   }
   const pool=new Set([...entry.prior,...entry.scores.keys(),...domain]);
   for(const n of [...pool])for(const m of g.neighbors[n]||[])if(ids.has(m))pool.add(m);
@@ -63,14 +66,14 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   }
   return rank([...entry.scores].map(([dexNo,score])=>({element,dexNo,score})));
  }
- const initial=Array(crops.length).fill(null),initialTotal=guessed.filter(Boolean).length;let initialDone=0;
+ const initial=Array(crops.length).fill(null),initialScope=guessed.flatMap((v,j)=>v?[j]:[]),initialTotal=initialScope.length;let initialDone=0;
  for(const element of order){
   const indices=guessed.flatMap((e,i)=>e===element?[i]:[]);
   if(!indices.length)continue;
   const {g,ids}=await group(element);
   for(const i of indices){
    initial[i]=await evaluate(g,ids,i,[],'initial');
-   onProgress({phase:'attribute-first',element,slot:i,frameScope:guessed.flatMap((v,j)=>v?[j]:[]),framePass:'attribute-first',done:++initialDone,total:initialTotal,overall:.08+.34*initialDone/Math.max(1,initialTotal)});
+   onProgress({phase:'attribute-first',element,slot:i,frameScope:initialScope,framePass:'attribute-first',done:++initialDone,total:initialTotal,overall:.08+.34*initialDone/Math.max(1,initialTotal)});
   }
  }
  // Only strong image matches with independently observed badges anchor
@@ -78,10 +81,10 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  const anchors=initial.flatMap((rs,i)=>rs&&strong(rs)&&badge[i].badge===rs[0].element?[{slot:i,...rs[0]}]:[]);
  if(!anchors.length)return fallback('no_trusted_dex_anchors');
  if(anchors.some((a,i)=>i&&cmp(key(anchors[i-1]),key(a))>0))return fallback('dex_anchor_conflict');
- const anchorSlots=new Set(anchors.map(a=>a.slot)),jobs=new Map();
+ const anchorSlots=new Set(anchors.map(a=>a.slot)),jobs=new Map(),neighbors=root.NuvellRecognitionMixed.neighbors(slots.length,anchors,a=>a.slot);
  for(const s of slots){
   const i=s.slot;if(!badge[i])continue;
-  const l=anchors.filter(a=>a.slot<i).at(-1),r=anchors.find(a=>a.slot>i);
+  const [l,r]=neighbors[i];
   const bounds=[l?key(l):[-1,0],r?key(r):[5,0]];
   const possible=order.filter((e,k)=>k>=bounds[0][0]&&k<=bounds[1][0]);
   s.possible=possible;s.originalDexBounds=bounds;
@@ -110,13 +113,13 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  for(const element of order){
   const active=[...jobs].filter(([i,j])=>j.possible.includes(element)||memo.has(element+':'+i));
   if(!active.length)continue;
-  const {g,ids}=await group(element);
+  const {g,ids}=await group(element),frameScope=active.map(([j])=>j);
   for(const [i,j] of active){
    const domain=g.gallery.refs.filter(r=>inside({element,dexNo:r.dexNo},j.bounds)).map(r=>r.dexNo);
    for(const n of domain)j.domain.add(n);
    const rs=await evaluate(g,ids,i,domain,'boundary');
    for(const r of rs){if(j.all.has(r.dexNo))throw Error('duplicate boundary identity');j.all.set(r.dexNo,r)}
-   onProgress({phase:'boundary-range',element,slot:i,frameScope:active.map(([j])=>j),done:++boundaryDone,total:boundaryTotal,overall:.42+.08*boundaryDone/Math.max(1,boundaryTotal)});
+   onProgress({phase:'boundary-range',element,slot:i,frameScope,done:++boundaryDone,total:boundaryTotal,overall:.42+.08*boundaryDone/Math.max(1,boundaryTotal)});
   }
  }
  const eligible=new Map();
@@ -130,7 +133,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  for(const element of order){
   const active=[...eligible].filter(([,j])=>[...j.all.values()].some(r=>r.element===element));
   if(!active.length)continue;
-  const {g,ids}=await group(element);
+  const {g,ids}=await group(element),frameScope=active.map(([j])=>j);
   for(const [i,j] of active){
    for(const r of j.all.values())if(r.element===element){
     if(!ids.has(r.dexNo))throw Error('boundary reference changed');
@@ -138,7 +141,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
     if(!Number.isFinite(s))throw Error('invalid boundary verify score');
     j.verified.set(r.dexNo,{...r,score:s});const entry=memo.get(element+':'+i);if(entry)(entry.verifyScores??=new Map()).set(r.dexNo,s);stats.boundaryVerify++;
    }
-   onProgress({phase:'boundary-verify',element,slot:i,frameScope:active.map(([j])=>j),done:++verifyDone,total:verifyTotal,overall:.50+.05*verifyDone/Math.max(1,verifyTotal)});
+   onProgress({phase:'boundary-verify',element,slot:i,frameScope,done:++verifyDone,total:verifyTotal,overall:.50+.05*verifyDone/Math.max(1,verifyTotal)});
   }
  }
  for(const [i,j] of eligible){

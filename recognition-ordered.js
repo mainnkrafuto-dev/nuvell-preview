@@ -5,14 +5,18 @@ const elements=['火','水','木','光','闇'],ranked=rs=>rs.filter(r=>Number.is
 const valid=r=>!!r&&elements.includes(r.element),key=r=>[elements.indexOf(r.element),-r.dexNo];
 const cmp=(a,b)=>a[0]-b[0]||a[1]-b[1],lo0=[-1,0],hi0=[5,0],inside=(r,[lo,hi])=>valid(r)&&cmp(lo,key(r))<=0&&cmp(key(r),hi)<=0;
 const invalid=rs=>rs.some(r=>!Number.isFinite(r.precise)),nums=s=>[...s].sort((a,b)=>a-b);
+// Exclusive neighbors: never allow an anchor to validate its own slot.
+function neighborBounds(values){const out=Array(values.length);let l=null,r=null;
+ for(let i=0;i<values.length;i++){out[i]=[l?key(l):lo0,hi0];if(values[i])l=values[i]}
+ for(let i=values.length-1;i>=0;i--){out[i][1]=r?key(r):hi0;if(values[i])r=values[i]}
+ return out}
 function windows(results){
  const anchors=[];
  results.forEach((rs,i)=>{const a=ranked(rs);if(a.length>=2&&valid(a[0])&&!invalid(rs)&&a[0].precise>=.85&&a[0].precise-a[1].precise>=.12)anchors.push([i,a[0]])});
  const consistent=!anchors.some((a,i)=>i&&cmp(key(anchors[i-1][1]),key(a[1]))>0);
  if(!consistent)return {consistent,all:new Map(),weak:new Set()};
- const all=new Map(),weak=new Set(),fixed=new Set(anchors.map(a=>a[0]));
- for(let i=0;i<results.length;i++){let left=null,right=null;for(const [j,r] of anchors){if(j<i)left=r;else if(j>i){right=r;break}}
-  all.set(i,[left?key(left):lo0,right?key(right):hi0]);if(!fixed.has(i))weak.add(i)}
+ const all=new Map(),weak=new Set(),values=Array(results.length).fill(null);for(const [i,r] of anchors)values[i]=r;
+ const bounds=neighborBounds(values);for(let i=0;i<results.length;i++){all.set(i,bounds[i]);if(!values[i])weak.add(i)}
  return {consistent,all,weak};
 }
 function proposals(results){
@@ -31,7 +35,7 @@ function proposals(results){
 }
 function evidence(rs,ids,bounds){
  const set=new Set(ids),scores=ranked(rs),within=scores.filter(r=>set.has(r.dexNo)),outside=scores.filter(r=>!set.has(r.dexNo));
- if(ids.some(n=>!rs.some(r=>r.dexNo===n)))throw Error('incomplete range comparison');
+ const present=new Set(rs.map(r=>r.dexNo));if(ids.some(n=>!present.has(n)))throw Error('incomplete range comparison');
  if(invalid(rs)||within.length!==set.size)return {rangeSize:set.size,rangeWinnerAgrees:false,invalidScores:true,rangeMargin:null,singleCandidate:false,rangeSeparated:false};
  const top=scores[0]||null,winner=within[0]||null,gap=within.length>1?winner.precise-within[1].precise:null;
  const agrees=!!(top&&winner&&top.dexNo===winner.dexNo&&inside(winner,bounds));
@@ -50,7 +54,7 @@ function directions(candidates){
 }
 function finalBounds(ps){
  const a=ps.map(p=>p.proposal).filter(Boolean);if(a.some((r,i)=>i&&cmp(key(a[i-1]),key(r))>0))throw Error('unordered provisional sequence');
- return ps.map((_,i)=>{let l=null,r=null;for(let j=i-1;j>=0&&!l;j--)l=ps[j].proposal;for(let j=i+1;j<ps.length&&!r;j++)r=ps[j].proposal;return [l?key(l):lo0,r?key(r):hi0]});
+ return neighborBounds(ps.map(p=>p.proposal));
 }
 function recheck(p,rs,bounds,element){
  const a=ranked(rs),top=a[0]||null,reasons=[...p.reasons];
