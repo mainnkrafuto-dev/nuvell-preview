@@ -1,21 +1,26 @@
-/* Temporary local-only recognition test page; not the final BOX UI. */
-(function(){'use strict';
-const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
-const importHost=typeof window.frameElement?.nuvellImport==='function'?window.frameElement.nuvellImport:null;
-const importSearch=importHost&&typeof window.frameElement.nuvellSearchImport==='function'?window.frameElement.nuvellSearchImport:null;
+/* Shared capture controller. Recognition evidence is independent of presentation. */
+(function(root){'use strict';
+function mount(surface,options={}){
+const $=id=>surface.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
+const product=options.product===true,scope=product?surface.querySelector('.capture-body'):document.body;
+const importHost=options.submit||null,importSearch=options.search||null;
+const params=product?new URLSearchParams('ncc=fft-contig&final=selective&initial=adaptive&coarse=simd-seeded&accept=bounded-boundary'):new URLSearchParams(location.search);
+let stage='images',disposed=false,confirmedLimit=80,confirmedQuery='';
 let originalPlan=null;const manualLabels=new Map();
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='engine-metrics-39',nccParam=new URLSearchParams(location.search).get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=new URLSearchParams(location.search).get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=document.getElementById('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')document.getElementById('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&new URLSearchParams(location.search).get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')document.getElementById('initial-experiment').hidden=false;const coarseParam=new URLSearchParams(location.search).get('coarse'),coarseBackend=['simd','simd-seeded'].includes(coarseParam)?coarseParam:'js';if(coarseBackend!=='js'){const note=document.getElementById('coarse-experiment');note.hidden=false;if(coarseBackend==='simd-seeded')note.textContent='粗照合SIMD先行評価実験：同一スコア・登録不可';}const acceptParam=new URLSearchParams(location.search).get('accept'),acceptPolicy=['bounded','bounded-boundary'].includes(acceptParam)?acceptParam:'strict';if(acceptPolicy!=='strict'){const note=document.getElementById('bounded-experiment');note.hidden=false;if(acceptPolicy==='bounded-boundary')note.textContent='順序絶対条件・属性境界救済実験（登録不可）';}let failureLog=null,reviewView=null,layoutHistory=[];
+const build='engine-metrics-40',nccParam=params.get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=params.get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=$('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')$('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&params.get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')$('initial-experiment').hidden=false;const coarseParam=params.get('coarse'),coarseBackend=['simd','simd-seeded'].includes(coarseParam)?coarseParam:'js';if(coarseBackend!=='js'){const note=$('coarse-experiment');note.hidden=false;if(coarseBackend==='simd-seeded')note.textContent='粗照合SIMD先行評価実験：同一スコア・登録不可';}const acceptParam=params.get('accept'),acceptPolicy=['bounded','bounded-boundary'].includes(acceptParam)?acceptParam:'strict';if(acceptPolicy!=='strict'){const note=$('bounded-experiment');note.hidden=false;if(acceptPolicy==='bounded-boundary')note.textContent='順序絶対条件・属性境界救済実験（登録不可）';}let failureLog=null,reviewView=null,layoutHistory=[];
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
+function setStage(next){if(!product)return;stage=next;$('capture-input').hidden=next==='review';$('review').hidden=next!=='review';$('input-actions').hidden=next==='review';$('review-actions').hidden=next!=='review';$('return-results').hidden=!plan||next==='review';$('capture-scroll').scrollTop=0;options.stage?.(next);controls()}
 function controls(){
  const manual=$('count-wrap').hidden?null:Number($('count').value);
- $('run').disabled=busy||!!dragging||!frames.length||!read||read.status==='conflict'||(read.count===null&&(!Number.isInteger(manual)||manual<1||manual>2000));
+ $('run').disabled=(product&&!options.canStart?.())||busy||!!dragging||!frames.length||!read||read.status==='conflict'||(read.count===null&&(!Number.isInteger(manual)||manual<1||manual>2000));
  $('cancel').disabled=!busy;$('files').disabled=busy||!!dragging;$('count').disabled=busy;
  for(const b of $('frames').querySelectorAll('button'))b.disabled=busy;
+ if(product){$('add-files').disabled=busy||!!dragging||!options.canStart?.();$('files').disabled=$('add-files').disabled;$('clear-files').hidden=!frames.length;$('clear-files').disabled=busy||!!dragging;$('return-results').hidden=!plan||stage==='review';options.busy?.(busy||!!dragging)}
 }
-function clearReview(preserveLayoutHistory=false){resetFrameMeter();if(!preserveLayoutHistory){layoutHistory=[];failureLog=null;$('layout-log').hidden=true;}nameObserver?.disconnect();reviewView=null;plan=null;originalPlan=null;manualLabels.clear();report=null;reviewImages=[];reviewReferences={};confirmedOpen=true;$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true}
+function clearReview(preserveLayoutHistory=false){resetFrameMeter();if(!preserveLayoutHistory){layoutHistory=[];failureLog=null;$('layout-log').hidden=true;}nameObserver?.disconnect();reviewView=null;plan=null;originalPlan=null;manualLabels.clear();report=null;reviewImages=[];reviewReferences={};confirmedOpen=true;confirmedLimit=80;confirmedQuery='';$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true;if(product&&stage==='review')setStage('images')}
 function releaseFrames(){resetFrameMeter();for(const f of frames)URL.revokeObjectURL(f.url);frames=[];selected=-1;drag=-1;read=null}
 const reduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 const list=$('frames'),cards=new WeakMap();let dragging=null,dragRAF=0,frameMeter=null,lastMeterPaint=0;
@@ -82,7 +87,7 @@ function dragTick(){
 }
 function finishDrag(e){if(!dragging||e.pointerId!==dragging.id)return;const f=dragging.f,card=cards.get(f),x=card.getBoundingClientRect().left;cancelAnimationFrame(dragRAF);dragging=null;card.style.transform='';card.classList.remove('held');list.classList.remove('dragging');if(list.hasPointerCapture(e.pointerId))list.releasePointerCapture(e.pointerId);if(!reduced())card.animate([{transform:'translateX('+(x-card.getBoundingClientRect().left)+'px)'},{transform:'translateX(0)'}],{duration:180,easing:'ease-out'});controls()}
 list.addEventListener('pointermove',e=>{if(dragging&&e.pointerId===dragging.id){e.preventDefault();dragging.x=e.clientX}},{passive:false});for(const event of ['pointerup','pointercancel','lostpointercapture'])list.addEventListener(event,finishDrag);
-document.addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.preventDefault()});
+const contextMenu=e=>{if(!e.target.closest('input,textarea'))e.preventDefault()};surface.addEventListener('contextmenu',contextMenu);
 function paintRing(card,p){
  const path=card.querySelector('.ring-value'),last=Number(card.dataset.ringProgress??-1);
  if(p===last)return;
@@ -263,22 +268,22 @@ function correctionButton(x){
 function openCorrection(x){
  if(!importSearch||!plan||busy)return;
  const dialog=el('dialog'),header=el('div'),q=el('input'),list=el('div'),hint=el('p'),close=el('button','閉じる');
- dialog.className='manual-picker';header.className='row';header.append(sourceThumbnail(x.slot),el('strong','登録するキャラを選択'),close);dialog.append(header);
+ dialog.className='manual-picker';header.className='row';header.append(sourceThumbnail(x.slot),el('strong','登録するキャラを選択'),close);dialog.append(header);if(product){const current=el('p','現在の登録先：'+(x.target?name(x.target)+'（No. '+x.target+'）':'未確定'));current.className='current-target';dialog.append(current)}
  if(!validSource(x.slot))dialog.append(el('p','元画像の切り出しがありません。BOXの'+(x.slot+1)+'体目を元のスクショで確認してください。'));
  dialog.append(el('p','最終進化形態を選んでください。ここでの選択は手動確認として登録されます。'));
- q.type='search';q.placeholder='キャラ名・図鑑No.';q.setAttribute('aria-label','修正キャラ検索');list.className='manual-list';hint.setAttribute('role','status');dialog.append(q,hint,list);
+ q.type='search';q.placeholder='キャラ名・図鑑No.';q.setAttribute('aria-label','修正キャラ検索');list.className='manual-list';hint.setAttribute('role','status');dialog.append(q,hint,list);let chosen=null;const apply=el('button','このキャラに変更');if(product){apply.className='primary';apply.disabled=true;dialog.append(apply);apply.onclick=()=>{if(!chosen)return;manualLabels.set(chosen.dexNo,chosen);plan=api.correct(plan,x.slot,chosen.dexNo,new Set([chosen.dexNo]));dialog.close();render()}}
  if(x.manualTarget){const reset=el('button','認識時の結果に戻す');reset.onclick=()=>{plan=api.resetCorrection(plan,originalPlan,x.slot);dialog.close();render()};dialog.append(reset)}
  close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
  function draw(){
-  list.replaceChildren();if(!q.value.trim()){hint.textContent='名前または図鑑No.を入力してください';return}
+  list.replaceChildren();chosen=null;if(product)apply.disabled=true;if(!q.value.trim()){hint.textContent='名前または図鑑No.を入力してください';return}
   let found;try{found=importSearch(q.value,plan.revision)}catch(e){hint.textContent=e.message;return}
   hint.textContent=found.length?found.length+'件（最大80件表示）':'該当キャラがいません';
   for(const row of found){
    const button=el('button');button.className='manual-choice';const icon=el('img');icon.alt='';icon.loading='lazy';if(row.icon){icon.src=row.icon;icon.onerror=()=>icon.removeAttribute('src')}const label=el('span');label.append(el('strong',row.name),el('small','No. '+row.dexNo+' / '+(row.formation||'')+' / '+(row.element||'')));button.append(icon,label);
-   button.onclick=()=>{if(!confirm(row.name+'（No. '+row.dexNo+'）を登録先にしますか？'))return;manualLabels.set(row.dexNo,row);plan=api.correct(plan,x.slot,row.dexNo,new Set(found.map(v=>v.dexNo)));dialog.close();render()};list.append(button)
+   button.onclick=()=>{if(product){chosen=row;for(const item of list.children)item.setAttribute('aria-pressed',String(item===button));apply.disabled=false;return}if(!confirm(row.name+'（No. '+row.dexNo+'）を登録先にしますか？'))return;manualLabels.set(row.dexNo,row);plan=api.correct(plan,x.slot,row.dexNo,new Set(found.map(v=>v.dexNo)));dialog.close();render()};list.append(button)
   }
  }
- q.oninput=draw;draw();document.body.append(dialog);dialog.showModal();
+ q.oninput=draw;draw();scope.append(dialog);dialog.showModal();
 }
 function compareCard(x){
  const section=el('section');section.className='result-card';section.dataset.slot=x.slot;section.dataset.sourceDex=x.sourceDexNo??'';
@@ -295,6 +300,7 @@ function compareCard(x){
  return section
 }
 function confirmedCard(x){
+ if(product){const card=el('button');card.type='button';card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.setAttribute('aria-label',name(x.target)+' No. '+x.target+' 登録先を確認・修正');card.append(sourceThumbnail(x.slot),nameNode(name(x.target)));const no=el('small','No. '+x.target);no.className='dex';card.append(no);if(x.manualTarget){const label=el('small','手動確認');label.className='manual-mark';card.append(label)}card.onclick=()=>openCorrection(x);return card}
  const card=el('div');card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.append(sourceThumbnail(x.slot),x.manualTarget?nameNode(name(x.target)):identity(x.sourceDexNo));if(x.manualTarget){const no=el('small','No. '+x.target+' / 手動確認');no.className='dex';card.append(no)}if(x.boundedAcceptance&&!importHost){card.append(referenceThumbnail(x.sourceDexNo),el('small','条件付き救済'))}if(!x.manualTarget&&x.target!==x.sourceDexNo){const label=el('small','登録先：'+name(x.target));label.className='dex registration-name';card.append(label)}if(importSearch)card.append(correctionButton(x));return card
 }
 // Models from Review.change are immutable: unchanged slots retain identity.
@@ -302,10 +308,10 @@ function confirmedCard(x){
 // can require a new thumbnail or name layout.
 function view(){
  if(reviewView)return reviewView;
- const pending=el('div'),ph=el('h3'),confirmed=el('div'),ch=el('h3'),grid=el('div'),rescued=el('div'),rh=el('h3'),rg=el('div');rescued.className='confirmed';rg.className='confirmed-grid';rescued.append(rh,rg);
+ const pending=el('div'),ph=el('h3'),confirmed=el(product?'details':'div'),ch=el(product?'summary':'h3'),grid=el('div'),rescued=el('div'),rh=el('h3'),rg=el('div');rescued.className='confirmed';rg.className='confirmed-grid';rescued.append(rh,rg);
  pending.className='result-group pending-group';confirmed.className='confirmed';grid.className='confirmed-grid';
- pending.append(ph);confirmed.append(ch,grid);
- return reviewView={pending,ph,confirmed,ch,grid,rescued,rh,rg,nodes:new WeakMap()}
+ pending.append(ph);confirmed.append(ch);let more=null;if(product){const search=el('input');search.type='search';search.placeholder='確定済みのキャラ名・No.で検索';search.setAttribute('aria-label','確定済みキャラ検索');search.className='confirmed-search';search.value=confirmedQuery;search.oninput=()=>{confirmedQuery=search.value;confirmedLimit=80;render()};more=el('button','さらに表示');more.className='confirmed-more';more.onclick=()=>{confirmedLimit+=80;render()};confirmed.append(search,grid,more);confirmed.ontoggle=()=>{if(!disposed&&plan&&reviewView?.confirmed===confirmed)render()}}else confirmed.append(grid);
+ return reviewView={pending,ph,confirmed,ch,grid,rescued,rh,rg,more,nodes:new WeakMap()}
 }
 function reconcileCards(container,models,header,make,v,added){
  const desired=models.map(x=>{let node=v.nodes.get(x);if(!node){node=make(x);v.nodes.set(x,node)}return node}),wanted=new Set(desired);
@@ -319,19 +325,19 @@ function reconcileCards(container,models,header,make,v,added){
 }
 function render(){
  const s=api.summary(plan),branch=plan.slots.filter(x=>!x.excluded&&!x.confirmed&&x.recognitionAudited&&x.choices.length>1).length,uncertain=s.pending-branch;
- $('stats').textContent='全 '+s.total+' 体 / 確定 '+s.ready+' / 進化先選択 '+branch+' / 要認識確認 '+uncertain;
+ $('stats').textContent='全 '+s.total+' 体 / 確定 '+s.ready+' / 進化先選択 '+branch+' / 要認識確認 '+uncertain;if(product){$('stat-total').textContent=s.total;$('stat-ready').textContent=s.ready;$('stat-pending').textContent=s.pending;$('review-message').textContent=s.pending?'確認が必要な個体を確認してください。':'すべての登録先が確定しました。';$('preview').textContent=s.pending?'残り '+s.pending+'体を確認':'登録内容を確認';}
  if(report?.boundedAcceptance&&!importHost)$('stats').textContent+=' / 条件付き救済 '+report.boundedAcceptance.promoted+'体';$('preview').disabled=!s.canProceed;$('output').hidden=true;
  const v=view(),pending=plan.slots.filter(x=>!x.confirmed&&!x.excluded),ready=plan.slots.filter(x=>x.confirmed&&!x.excluded),added=[],rows=$('rows');
  v.ph.textContent='確認が必要 · '+pending.length+'体';v.ch.textContent='確定済み · '+ready.length+'体';
- const rescued=importHost?[]:ready.filter(x=>x.boundedAcceptance),normal=importHost?ready:ready.filter(x=>!x.boundedAcceptance);v.rh.textContent='条件付き救済 · '+rescued.length+'体（元画像・候補）';v.ch.textContent='確定済み · '+normal.length+'体';reconcileCards(v.pending,pending,v.ph,compareCard,v,added);reconcileCards(v.rg,rescued,null,confirmedCard,v,added);reconcileCards(v.grid,normal,null,confirmedCard,v,added);
+ const rescued=importHost?[]:ready.filter(x=>x.boundedAcceptance),normal=importHost?ready:ready.filter(x=>!x.boundedAcceptance);v.rh.textContent='条件付き救済 · '+rescued.length+'体（元画像・候補）';v.ch.textContent='確定済み · '+normal.length+'体';reconcileCards(v.pending,pending,v.ph,compareCard,v,added);reconcileCards(v.rg,rescued,null,confirmedCard,v,added);if(product){const q=confirmedQuery.normalize('NFKC').toLowerCase().trim(),filtered=q?normal.filter(x=>String(x.target).includes(q)||name(x.target).normalize('NFKC').toLowerCase().includes(q)):normal;const visible=v.confirmed.open?filtered.slice(0,confirmedLimit):[];reconcileCards(v.grid,visible,null,confirmedCard,v,added);v.more.hidden=filtered.length<=confirmedLimit;v.more.textContent='さらに表示（残り '+Math.max(0,filtered.length-confirmedLimit)+'体）'}else reconcileCards(v.grid,normal,null,confirmedCard,v,added);
  if(pending.length){if(v.pending.parentNode!==rows)rows.insertBefore(v.pending,rows.firstChild)}else v.pending.remove();
  if(rescued.length){if(v.rescued.parentNode!==rows)rows.insertBefore(v.rescued,v.confirmed.parentNode===rows?v.confirmed:null)}else v.rescued.remove();if(normal.length){if(v.confirmed.parentNode!==rows)rows.append(v.confirmed)}else v.confirmed.remove();
  layoutNames(added)
 }
 $('files').onchange=async()=>{
- if(busy)return;const token=++generation;clearReview();releaseFrames();$('error').textContent='';$('count').value='';$('count-wrap').hidden=true;$('count-status').textContent='';
- const files=Array.from($('files').files);if(files.length>60){$('error').textContent='一度に60枚まで選択できます';drawFrames();return}
- frames=files.map(file=>({file,url:URL.createObjectURL(file),image:null,reading:null}));busy=true;drawFrames();
+ if(busy)return;const files=Array.from($('files').files);if(product)$('files').value='';if(product&&!files.length)return;if(product&&frames.length+files.length>60){$('error').textContent='一度に60枚まで選択できます';return}const token=++generation;clearReview();if(!product)releaseFrames();$('error').textContent='';$('count').value='';$('count-wrap').hidden=true;$('count-status').textContent='';
+ if(files.length>60){$('error').textContent='一度に60枚まで選択できます';drawFrames();return}
+ frames=[...frames,...files.map(file=>({file,url:URL.createObjectURL(file),image:null,reading:null}))];busy=true;drawFrames();
  try{if(frames.length)await prepareImages(token)}catch(e){if(token===generation){read=null;$('error').textContent=e.message;status('')}}finally{if(token===generation){busy=false;controls()}}
 };
 $('count').oninput=()=>{clearReview();controls()};
@@ -395,16 +401,25 @@ $('run').onclick=async()=>{
     if(Array.isArray(r.retryImages)&&r.retryImages.length===inputFrames.length&&r.retryImages.every(q=>q instanceof Uint8Array&&q.length===707*1536*3))inputFrames.forEach((f,i)=>{f.image=invalidFrames.has(i)?null:{width:707,height:1536,rgb:r.retryImages[i]}});
     const overlap=r.message.match(/^row overlap frames (\d+)-(\d+): (.*)$/);
     $('error').textContent=(overlap?(overlap[1]+'枚目と'+overlap[2]+'枚目：'+(overlap[3]==='ambiguous row overlap'?'重複位置が複数見つかりました。':'重複位置を確定できませんでした。画像の順序・重複を確認してください。')):null)||(r.message.startsWith('row phase frame ')?'キャラクターの行を判別できませんでした（'+r.message.split(' ')[3]+'枚目）。':null)||({'incomplete row coverage':'画像が足りないか、総個体数が違います。先頭・末尾まで確認してください。','no full-row overlap':'隣り合う画像に同じ横一列がありません。画像の順序を確認してください。','ambiguous row overlap':'画像の重複位置が不明です。順序を確認してください。','weak or ambiguous row phase':'キャラクターの行を判別できませんでした。'})[r.message]||r.message;status('認識停止');finish();return}
-   if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);originalPlan=plan;reviewImages=Array.isArray(r.reviewImages)&&r.reviewImages.length===count?r.reviewImages:[];reviewReferences=r.reviewReferences&&typeof r.reviewReferences==='object'?r.reviewReferences:{};recordLayout('recovered');report={...r.report,countEvidence:inputRead,clientElapsedMs:performance.now()-started,...(layoutHistory.length?{layoutRetryHistory:layoutHistory.slice()}: {})};$('review').hidden=false;render();endProgress(true);status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒');$('review').scrollIntoView({behavior:'smooth',block:'start'})}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
+   if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);originalPlan=plan;reviewImages=Array.isArray(r.reviewImages)&&r.reviewImages.length===count?r.reviewImages:[];reviewReferences=r.reviewReferences&&typeof r.reviewReferences==='object'?r.reviewReferences:{};recordLayout('recovered');report={...r.report,countEvidence:inputRead,clientElapsedMs:performance.now()-started,...(layoutHistory.length?{layoutRetryHistory:layoutHistory.slice()}: {})};$('review').hidden=false;render();endProgress(true);status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒');if(product)setStage('review');else $('review').scrollIntoView({behavior:'smooth',block:'start'})}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
   };
   function launch(batch){const owner=new Worker('recognition-worker.js?v='+build);worker=owner;owner.onerror=e=>onError(e,owner);owner.onmessageerror=()=>onError({message:'認識処理のデータを受信できません'},owner);owner.onmessage=e=>onMessage(e,owner).catch(error=>onError(error,owner));owner.postMessage({id:token,type:'run-screenshots',reviewImages:true,revision:m.contentRevision,count,strategy:'attribute-first',nccBackend,finalPolicy,initialPolicy,coarseBackend,acceptPolicy,geometry,occlusions:inputFrames.map(f=>[reader.occlusion(f.reading)]),images:batch},batch.map(im=>im.rgb.buffer));for(const f of frames)f.image=null}
   status('認識を開始');launch(images);
  }catch(e){if(token===generation){$('error').textContent=e.message;status('認識停止');finish()}}
 };
 
-$('preview').onclick=async()=>{if(!plan)return;const s=api.summary(plan);if(!s.canProceed)return;if(importHost){$('preview').disabled=true;document.body.inert=true;$('error').textContent='';try{await importHost(report,plan)}catch(e){$('error').textContent=e.message;alert(e.message)}finally{document.body.inert=false;$('preview').disabled=!plan||!api.summary(plan).canProceed}return}$('output').textContent=Object.entries(s.counts).map(([n,c])=>name(n)+' × '+c).join('\n');$('output').hidden=false};
+$('preview').onclick=async()=>{if(!plan)return;const s=api.summary(plan);if(!s.canProceed)return;if(importHost){$('preview').disabled=true;scope.inert=true;$('error').textContent='';try{await importHost(report,plan)}catch(e){$('error').textContent=e.message}finally{scope.inert=false;$('preview').disabled=!plan||!api.summary(plan).canProceed}return}$('output').textContent=Object.entries(s.counts).map(([n,c])=>name(n)+' × '+c).join('\n');$('output').hidden=false};
 $('layout-log').onclick=()=>{if(!failureLog)return;const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(failureLog,null,2)],{type:'application/json'}));a.href=url;a.download='nuvell-layout-log.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('export').onclick=()=>{if(!report)return;const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'}));a.href=url;a.download='nuvell-recognition-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
-if(importHost){document.querySelector('h1').hidden=true;document.querySelector('body>p small').textContent='ガチャ限・属性順・No.降順のBOXを、横一列以上重複させて先頭から末尾まで撮影してください。';$('preview').textContent='登録内容を確認';for(const id of ['ncc-experiment','final-experiment','initial-experiment','coarse-experiment','bounded-experiment','export'])$(id).hidden=true}
+if(product){
+ for(const id of ['ncc-experiment','final-experiment','initial-experiment','coarse-experiment','bounded-experiment','export'])$(id).hidden=true;
+ $('add-files').onclick=()=>$('files').click();
+ $('clear-files').onclick=()=>{if(busy||!frames.length||!confirm('選択した画像をすべて削除しますか？'))return;++generation;clearReview();releaseFrames();endProgress();$('count').value='';$('count-wrap').hidden=true;$('count-status').textContent='';$('error').textContent='';status('');drawFrames()};
+ $('back-to-images').onclick=()=>setStage('images');$('return-results').onclick=()=>{if(plan)setStage('review')};
+}
 controls();
-})();
+return Object.freeze({refresh:controls,hasWork:()=>frames.length>0||busy||!!plan,dispose(){if(disposed)return;disposed=true;cancelAnimationFrame(dragRAF);dragging=null;surface.removeEventListener('contextmenu',contextMenu);stop();clearReview();releaseFrames();nameObserver?.disconnect();for(const d of scope.querySelectorAll('dialog[open]'))d.close()}});
+}
+root.NuvellRecognitionCapture=Object.freeze({mount});
+if(document.getElementById('frames')&&document.getElementById('review'))mount(document);
+})(globalThis);
