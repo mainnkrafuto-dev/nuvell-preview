@@ -49,7 +49,8 @@ const url='http://127.0.0.1:8765/';
  
  await page.locator('#nav [data-page=account]').click();
  async function submitImport(){
-  await page.getByRole('button',{name:'BOX画像から登録',exact:true}).click();
+  assert.equal(await page.locator('#panel .guestPanel').evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('#panel h2'))&Node.DOCUMENT_POSITION_FOLLOWING)),true,'cloud/guest panels remain above account heading');
+  await page.getByRole('button',{name:'スクリーンショットから自動登録',exact:true}).click();
   const dialog=page.locator('.nvRecognitionImport'),frame=dialog.frameLocator('iframe'),add=frame.getByRole('button',{name:'＋ スクショを追加'});await add.waitFor();assert.equal(await add.isDisabled(),true);await dialog.getByRole('combobox',{name:'登録先アカウント'}).selectOption(account);assert.equal(await add.isEnabled(),true);assert.equal(await dialog.locator('iframe').count(),1);
   await page.evaluate(async ({rows,manifest,count})=>{
    const candidate=rows[0],results=Array.from({length:count},(_,slot)=>({slot,proposal:candidate,stage1:{candidate},passesExperimentalDoubleCheck:true,headTail:{head:true,tail:true}}));
@@ -66,7 +67,7 @@ const url='http://127.0.0.1:8765/';
  await page.locator('#nav [data-page=account]').click();const undo=page.getByRole('button',{name:'直前のBOX登録を取り消す',exact:true});await undo.waitFor();page.once('dialog',d=>d.accept());await undo.click();await undo.waitFor({state:'detached'});
  const reverted=await page.evaluate(()=>NuvellPreviewStorage.read());const withoutRevision=({revision,...v})=>v;assert.deepEqual(withoutRevision(reverted),withoutRevision(before));
  dialog=await submitImport();assert.match(await dialog.innerText(),/新規追加\s+2体/);await dialog.getByRole('button',{name:'2体を登録',exact:true}).click();await dialog.waitFor({state:'detached'});after=await page.evaluate(()=>NuvellPreviewStorage.read());assert.equal(after.owned[account+':'+dex],initial+2);console.log(engine.name()+': BOX import undo and re-registration PASS');
- await page.reload();await page.waitForFunction(n=>window.nuvellCatalogAudit?.().total===n,total);await page.locator('#nav [data-page=account]').click();dialog=await submitImport();assert.match(await dialog.innerText(),/新規追加\s+0体/);assert.equal(await dialog.getByRole('button',{name:'追加する個体なし'}).isDisabled(),true);page.on('dialog',decline);await dialog.getByRole('button',{name:'閉じる',exact:true}).click();await dialog.waitFor({state:'detached'});page.off('dialog',decline);assert.equal(exitPrompts,1,'no-change result should close without confirmation');assert.deepEqual(await page.evaluate(()=>NuvellPreviewStorage.read()),after);assert.deepEqual(errors,[]);
+ await page.reload();await page.waitForFunction(n=>window.nuvellCatalogAudit?.().total===n,total);await page.locator('#nav [data-page=account]').click();dialog=await submitImport();assert.match(await dialog.innerText(),/新規追加\s+0体/);assert.equal(await dialog.getByRole('button',{name:'追加する個体なし'}).isEnabled(),true);page.on('dialog',decline);await dialog.getByRole('button',{name:'追加する個体なし',exact:true}).click();await dialog.waitFor({state:'detached'});page.off('dialog',decline);assert.equal(exitPrompts,1,'no-change result should close without confirmation');assert.deepEqual(await page.evaluate(()=>NuvellPreviewStorage.read()),after);assert.deepEqual(errors,[]);
  console.log(engine.name()+': BOX image import dialog, committed difference, reload and repeat protection PASS');
  console.log(engine.name()+': expanded active catalog, formal name search, rarity, traits, on-demand details PASS');
  }finally{await browser.close()}

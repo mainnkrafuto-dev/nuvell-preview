@@ -272,7 +272,7 @@ function openCorrection(x){
  if(!validSource(x.slot))dialog.append(el('p','元画像の切り出しがありません。BOXの'+(x.slot+1)+'体目を元のスクショで確認してください。'));
  if(!product)dialog.append(el('p','最終進化形態を選んでください。ここでの選択は手動確認として登録されます。'));
  q.type='search';q.placeholder='キャラ名・図鑑No.';q.setAttribute('aria-label','修正キャラ検索');list.className='manual-list';hint.setAttribute('role','status');dialog.append(q,hint,list);let chosen=null;const apply=el('button','このキャラに変更');if(product){apply.className='primary';apply.disabled=true;dialog.append(apply);apply.onclick=()=>{if(!chosen)return;manualLabels.set(chosen.dexNo,chosen);plan=api.correct(plan,x.slot,chosen.dexNo,new Set([chosen.dexNo]));dialog.close();render()}}
- if(product&&!x.manualTarget&&x.recognitionAudited&&x.choices.length>1){const choices=el('div');choices.className='choices';for(const n of x.choices){const b=el('button');b.className='choice';b.append(referenceThumbnail(n),identity(n),el('small','登録済 '+(options.ownedCount?.(n)||0)+'体 / 今回 '+plan.slots.filter(v=>v.slot!==x.slot&&v.confirmed&&!v.excluded&&v.target===n).length+'体'));b.setAttribute('aria-pressed',String(x.target===n));b.disabled=!validReference(n);b.onclick=()=>{plan=api.change(plan,x.slot,'choose',n);dialog.close();render()};choices.append(b)}dialog.append(choices)}
+ if(product&&!x.manualTarget&&x.recognitionAudited&&x.choices.length>1){const choices=el('div');choices.className='choices';for(const n of x.choices){const b=el('button');b.className='choice';b.append(referenceThumbnail(n),identity(n),branchCount(n,x.slot));b.setAttribute('aria-pressed',String(x.target===n));b.disabled=!validReference(n);b.onclick=()=>{plan=api.change(plan,x.slot,'choose',n);dialog.close();render()};choices.append(b)}dialog.append(choices)}
  if(x.manualTarget){const reset=el('button','認識時の結果に戻す');reset.onclick=()=>{plan=api.resetCorrection(plan,originalPlan,x.slot);dialog.close();render()};dialog.append(reset)}
  close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
  function draw(){
@@ -284,7 +284,14 @@ function openCorrection(x){
    button.onclick=()=>{if(product){chosen=row;for(const item of list.children)item.setAttribute('aria-pressed',String(item===button));apply.disabled=false;return}if(!confirm(row.name+'（No. '+row.dexNo+'）を登録先にしますか？'))return;manualLabels.set(row.dexNo,row);plan=api.correct(plan,x.slot,row.dexNo,new Set(found.map(v=>v.dexNo)));dialog.close();render()};list.append(button)
   }
  }
- q.oninput=draw;draw();scope.append(dialog);dialog.showModal();
+ q.oninput=draw;draw();scope.append(dialog);dialog.showModal();if(product)for(const n of dialog.querySelectorAll('.choice .character-name'))wrapName(n);
+}
+function updateBranchCount(node,n,slot){
+ const existing=options.ownedCount?.(n)||0,selected=plan.slots.filter(v=>v.slot!==slot&&v.confirmed&&!v.excluded&&v.target===n).length;
+ node.replaceChildren(el('span','登録済 '+existing+'体'),el('span','今回 '+selected+'体'));
+}
+function branchCount(n,slot){
+ const node=el('small');node.className='branch-count';node.dataset.target=String(n);updateBranchCount(node,n,slot);return node
 }
 function compareCard(x){
  const section=el('section');section.className='result-card';section.dataset.slot=x.slot;section.dataset.sourceDex=x.sourceDexNo??'';
@@ -293,7 +300,7 @@ function compareCard(x){
  const original=el('div');original.className='compare-side';original.append(el('small','スクショ'),sourceThumbnail(x.slot));comparison.append(original);
  const candidate=el('div');candidate.className='compare-side candidate';candidate.append(el('small',x.recognitionAudited?'認識候補':'参考候補'),referenceThumbnail(x.sourceDexNo),identity(x.sourceDexNo));comparison.append(candidate);section.append(comparison);
  if(x.choices.length>1){const label=el('p','進化先');label.className='review-reason';section.append(label);const choices=el('div');choices.className='choices';
-  for(const n of x.choices){const b=el('button');b.type='button';b.className='choice';b.setAttribute('aria-label',name(n)+' No. '+n);b.append(referenceThumbnail(n),identity(n));if(product&&options.ownedCount){const num=el('small','登録済 '+options.ownedCount(n)+'体 / 今回 '+plan.slots.filter(v=>v.slot!==x.slot&&v.confirmed&&!v.excluded&&v.target===n).length+'体');num.className='branch-count';num.dataset.target=String(n);b.append(num)}b.setAttribute('aria-pressed',String(x.target===n));b.disabled=!validReference(n);b.onclick=()=>{if(!validReference(n))return;plan=api.change(plan,x.slot,x.recognitionAudited?'choose':'select',n);render()};choices.append(b)}section.append(choices)}
+  for(const n of x.choices){const b=el('button');b.type='button';b.className='choice';b.setAttribute('aria-label',name(n)+' No. '+n);b.append(referenceThumbnail(n),identity(n));if(product&&options.ownedCount)b.append(branchCount(n,x.slot))b.setAttribute('aria-pressed',String(x.target===n));b.disabled=!validReference(n);b.onclick=()=>{if(!validReference(n))return;plan=api.change(plan,x.slot,x.recognitionAudited?'choose':'select',n);render()};choices.append(b)}section.append(choices)}
  else if(x.target!==null&&x.target!==x.sourceDexNo){const target=el('div');target.className='target-row';target.append(el('small','登録先'),referenceThumbnail(x.target),identity(x.target));section.append(target)}
  if(recognition&&x.target!==null){const b=el('button','候補と一致している');b.type='button';b.className='confirm-candidate';const comparable=()=>validSource(x.slot)&&validReference(x.sourceDexNo)&&(x.target===x.sourceDexNo||validReference(x.target));b.disabled=!comparable();b.onclick=()=>{if(!comparable())return;plan=api.change(plan,x.slot,'confirm');render()};section.append(b)}
  if(recognition){const hint=el('small','一致しない場合は確認せず、そのままにしてください。');hint.className='review-hint';section.append(hint)}
@@ -333,7 +340,7 @@ function render(){
  const rescued=importHost?[]:ready.filter(x=>x.boundedAcceptance),normal=importHost?ready:ready.filter(x=>!x.boundedAcceptance);v.rh.textContent='条件付き救済 · '+rescued.length+'体（元画像・候補）';v.ch.textContent='確定済み · '+normal.length+'体';reconcileCards(v.pending,pending,v.ph,compareCard,v,added);reconcileCards(v.rg,rescued,null,confirmedCard,v,added);if(product){const q=confirmedQuery.normalize('NFKC').toLowerCase().trim(),filtered=q?normal.filter(x=>String(x.target).includes(q)||name(x.target).normalize('NFKC').toLowerCase().includes(q)):normal;const visible=filtered;reconcileCards(v.grid,visible,null,confirmedCard,v,added);v.more.hidden=true;v.more.textContent='さらに表示（残り '+Math.max(0,filtered.length-confirmedLimit)+'体）'}else reconcileCards(v.grid,normal,null,confirmedCard,v,added);
  if(pending.length){if(v.pending.parentNode!==rows)rows.insertBefore(v.pending,rows.firstChild)}else v.pending.remove();
  if(rescued.length){if(v.rescued.parentNode!==rows)rows.insertBefore(v.rescued,v.confirmed.parentNode===rows?v.confirmed:null)}else v.rescued.remove();if(normal.length){if(v.confirmed.parentNode!==rows)rows.append(v.confirmed)}else v.confirmed.remove();
- if(product&&options.ownedCount){for(const num of rows.querySelectorAll('.branch-count')){const n=Number(num.dataset.target),slot=Number(num.closest('[data-slot]').dataset.slot);num.textContent='登録済 '+options.ownedCount(n)+'体 / 今回 '+plan.slots.filter(x=>x.slot!==slot&&x.confirmed&&!x.excluded&&x.target===n).length+'体'}}
+ if(product&&options.ownedCount){for(const num of rows.querySelectorAll('.branch-count')){const n=Number(num.dataset.target),slot=Number(num.closest('[data-slot]').dataset.slot);updateBranchCount(num,n,slot)}}
  layoutNames(added)
 }
 $('files').onchange=async()=>{

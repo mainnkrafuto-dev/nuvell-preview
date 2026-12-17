@@ -33,14 +33,14 @@ function open(ctx){
    const list=make('div');list.className='nvRecognitionDiff';
    for(const r of pending.diff.rows.filter(x=>x.add)){const row=make('div'),img=make('img'),info=make('span'),value=make('strong',r.existing+' → '+(r.existing+r.add)+'体');img.alt='';img.loading='lazy';const icon=ctx.icon?.(r.dexNo);if(icon)img.src=icon;else img.hidden=true;info.append(make('span',ctx.name(r.dexNo)),make('small','No. '+r.dexNo));row.append(img,info,value);list.append(row)}
    content.append(list);
-   const actions=make('div'),back=make('button','認識結果へ戻る'),save=make('button',pending.diff.add?pending.diff.add+'体を登録':'追加する個体なし');actions.className='nvRecognitionSummaryActions';save.className='nvPrimary';save.disabled=!pending.diff.add;
+   const actions=make('div'),back=make('button','認識結果へ戻る'),save=make('button',pending.diff.add?pending.diff.add+'体を登録':'追加する個体なし');actions.className='nvRecognitionSummaryActions';save.className='nvPrimary';
    back.onclick=()=>{if(committing)return;reviewPanel.remove();reviewPanel=null;host.hidden=false;notice.textContent='';setStage('review')};
-   save.onclick=async()=>{if(committing||closed||!pending.diff.add)return;committing=true;save.disabled=back.disabled=true;notice.textContent='保存中…';paint();try{await ctx.commit(pending);d.close();ctx.success(pending.diff.add,accountId)}catch(e){notice.textContent=e.message||'保存できませんでした';save.disabled=false;back.disabled=false}finally{committing=false;paint()}};
+   save.onclick=async()=>{if(committing||closed)return;if(!pending.diff.add){d.close();return}committing=true;save.disabled=back.disabled=true;notice.textContent='保存中…';paint();try{await ctx.commit(pending);d.close();ctx.success(pending.diff.add,accountId)}catch(e){notice.textContent=e.message||'保存できませんでした';save.disabled=false;back.disabled=false}finally{committing=false;paint()}};
    actions.append(back,save);reviewPanel.append(content,actions);body.append(reviewPanel);notice.textContent='';setStage('confirm');
   }finally{checking=false;if(!reviewPanel&&!closed)notice.textContent='';paint()}
  };
  document.body.append(d);d.showModal();fit();vv?.addEventListener('resize',fit);
- try{const frame=make('iframe');frame.title='BOX画像認識';frame.nuvellOptions={search,submit,ownedCount:n=>ctx.ownedCount?.(select.value,n)||0,canStart:()=>!!select.value,stage:setStage,busy:v=>{isBusy=v;paint()}};controller={refresh:()=>frame.contentWindow?.nuvellCaptureController?.refresh(),hasWork:()=>frame.contentWindow?.nuvellCaptureController?.hasWork(),dispose:()=>{frame.contentWindow?.nuvellCaptureController?.dispose();frame.remove()}};frame.src='./recognition-capture.html?embedded=1&v=43';host.append(frame);paint()}
+ try{const frame=make('iframe');frame.title='BOX画像認識';frame.nuvellOptions={search,submit,ownedCount:n=>ctx.ownedCount?.(select.value,n)||0,canStart:()=>!!select.value,stage:setStage,busy:v=>{isBusy=v;paint()}};controller={refresh:()=>frame.contentWindow?.nuvellCaptureController?.refresh(),hasWork:()=>frame.contentWindow?.nuvellCaptureController?.hasWork(),dispose:()=>{frame.contentWindow?.nuvellCaptureController?.dispose();frame.remove()}};frame.src='./recognition-capture.html?embedded=1&v=44';host.append(frame);paint()}
  catch(e){d.close();throw e}
  return d;
 }
