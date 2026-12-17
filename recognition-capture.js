@@ -9,7 +9,7 @@ let stage='images',disposed=false,confirmedLimit=80,confirmedQuery='';
 let originalPlan=null;const manualLabels=new Map();
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='engine-metrics-43',nccParam=params.get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=params.get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=$('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')$('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&params.get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')$('initial-experiment').hidden=false;const coarseParam=params.get('coarse'),coarseBackend=['simd','simd-seeded'].includes(coarseParam)?coarseParam:'js';if(coarseBackend!=='js'){const note=$('coarse-experiment');note.hidden=false;if(coarseBackend==='simd-seeded')note.textContent='粗照合SIMD先行評価実験：同一スコア・登録不可';}const acceptParam=params.get('accept'),acceptPolicy=['bounded','bounded-boundary'].includes(acceptParam)?acceptParam:'strict';if(acceptPolicy!=='strict'){const note=$('bounded-experiment');note.hidden=false;if(acceptPolicy==='bounded-boundary')note.textContent='順序絶対条件・属性境界救済実験（登録不可）';}let failureLog=null,reviewView=null,layoutHistory=[];
+const build='engine-metrics-50',nccParam=params.get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=params.get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=$('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')$('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&params.get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')$('initial-experiment').hidden=false;const coarseParam=params.get('coarse'),coarseBackend=['simd','simd-seeded'].includes(coarseParam)?coarseParam:'js';if(coarseBackend!=='js'){const note=$('coarse-experiment');note.hidden=false;if(coarseBackend==='simd-seeded')note.textContent='粗照合SIMD先行評価実験：同一スコア・登録不可';}const acceptParam=params.get('accept'),acceptPolicy=['bounded','bounded-boundary'].includes(acceptParam)?acceptParam:'strict';if(acceptPolicy!=='strict'){const note=$('bounded-experiment');note.hidden=false;if(acceptPolicy==='bounded-boundary')note.textContent='順序絶対条件・属性境界救済実験（登録不可）';}let failureLog=null,reviewView=null,layoutHistory=[];
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function setStage(next){if(!product)return;stage=next;$('error').textContent='';$('capture-input').hidden=false;$('review').hidden=next!=='review';$('input-actions').hidden=false;$('review-actions').hidden=next!=='review';$('return-results').hidden=true;if(next==='review'){const top=$('review').getBoundingClientRect().top-scope.getBoundingClientRect().top+scope.scrollTop;scope.scrollTo({top,behavior:'instant'})}else scope.scrollTop=0;options.stage?.(next);controls()}
@@ -44,6 +44,20 @@ function partialRing(progress){
   if(s[0]==='line'){d+=' L'+(s[1]+(s[3]-s[1])*fraction).toFixed(5)+' '+(s[2]+(s[4]-s[2])*fraction).toFixed(5)}
   else{const angle=s[3]+Math.PI/2*fraction;d+=' A6 6 0 0 1 '+(s[1]+6*Math.cos(angle)).toFixed(5)+' '+(s[2]+6*Math.sin(angle)).toFixed(5)}
   remaining-=length
+ }
+ return d
+}
+const attributeColors=Object.freeze({'火':'#f27676','水':'#65b8fa','木':'#83d39a','光':'#f4d368','闇':'#ba91f4'});
+const ringBands=new WeakMap();
+function ringSlice(from,to){
+ let d='',offset=0;
+ for(const s of ringSegments){
+  const len=segmentLength(s),a=Math.max(0,from*ringLength-offset),b=Math.min(len,to*ringLength-offset);offset+=len;
+  if(b<=a)continue;
+  const point=t=>{if(s[0]==='line')return [s[1]+(s[3]-s[1])*t,s[2]+(s[4]-s[2])*t];const angle=s[3]+Math.PI/2*t;return [s[1]+6*Math.cos(angle),s[2]+6*Math.sin(angle)]};
+  const xy=q=>q.map(v=>v.toFixed(5)).join(' ');
+  if(!d)d='M'+xy(point(a/len));
+  d+=(s[0]==='line'?' L':' A6 6 0 0 1 ')+xy(point(b/len));
  }
  return d
 }
@@ -88,19 +102,28 @@ function dragTick(){
 function finishDrag(e){if(!dragging||e.pointerId!==dragging.id)return;const d=dragging,f=d.f,card=cards.get(f),x=card.getBoundingClientRect().left;cancelAnimationFrame(dragRAF);dragging=null;card.style.transform='';card.classList.remove('held');list.classList.remove('dragging');if(list.hasPointerCapture(e.pointerId))list.releasePointerCapture(e.pointerId);const changed=d.activated&&frames.some((v,i)=>v!==d.order[i]);if(changed&&e.type!=='pointerup'){frames=d.order;syncRead();drawFrames(false)}else if(changed){clearReview();endProgress()}for(const v of frames)cards.get(v)?.getAnimations().forEach(a=>a.cancel());if(d.activated&&!reduced())card.animate([{transform:'translateX('+(x-card.getBoundingClientRect().left)+'px)'},{transform:'translateX(0)'}],{duration:180,easing:'ease-out'});controls()}
 list.addEventListener('pointermove',e=>{if(dragging&&e.pointerId===dragging.id){e.preventDefault();const d=dragging;d.x=e.clientX;if(!d.activated&&Math.abs(e.clientX-d.startX)>=8){d.activated=true;list.classList.add('dragging');cards.get(d.f).classList.add('held');dragTick()}}},{passive:false});for(const event of ['pointerup','pointercancel','lostpointercapture'])list.addEventListener(event,finishDrag);
 const contextMenu=e=>{if(!e.target.closest('input,textarea'))e.preventDefault()};surface.addEventListener('contextmenu',contextMenu);
-function paintRing(card,p){
- const path=card.querySelector('.ring-value'),last=Number(card.dataset.ringProgress??-1);
- if(p===last)return;
- card.dataset.ringProgress=String(p);
- path.setAttribute('d',partialRing(p));
- path.style.visibility=p>0?'visible':'hidden'
+function paintRing(card,p,bands=null,total=0){
+ const path=card.querySelector('.ring-value'),last=Number(card.dataset.ringProgress??-1),svg=path.parentNode;
+ if(p===0)ringBands.delete(card);
+ else if(Array.isArray(bands)&&total>0)ringBands.set(card,bands.map(b=>[b[0],b[1]/total]));
+ const colors=ringBands.get(card)||[],signature=JSON.stringify(colors);
+ if(p===last&&card.dataset.ringBands===signature)return;
+ card.dataset.ringProgress=String(p);card.dataset.ringBands=signature;
+ path.setAttribute('d',partialRing(p));path.style.visibility=p>0?'visible':'hidden';
+ for(const old of svg.querySelectorAll('.ring-segment'))old.remove();
+ if(!colors.length){path.style.removeProperty('stroke');return}
+ path.style.stroke='transparent';
+ let from=0;
+ function segment(to,element){if(to<=from+1e-9)return;const part=document.createElementNS(svg.namespaceURI,'path');part.setAttribute('class','ring-segment');part.setAttribute('d',ringSlice(from,to));part.setAttribute('stroke',attributeColors[element]||'#a99bb9');part.setAttribute('data-element',element||'');svg.append(part);from=to}
+ for(const [element,amount] of colors){segment(Math.min(p,from+amount),element);if(from>=p)break}
+ if(from<p)segment(p,null)
 }
 function resetFrameMeter(){frameMeter=null;lastMeterPaint=0;list.classList.remove('processing');for(const f of frames){const c=cards.get(f);if(c){c.classList.remove('waiting','active','done');paintRing(c,0)}}}
 function completeFrameMeter(){
  frameMeter=null;lastMeterPaint=0;list.classList.remove('processing');
  for(const f of frames){const c=cards.get(f);if(c){c.classList.remove('waiting','active');c.classList.add('done');paintRing(c,1)}}
 }
-function frameProgress(key,done,total,active,source=frames){
+function frameProgress(key,done,total,active,source=frames,bands=null){
  if(!Array.isArray(total)||total.length!==source.length||!Array.isArray(done)||done.length!==source.length)return;
  const now=performance.now(),previous=frameMeter,newStage=!previous||previous.key!==key,changed=newStage||previous.active!==active;
  if(newStage){resetFrameMeter()}
@@ -110,7 +133,7 @@ function frameProgress(key,done,total,active,source=frames){
  const completion=source.some((f,i)=>next[i]===1&&Number(cards.get(f)?.dataset.ringProgress??0)!==1);
  if(!changed&&!completion&&now-lastMeterPaint<125&&active!==null)return;
  lastMeterPaint=now;frameMeter={key,active};list.classList.add('processing');
- for(let i=0;i<source.length;i++){const card=cards.get(source[i]);if(!card)continue;const n=total[i],p=next[i];card.classList.toggle('waiting',n>0&&p<1&&i!==active);card.classList.toggle('active',n>0&&p<1&&i===active);card.classList.toggle('done',p===1);paintRing(card,p)}
+ for(let i=0;i<source.length;i++){const card=cards.get(source[i]);if(!card)continue;const n=total[i],p=next[i];card.classList.toggle('waiting',n>0&&p<1&&i!==active);card.classList.toggle('active',n>0&&p<1&&i===active);card.classList.toggle('done',p===1);paintRing(card,p,bands?.[i],n)}
  if(changed&&active!==null&&source[active])centerFrame(source[active])
 }
 function preparationMeter(i,complete,key='画像読み込み'){const total=frames.map(()=>1),done=frames.map((_,j)=>j<i||j===i&&complete?1:0);frameProgress(key,done,total,complete?(i+1<frames.length?i+1:null):i)}
@@ -367,7 +390,7 @@ $('run').onclick=async()=>{
   const onError=(e,owner)=>{if(token!==generation||worker!==owner)return;$('error').textContent=e.message||'認識処理でエラー';status('認識停止');finish()};
   const onMessage=async({data:r},owner)=>{if(token!==generation||worker!==owner)return;if(!r||typeof r!=='object'){onError({message:'認識処理の応答が不正です'},owner);return}if(r.id!==token)return;
    if(r.type==='layout'){const order=r.frameOrder;if(Array.isArray(order)&&order.length===inputFrames.length&&new Set(order).size===order.length&&order.every(i=>Number.isInteger(i)&&i>=0&&i<inputFrames.length)){frames=order.map(i=>inputFrames[i]);syncRead();drawFrames(true)}return}
-   if(r.type==='progress'){progress(r);if(r.frameProgress){const p=r.frameProgress;frameProgress(p.key,p.done,p.total,p.active,inputFrames)}else if(r.phase==='fallback')resetFrameMeter();return}
+   if(r.type==='progress'){progress(r);if(r.frameProgress){const p=r.frameProgress;frameProgress(p.key,p.done,p.total,p.active,inputFrames,p.bands)}else if(r.phase==='fallback')resetFrameMeter();return}
    if(r.type==='error'){
     if(Array.isArray(r.retryImages)&&r.retryImages.length===inputFrames.length&&r.retryImages.every(q=>q instanceof Uint8Array&&q.length===707*1536*3)){
      attempts.push({mode:retries?'native-strips':'canvas-scale',message:r.message,layout:r.layoutDiagnostics??null,occlusions:inputFrames.map(f=>reader.occlusion(f.reading))});

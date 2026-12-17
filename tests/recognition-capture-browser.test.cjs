@@ -26,7 +26,7 @@ function png(value=0){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt3
     }
     setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'layout',frameOrder:m.images.map((_,i)=>i).reverse()}})},1);
     const reviewReferences=Object.fromEntries([100,101,102,103].filter(n=>!(window.missingReference&&n===101)).map(n=>[n,new Uint8Array(64*64*3).fill(n)]));
-    window.emitFrameProgress=(key,done,total,active,phase='initial')=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'progress',phase,overall:.6,done:1,total:2,frameProgress:{key,done,total,active}}})};
+    window.emitFrameProgress=(key,done,total,active,phase='initial',bands=null)=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'progress',phase,overall:.6,done:1,total:2,frameProgress:{key,done,total,active,bands}}})};
     window.finishMock=()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'result',reviewImages:results.map(()=>new Uint8Array(106*106*3).fill(128)),reviewReferences,report:{status:'experimental_review_only',autoRegister:false,terminalRevision:'r',results,reviewLabels:{100:{name:'旧形態'},101:{name:'武なる炎の天下五剣 鬼丸国網'},102:{name:window.longBranchNames?'誓約の「錬金術師」ファウスト':'進化先A'},103:{name:window.longBranchNames?'愛惜の「覚醒者」ファウスト':'進化先B'}},registrationReview:{slots,autoRegister:false}}}})};
     if(!window.holdMock){setTimeout(()=>window.emitFrameProgress('initial:火',[1,0],[1,1],1),5);setTimeout(()=>window.finishMock(),10)}
    }}
@@ -46,9 +46,9 @@ function png(value=0){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt3
  await page.evaluate(()=>window.emitFrameProgress('initial:火',[3,2],[4,4],1));await page.waitForTimeout(150);assert.ok((await meter()).some(v=>v.done&&v.full));
  await page.evaluate(()=>window.emitFrameProgress('range:火',[0,0],[4,4],0));values=await meter();assert.ok(values.every(v=>!v.done&&v.progress===0&&v.visible==='hidden'));
  // Cumulative ordered meter: phase/attribute changes share one key.
- await page.evaluate(()=>window.emitFrameProgress('ordered-all',[3,1],[6,6],1,'initial'));await page.waitForTimeout(150);assert.deepEqual((await meter()).map(v=>v.progress).sort((a,b)=>a-b),[1/6,.5]);
- await page.evaluate(()=>window.emitFrameProgress('ordered-all',[6,1],[6,6],0,'final'));await page.waitForTimeout(150);assert.ok((await meter()).some(v=>v.done&&v.progress===1));
- await page.evaluate(()=>window.emitFrameProgress('ordered-all',[6,2],[6,6],1,'range'));await page.waitForTimeout(150);assert.ok((await meter()).some(v=>v.done&&v.full));assert.ok((await meter()).some(v=>v.progress===1/3));
+ await page.evaluate(()=>window.emitFrameProgress('ordered-all',[3,1],[6,6],1,'initial',[[['火',3]],[['水',1]]]));await page.waitForTimeout(150);assert.deepEqual((await meter()).map(v=>v.progress).sort((a,b)=>a-b),[1/6,.5]);
+ await page.evaluate(()=>window.emitFrameProgress('ordered-all',[6,1],[6,6],0,'final',[[['火',3],['水',3]],[['水',1]]]));await page.waitForTimeout(150);assert.ok((await meter()).some(v=>v.done&&v.progress===1));
+ await page.evaluate(()=>window.emitFrameProgress('ordered-all',[6,2],[6,6],1,'range',[[['火',3],['水',3]],[['水',2]]]));await page.waitForTimeout(150);assert.ok((await meter()).some(v=>v.done&&v.full));assert.ok((await meter()).some(v=>v.progress===1/3));const colored=await page.locator('.frame').evaluateAll(cs=>cs.map(c=>[...c.querySelectorAll('.ring-segment')].map(p=>({element:p.dataset.element,length:p.getTotalLength(),color:getComputedStyle(p).stroke}))));const mixed=colored.find(x=>x.length===2);assert.deepEqual(mixed.map(x=>x.element),['火','水']);assert.notEqual(mixed[0].color,mixed[1].color);assert.ok(Math.abs(mixed[0].length-mixed[1].length)<1);
  await page.evaluate(()=>{window.holdMock=false;window.finishMock()});await page.locator('#review').waitFor({state:'visible'});assert.ok((await meter()).every(v=>v.done&&v.full));
  const calls=await page.evaluate(()=>window.captureCalls);
  assert.equal(calls.length,1);assert.equal(await page.locator('.frame-ring').count(),2);assert.equal(calls[0].type,'run-screenshots');assert.equal(calls[0].reviewImages,true);assert.equal(calls[0].transfer,2);assert.equal(calls[0].geometry.first_y,null);assert.equal(calls[0].strategy,'attribute-first');assert.deepEqual(calls[0].occlusions,[[[332,1290,671,1337]],[[332,1290,671,1337]]]);assert.deepEqual(calls[0].images,[[707,1536,707*1536*3],[707,1536,707*1536*3]]);
