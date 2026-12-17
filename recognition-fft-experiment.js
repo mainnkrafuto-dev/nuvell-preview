@@ -1,11 +1,11 @@
 /* Opt-in tester only. No candidate or scale elimination. The FFT map
    is numerically approximate, so it is NOT the production scorer. */
 (function(root){'use strict';
-async function create(bytes){
+async function create(bytes,backend='fft-simd-experimental'){
  const {instance}=await WebAssembly.instantiate(bytes),e=instance.exports,mem=e.memory.buffer;
  if(mem.byteLength!==8388608)throw Error('unexpected FFT workspace');
  e.init();let refBuffer=null,refOffset=-1,owners=Array(16).fill(null),slots=new WeakMap(),next=0;
- const stats={backend:'fft-simd-experimental',calls:0,accepted:0,opencvFallbacks:0,referencePrepares:0,templatePrepares:0,refMs:0,templateMs:0,matchMs:0,scanMs:0,workspaceBytes:mem.byteLength};
+ const stats={backend,calls:0,accepted:0,opencvFallbacks:0,referencePrepares:0,templatePrepares:0,refMs:0,templateMs:0,matchMs:0,scanMs:0,workspaceBytes:mem.byteLength};
  function resetQuery(){owners.fill(null);slots=new WeakMap();next=0;refBuffer=null;refOffset=-1}
  function prepare(reference,canvas){
   if(refBuffer===reference.buffer&&refOffset===reference.byteOffset)return;

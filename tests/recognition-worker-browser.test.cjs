@@ -29,6 +29,31 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
    assert.ok(result.report.results[1].reasons.includes('occluded_capture'));
    assert.deepEqual(writes,[]);
    console.log(engine.name(),'real RGB worker smoke passed');
+   // Verify the actual shipped contiguous runtime against the old FFT
+   // using the same public crop and full worker scoring path in both engines.
+   const fftParity=await page.evaluate(async f=>{
+    async function run(nccBackend){
+     const w=new Worker('recognition-worker.js');
+     try{return await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(Error('FFT parity timeout')),120000);
+      w.onerror=e=>{clearTimeout(timer);reject(Error(e.message))};
+      w.onmessage=({data:m})=>{if(m.type==='progress')return;clearTimeout(timer);m.type==='error'?reject(Error(m.message)):resolve(m.report)};
+      const crop=Uint8Array.from(f.rgb);
+      for(let y=5;y<=31;y++)for(let x=4;x<=30;x++)if((x-17)**2+(y-18)**2<196)crop.set([245,15,8],(y*106+x)*3);
+      w.postMessage({id:1,type:'run-mixed',revision:f.revision,count:2,crops:[crop,crop],nccBackend,coarseBackend:'simd',finalPolicy:'selective',initialPolicy:'adaptive'});
+     })}finally{w.terminate()}
+    }
+    const old=await run('fft'),next=await run('fft-contig');
+    const summary=r=>({results:r.results,autoRegister:r.autoRegister,backend:r.performanceMetrics.nccBackend,fft:r.performanceMetrics.precision.fft});
+    return [summary(old),summary(next)];
+   },fixture);
+   assert.equal(fftParity[0].backend,'fft');assert.equal(fftParity[1].backend,'fft-contig');
+   assert.equal(fftParity[1].fft.backend,'fft-simd-contiguous-experimental');
+   assert.ok(fftParity[1].fft.calls>0);assert.equal(fftParity[0].fft.calls,fftParity[1].fft.calls);
+   assert.equal(fftParity[0].autoRegister,false);assert.equal(fftParity[1].autoRegister,false);
+   assert.deepEqual(fftParity[0].results,fftParity[1].results);
+   assert.deepEqual(fftParity[1].results.map(r=>r.stage1.candidate?.dexNo),[fixture.dexNo,fixture.dexNo]);
+   console.log(engine.name(),'shipped contiguous FFT worker parity passed');
    const f=JSON.parse(fs.readFileSync('recognition-browser/fixture-screen.json'));
    await page.route('**/catalog/terminal-candidate/manifest.json',r=>r.fulfill({json:{schema:1,contentRevision:f.revision,activeDexNos:f.expected.filter((n,i,a)=>a.indexOf(n)===i),retiredTo:{}}}));
    await page.goto('http://127.0.0.1:8765/recognition-capture.html');

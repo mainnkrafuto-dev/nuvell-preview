@@ -89,15 +89,21 @@ self.onmessage=async({data:m})=>{
     observations=m.observations?.map(a=>a.map(q=>new Uint8Array(q)));
    }
    const rowMs=performance.now()-rowStart,recognitionStart=performance.now(),backend=m.nccBackend??'opencv';
-   if(!['opencv','fft'].includes(backend))throw Error('invalid NCC backend');
+   if(!['opencv','fft','fft-contig'].includes(backend))throw Error('invalid NCC backend');
    let fft=null;
-   if(backend==='fft'){
+   if(backend==='fft'||backend==='fft-contig'){
     // Explicit opt-in only. An unsupported SIMD device fails visibly;
     // never silently report an OpenCV run as an FFT benchmark.
-    importScripts('recognition-fft-experiment.js?v=engine-metrics-17b');
-    const response=await fetch(new URL('recognition-ncc-experiment.wasm?v=engine-metrics-17b',self.location.href));
+    importScripts('recognition-fft-experiment.js?v=engine-metrics-27');
+    const contiguous=backend==='fft-contig',asset=contiguous?'recognition-ncc-contig.wasm?v=engine-metrics-27':'recognition-ncc-experiment.wasm?v=engine-metrics-17b';
+    const response=await fetch(new URL(asset,self.location.href));
     if(!response.ok)throw Error('FFT experimental asset unavailable');
-    fft=await NuvellRecognitionFFT.create(await response.arrayBuffer());
+    const bytes=await response.arrayBuffer();
+    if(contiguous){
+     const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+     if(digest!=='b47bfb7c9c8a7c7a9755f513d20049c7aab8047ff6727a6386856a332bd08472')throw Error('FFT contiguous checksum mismatch');
+    }
+    fft=await NuvellRecognitionFFT.create(bytes,contiguous?'fft-simd-contiguous-experimental':'fft-simd-experimental');
    }
    const coarseBackend=m.coarseBackend??'js';if(!['js','simd'].includes(coarseBackend))throw Error('invalid coarse backend');
    let coarseScreen=null;

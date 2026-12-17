@@ -7,7 +7,8 @@ const {performance}=require('node:perf_hooks');
  const args=['--target=wasm32','-O3','-ffp-contract=off','-msimd128','-nostdlib','-Wl,--no-entry','-Wl,--export-memory','-Wl,--initial-memory=8388608','-Wl,--max-memory=8388608','-ffreestanding','-fno-builtin'];
  const source='tools/recognition-ncc-shadow.c',candidate=path.join(dir,'candidate.wasm'),legacy=path.join(dir,'legacy.wasm');
  for(const [file,flag] of [[legacy,[]],[candidate,['-DNUVELL_CONTIG_FFT']]])cp.execFileSync('clang',[...args,...flag,'-o',file,source],{stdio:'inherit'});
- const files=['recognition-ncc-experiment.wasm',legacy,candidate];
+ const files=['recognition-ncc-experiment.wasm',legacy,candidate,'recognition-ncc-contig.wasm'];
+ assert.equal(crypto.createHash('sha256').update(fs.readFileSync(files[3])).digest('hex'),'b47bfb7c9c8a7c7a9755f513d20049c7aab8047ff6727a6386856a332bd08472');
  const es=await Promise.all(files.map(async f=>(await WebAssembly.instantiate(fs.readFileSync(f))).instance.exports));
  for(const e of es){assert.equal(e.memory.buffer.byteLength,8388608);e.init()}
  const src=JSON.parse(fs.readFileSync('recognition-browser/fixture.json')).rgb;
@@ -27,6 +28,7 @@ const {performance}=require('node:perf_hooks');
  const out=es.map(e=>{copy(e,e.tpl_ptr(),q);assert.equal(e.prepare_tpl(k,w,h),1);const n=e.match(k);assert.equal(n,(105-w)*(105-h));const a=new Float32Array(e.memory.buffer,e.out_ptr(),n);assert.ok(a.every(Number.isFinite));return Buffer.from(new Uint8Array(e.memory.buffer,e.out_ptr(),n*4).slice())});
  assert.ok(out[0].equals(out[2]),'deployed/candidate map mismatch '+maps);
  assert.ok(out[1].equals(out[2]),'legacy source/candidate map mismatch '+maps);
+ assert.ok(out[0].equals(out[3]),'deployed contiguous map mismatch '+maps);
  maps++;positions+=out[0].length/4;
  }}
  const median=a=>a.slice().sort((x,y)=>x-y)[Math.floor(a.length/2)];
