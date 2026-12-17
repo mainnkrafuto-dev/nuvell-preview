@@ -138,7 +138,7 @@ self.onmessage=async({data:m})=>{
     loadGroup:async element=>{const g=await assetSession.load(element);for(const [n,others] of Object.entries(g.neighbors??{})){risky.add(Number(n));for(const id of others)risky.add(id)}if(!labels){metadata=new Map(g.rows.map(r=>[r.dexNo,r]));labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation,element:r.element}]))}return g},
     onProgress:sendProgress});
    const acceptanceStart=performance.now();
-   if(acceptPolicy!=='strict'){importScripts('recognition-bounded.js?v=engine-metrics-31');report=NuvellRecognitionBounded.apply(report,metadata,risky,NuvellRecognitionOrdered.registration)}
+   if(acceptPolicy!=='strict'){importScripts('recognition-bounded.js?v=engine-metrics-34');report=NuvellRecognitionBounded.apply(report,metadata,risky,NuvellRecognitionOrdered.registration)}
    let acceptanceMs=performance.now()-acceptanceStart;
    // Preserve a visually comparable tentative candidate for unresolved attribute
    // slots. Keep the original fail-closed reasons and never grant a pass.

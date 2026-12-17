@@ -58,3 +58,18 @@ const boundaryApply=(f,risk=new Set())=>NuvellRecognitionBounded.applyBoundary(f
  const bad=boundaryFixture();bad.rows.set(104,{...bad.rows.get(104),terminalCandidates:[]});assert.equal(boundaryApply(bad).boundedAcceptance.boundary.promoted,0);
 }
 console.log('Boundary acceptance: shadow evidence preserved, full pool, strict adjacent anchors, order and mapping, UI review and negative cases');
+
+// Atomic two-slot boundary run: no partial acceptance or chained anchors.
+function runFixture(){
+ const f=boundaryFixture(),r=f.report,first=r.results[1],second=JSON.parse(JSON.stringify(first));
+ second.slot=2;second.stage1.candidate={...make(103),precise:.81};
+ const d=second.attributeEvidence.boundaryEvidence;d.candidate={...d.candidate,dexNo:103};d.boundedShadow.candidate={...d.candidate};d.boundedShadow.secondImageTop={...d.boundedShadow.secondImageTop,dexNo:103};
+ for(const x of [first,second]){x.attributeEvidence.evidence.badge='火';Object.assign(x.attributeEvidence.boundaryEvidence.boundedShadow,{right:3,runLength:2,runWouldPass:true})}
+ r.results[2].slot=3;r.results.splice(2,0,second);f.rows.set(103,make(103));r.registrationReview=NuvellRecognitionOrdered.registration(r.results,f.rows);return f;
+}
+{
+ const f=runFixture(),snapshot=JSON.stringify(f.report),out=boundaryApply(f);assert.equal(JSON.stringify(f.report),snapshot);assert.equal(out.boundedAcceptance.boundary.promoted,2);assert.equal(out.registrationReview.counts.registration_preview,4);assert.ok(out.results.slice(1,3).every(x=>x.passesExperimentalDoubleCheck&&x.boundedAcceptance.runLength===2&&x.headTail.mode==='boundary_run_strict_anchor_order'));assert.deepEqual(out.results[1].boundedAcceptance.anchorSlots,[0,3]);
+ for(const mutate of [f=>f.report.results[2].attributeEvidence.boundaryEvidence.boundedShadow.verified=5,f=>f.report.results[1].attributeEvidence.boundaryEvidence.boundedShadow.runWouldPass=false,f=>f.report.results[2].attributeEvidence.evidence.badge=null,f=>f.report.results[2].attributeEvidence.boundaryEvidence.boundedShadow.right=2,f=>f.report.results[3].stage1.strictPass=false,f=>f.rows.set(103,{...make(103),terminalCandidates:[]})]){const x=runFixture();mutate(x);const rejected=boundaryApply(x);assert.equal(rejected.boundedAcceptance.boundary.promoted,0);assert.ok(rejected.results.slice(1,3).every(r=>!r.passesExperimentalDoubleCheck))}
+ assert.equal(boundaryApply(runFixture(),new Set([103])).boundedAcceptance.boundary.promoted,0);
+ console.log('Atomic boundary run acceptance: both accepted or both held, immutable original anchors and clean mapping');
+}
