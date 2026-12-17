@@ -44,7 +44,8 @@ const url='http://127.0.0.1:8765/';
  const dex=9037;assert(manifest.activeDexNos.includes(dex));
  const rows=[{dexNo:dex,element:'火',acquisition:'gacha',mappingStatus:'active',terminalCandidates:[dex]}];
  await page.route('**/recognition-assets.js?*',r=>r.fulfill({contentType:'application/javascript',body:'globalThis.NuvellRecognitionAssets={release:async()=>({base:null,manifest:{metadata:{}}}),verified:async()=>new TextEncoder().encode('+JSON.stringify(JSON.stringify(rows))+')};'}));
- const before=await page.evaluate(()=>NuvellPreviewStorage.read()),account=before.ids[1],initial=before.owned[account+':'+dex]||0;
+ await page.locator('#nav [data-page=account]').click();await page.getByRole('button',{name:'＋ アカウント追加',exact:true}).click();await page.waitForFunction(async()=> (await NuvellPreviewStorage.read()).ids.length>=3);
+ const before=await page.evaluate(()=>NuvellPreviewStorage.read()),account=before.ids[1],other=before.ids[2],initial=before.owned[account+':'+dex]||0;
  await page.reload();await page.waitForFunction(n=>window.nuvellCatalogAudit?.().total===n,total);
  
  await page.locator('#nav [data-page=account]').click();
@@ -55,11 +56,11 @@ const url='http://127.0.0.1:8765/';
   await page.evaluate(async ({rows,manifest,count})=>{
    const candidate=rows[0],results=Array.from({length:count},(_,slot)=>({slot,proposal:candidate,stage1:{candidate},passesExperimentalDoubleCheck:true,headTail:{head:true,tail:true}}));
    const registrationReview=NuvellRecognitionOrdered.registration(results,new Map(rows.map(r=>[r.dexNo,r]))),report={status:'experimental_review_only',autoRegister:false,expectedElement:'mixed',expectedAcquisition:'gacha',terminalRevision:manifest.contentRevision,capture:{provenance:results.map(()=>({}))},results,registrationReview};
-   await document.querySelector('.nvRecognitionImport iframe').nuvellOptions.submit(report,NuvellRecognitionReview.prepare(report,manifest));
+   const opts=document.querySelector('.nvRecognitionImport iframe').nuvellOptions;opts.stage('review');await opts.submit(report,NuvellRecognitionReview.prepare(report,manifest));
   },{rows,manifest,count:initial+2});
   await dialog.getByRole('heading',{name:'登録内容の確認'}).waitFor();return dialog;
  }
- let dialog=await submitImport();assert.match(await dialog.innerText(),/新規追加\s+2体/);assert.equal(await dialog.locator('.nvImportAdded').count(),1);assert.match(await dialog.locator('.nvImportAdded').innerText(),/＋2体/);assert.equal((await page.evaluate(()=>NuvellPreviewStorage.read())).owned[account+':'+dex]||0,initial);
+ let dialog=await submitImport();const destination=dialog.getByRole('combobox',{name:'登録先アカウント'});assert.equal(await destination.isEnabled(),true);await destination.selectOption(other);const otherName=await destination.locator('option:checked').textContent();await dialog.locator('.nvRecognitionTarget').filter({hasText:otherName}).waitFor();assert.match(await dialog.innerText(),new RegExp('新規追加\\s+'+(initial+2)+'体'));await destination.selectOption(account);await dialog.getByRole('button',{name:'2体を登録',exact:true}).waitFor();assert.match(await dialog.innerText(),/新規追加\s+2体/);assert.equal(await dialog.locator('.nvImportAdded').count(),1);assert.match(await dialog.locator('.nvImportAdded').innerText(),/＋2体/);assert.equal((await page.evaluate(()=>NuvellPreviewStorage.read())).owned[account+':'+dex]||0,initial);
  // Uncommitted additions still require confirmation before abandoning them.
  let exitPrompts=0;const decline=async prompt=>{exitPrompts++;await prompt.dismiss()};page.once('dialog',decline);await dialog.getByRole('button',{name:'閉じる',exact:true}).click();assert.equal(exitPrompts,1);assert.equal(await dialog.isVisible(),true);assert.equal((await page.evaluate(()=>NuvellPreviewStorage.read())).owned[account+':'+dex]||0,initial);
  await dialog.getByRole('button',{name:'2体を登録',exact:true}).click();await dialog.waitFor({state:'detached'});

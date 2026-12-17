@@ -18,7 +18,7 @@ function controls(){
  $('run').disabled=(product&&!options.canStart?.())||busy||!!dragging||!frames.length||!read||read.status==='conflict'||(read.count===null&&(!Number.isInteger(manual)||manual<1||manual>2000));
  $('cancel').disabled=!busy;$('files').disabled=busy||!!dragging;$('count').disabled=busy;
  for(const b of $('frames').querySelectorAll('button'))b.disabled=busy;
- if(product){$('add-files').disabled=busy||!!dragging||!options.canStart?.();$('files').disabled=$('add-files').disabled;$('clear-files').hidden=!frames.length;$('clear-files').disabled=busy||!!dragging;$('return-results').hidden=true;if(plan)$('preview').disabled=busy||!!dragging||!api.summary(plan).canProceed;options.busy?.(busy||!!dragging)}
+ if(product){$('add-files').disabled=busy||!!dragging||!options.canStart?.();$('files').disabled=$('add-files').disabled;$('clear-files').hidden=!frames.length;$('clear-files').disabled=busy||!!dragging;$('return-results').hidden=true;if(plan)$('preview').disabled=busy||!!dragging||!options.canStart?.()||!api.summary(plan).canProceed;options.busy?.(busy||!!dragging)}
 }
 function clearReview(preserveLayoutHistory=false){resetFrameMeter();if(!preserveLayoutHistory){layoutHistory=[];failureLog=null;$('layout-log').hidden=true;}nameObserver?.disconnect();reviewView=null;plan=null;originalPlan=null;manualLabels.clear();report=null;reviewImages=[];reviewReferences={};confirmedOpen=true;confirmedLimit=80;confirmedQuery='';$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true;if(product&&stage==='review')setStage('images')}
 function releaseFrames(){resetFrameMeter();for(const f of frames)URL.revokeObjectURL(f.url);frames=[];selected=-1;drag=-1;read=null}
@@ -357,7 +357,7 @@ function reconcileCards(container,models,header,make,v,added){
 function render(){
  const s=api.summary(plan),branch=plan.slots.filter(x=>!x.excluded&&!x.confirmed&&x.recognitionAudited&&x.choices.length>1).length,uncertain=s.pending-branch;
  $('stats').textContent='全 '+s.total+' 体 / 確定 '+s.ready+' / 進化先選択 '+branch+' / 要認識確認 '+uncertain;if(product){$('stat-total').textContent=s.total;$('stat-ready').textContent=s.ready;$('stat-pending').textContent=s.pending;$('review-message').textContent='';$('preview').textContent=s.pending?'残り '+s.pending+'体を確認':'登録内容を確認';}
- if(report?.boundedAcceptance&&!importHost)$('stats').textContent+=' / 条件付き救済 '+report.boundedAcceptance.promoted+'体';$('preview').disabled=!s.canProceed;$('output').hidden=true;
+ if(report?.boundedAcceptance&&!importHost)$('stats').textContent+=' / 条件付き救済 '+report.boundedAcceptance.promoted+'体';$('preview').disabled=!s.canProceed||(product&&!options.canStart?.());$('output').hidden=true;
  const v=view(),pending=plan.slots.filter(x=>!x.confirmed&&!x.excluded),ready=plan.slots.filter(x=>x.confirmed&&!x.excluded),added=[],rows=$('rows');
  v.ph.textContent='確認が必要 · '+pending.length+'体';v.ch.textContent='確定済み · '+ready.length+'体';
  const rescued=importHost?[]:ready.filter(x=>x.boundedAcceptance),normal=importHost?ready:ready.filter(x=>!x.boundedAcceptance);v.rh.textContent='条件付き救済 · '+rescued.length+'体（元画像・候補）';v.ch.textContent='確定済み · '+normal.length+'体';reconcileCards(v.pending,pending,v.ph,compareCard,v,added);reconcileCards(v.rg,rescued,null,confirmedCard,v,added);if(product){const q=confirmedQuery.normalize('NFKC').toLowerCase().trim(),filtered=q?normal.filter(x=>String(x.target).includes(q)||name(x.target).normalize('NFKC').toLowerCase().includes(q)):normal;const visible=filtered;reconcileCards(v.grid,visible,null,confirmedCard,v,added);v.more.hidden=true;v.more.textContent='さらに表示（残り '+Math.max(0,filtered.length-confirmedLimit)+'体）'}else reconcileCards(v.grid,normal,null,confirmedCard,v,added);
@@ -440,7 +440,7 @@ $('run').onclick=async()=>{
  }catch(e){if(token===generation){$('error').textContent=e.message;status('認識停止');finish()}}
 };
 
-$('preview').onclick=async()=>{if(!plan)return;const s=api.summary(plan);if(!s.canProceed)return;if(importHost){$('preview').disabled=true;scope.inert=true;$('error').textContent='';try{await importHost(report,plan)}catch(e){$('error').textContent=e.message}finally{scope.inert=false;$('preview').disabled=!plan||!api.summary(plan).canProceed}return}$('output').textContent=Object.entries(s.counts).map(([n,c])=>name(n)+' × '+c).join('\n');$('output').hidden=false};
+$('preview').onclick=async()=>{if(!plan||$('preview').disabled)return;const s=api.summary(plan);if(!s.canProceed)return;if(importHost){const button=$('preview'),message=product?$('review-message'):$('error');button.disabled=true;button.textContent='登録内容を確認中…';scope.inert=true;$('error').textContent='';message.textContent='';try{await importHost(report,plan)}catch(e){message.textContent=e?.message||'登録内容を確認できませんでした';message.setAttribute('role','alert')}finally{scope.inert=false;button.textContent='登録内容を確認';controls()}return}$('output').textContent=Object.entries(s.counts).map(([n,c])=>name(n)+' × '+c).join('\n');$('output').hidden=false};
 $('layout-log').onclick=()=>{if(!failureLog)return;const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(failureLog,null,2)],{type:'application/json'}));a.href=url;a.download='nuvell-layout-log.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('export').onclick=()=>{if(!report)return;const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'}));a.href=url;a.download='nuvell-recognition-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 if(product){
@@ -450,7 +450,7 @@ if(product){
  $('back-to-images').onclick=()=>setStage('images');$('return-results').onclick=()=>{if(plan)setStage('review')};
 }
 controls();
-return Object.freeze({refresh:controls,hasWork:()=>frames.length>0||busy||!!plan,dispose(){if(disposed)return;disposed=true;cancelAnimationFrame(dragRAF);dragging=null;surface.removeEventListener('contextmenu',contextMenu);stop();clearReview();releaseFrames();nameObserver?.disconnect();for(const d of scope.querySelectorAll('dialog[open]'))d.close()}});
+return Object.freeze({refresh(){if(plan&&product)render();controls()},hasWork:()=>frames.length>0||busy||!!plan,dispose(){if(disposed)return;disposed=true;cancelAnimationFrame(dragRAF);dragging=null;surface.removeEventListener('contextmenu',contextMenu);stop();clearReview();releaseFrames();nameObserver?.disconnect();for(const d of scope.querySelectorAll('dialog[open]'))d.close()}});
 }
 root.NuvellRecognitionCapture=Object.freeze({mount});
 if(!window.frameElement?.nuvellOptions&&document.getElementById('frames')&&document.getElementById('review'))mount(document);

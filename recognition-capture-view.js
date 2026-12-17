@@ -31,7 +31,7 @@ function create(host,options){
  #files{position:absolute;width:1px;height:1px;padding:0;opacity:0;overflow:hidden;clip-path:inset(50%)}
  .file-actions,.actions{display:flex;gap:8px;margin:8px 0}.file-actions #add-files,.actions .primary{flex:1}.file-actions button,.actions button{min-height:44px}
  .frame .drag-handle{width:100%;margin-top:4px;padding:6px 2px}.frame-pick img{pointer-events:none}
- #count-status{font-size:17px;font-weight:700}#count-status:empty,#error:empty,#review-message:empty{display:none}
+ #count-status{font-size:17px;font-weight:700}#count-status:empty,#error:empty,#review-message:empty{display:none}#review-message:not(:empty){color:#ffb2b2;border:1px solid #94545d;background:#38252e;padding:10px;border-radius:8px;font-size:13px;overflow-wrap:anywhere}
  .capture-footer{padding:4px 0 8px}.capture-footer #error{overflow-wrap:anywhere}.capture-footer .actions #cancel{flex:0 0 76px}
  .choice{display:grid;grid-template-columns:42px minmax(0,1fr);gap:6px;min-width:0;padding:8px}.choice .identity{width:100%;min-width:0}.choice .branch-count{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:2px 8px;font-size:11px;border-top:1px solid #50465f;padding-top:6px}.branch-count span{white-space:nowrap}
  .confirmed-card{width:100%;border:1px solid #50465f;gap:3px}.confirmed-card .character-name{width:100%;font-size:11px;line-height:1.35;overflow-wrap:anywhere}.confirmed-card .dex{font-size:10px;white-space:nowrap}.confirmed-card .source-thumb,.confirmed-card .missing-thumb{max-width:100%;width:48px;height:48px}
