@@ -9,7 +9,7 @@ function open(ctx){
  let stage='images',committing=false,checking=false,closed=false,reviewPanel=null,controller=null,isBusy=false,reviewPayload=null;
  select.setAttribute('aria-label','登録先アカウント');const placeholder=make('option','登録先を選択');placeholder.value='';placeholder.disabled=true;select.append(placeholder);
  for(const a of ctx.accounts){const o=make('option',a.name);o.value=a.id;select.append(o)}
- if(ctx.initialAccount&&ctx.accounts.some(a=>a.id===ctx.initialAccount))select.value=ctx.initialAccount;
+ select.value=ctx.initialAccount&&ctx.accounts.some(a=>a.id===ctx.initialAccount)?ctx.initialAccount:'';
  const label=make('label','登録先');label.append(select);const accountHint=make('small','最初に登録先のアカウントを選んでください。');accountHint.className='nvRecognitionAccountHint';accountRow.append(label,accountHint);
  function paint(){const idx=stage==='images'?0:stage==='review'?1:2;markers.forEach((x,j)=>{if(j===idx)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');x.classList.toggle('done',j<idx)});select.disabled=isBusy||checking||committing;accountHint.hidden=true;close.disabled=committing;notice.hidden=!notice.textContent}
  function setStage(next){stage=next;paint()}
