@@ -10,13 +10,14 @@ function open(ctx){
  select.setAttribute('aria-label','登録先アカウント');const placeholder=make('option','登録先を選択');placeholder.value='';select.append(placeholder);
  for(const a of ctx.accounts){const o=make('option',a.name);o.value=a.id;select.append(o)}
  if(ctx.initialAccount&&ctx.accounts.some(a=>a.id===ctx.initialAccount))select.value=ctx.initialAccount;
- const label=make('label','登録先');label.append(select);accountRow.append(label);
- function paint(){const idx=stage==='images'?0:stage==='review'?1:2;markers.forEach((x,j)=>{if(j===idx)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');x.classList.toggle('done',j<idx)});select.disabled=isBusy||checking||committing||stage!=='images';close.disabled=committing;notice.hidden=!notice.textContent}
+ const label=make('label','登録先');label.append(select);const accountHint=make('small','最初に登録先のアカウントを選んでください。');accountHint.className='nvRecognitionAccountHint';accountRow.append(label,accountHint);
+ function paint(){const idx=stage==='images'?0:stage==='review'?1:2;markers.forEach((x,j)=>{if(j===idx)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');x.classList.toggle('done',j<idx)});select.disabled=isBusy||checking||committing||stage!=='images';accountHint.hidden=!!select.value;close.disabled=committing;notice.hidden=!notice.textContent}
  function setStage(next){stage=next;paint()}
- select.onchange=()=>controller?.refresh();
+ select.onchange=()=>{paint();controller?.refresh()};
  close.onclick=()=>{if(!committing&&(reviewPanel?.dataset.noChanges==='true'||(!reviewPanel&&!controller?.hasWork())||confirm('画像認識を終了しますか？')))d.close()};
  d.oncancel=e=>{e.preventDefault();close.click()};
- d.onclose=()=>{closed=true;controller?.dispose();d.remove();ctx.closed()};
+ const vv=window.visualViewport;function fit(){if(!vv)return;d.style.setProperty('--nv-import-height',Math.round(vv.height)+'px')}
+ d.onclose=()=>{closed=true;vv?.removeEventListener('resize',fit);controller?.dispose();d.remove();ctx.closed()};
  const search=(query,revision)=>{if(closed||committing||checking||reviewPanel)throw Error('修正できません');return ctx.search(query,revision)};
  const submit=async(report,plan)=>{
   if(closed||committing||checking||reviewPanel||!select.value)throw Error('登録先を選択してください');
@@ -39,7 +40,7 @@ function open(ctx){
    actions.append(back,save);reviewPanel.append(content,actions);body.append(reviewPanel);notice.textContent='';setStage('confirm');
   }finally{checking=false;if(!reviewPanel&&!closed)notice.textContent='';paint()}
  };
- document.body.append(d);d.showModal();
+ document.body.append(d);d.showModal();fit();vv?.addEventListener('resize',fit);
  try{controller=root.NuvellRecognitionCaptureView.create(host,{search,submit,canStart:()=>!!select.value,stage:setStage,busy:v=>{isBusy=v;paint()}});paint()}
  catch(e){d.close();throw e}
  return d;
