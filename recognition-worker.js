@@ -116,7 +116,7 @@ self.onmessage=async({data:m})=>{
    const strategy=m.strategy??'attribute-first';
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
-   let labels=null,metadata=null;
+   let labels=null,metadata=null;const risky=new Set(),acceptPolicy=m.acceptPolicy??'strict';if(!['strict','bounded'].includes(acceptPolicy))throw Error('invalid acceptance policy');
    let meter=null;
    function sendProgress(p){
     const {frameScope,framePass,frameStep,...event}=p;
@@ -133,9 +133,10 @@ self.onmessage=async({data:m})=>{
    }
    const finalPolicy=m.finalPolicy??'full';if(!['full','selective'].includes(finalPolicy))throw Error('invalid final policy');
    const initialPolicy=m.initialPolicy??'full';if(!['full','adaptive'].includes(initialPolicy)||initialPolicy==='adaptive'&&finalPolicy!=='selective')throw Error('invalid initial policy');
-   const report=await engine.runRGB({crops,observations,revision:m.revision,cv,finalPolicy,initialPolicy,
-    loadGroup:async element=>{const g=await assetSession.load(element);if(!labels){metadata=new Map(g.rows.map(r=>[r.dexNo,r]));labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation,element:r.element}]))}return g},
+   let report=await engine.runRGB({crops,observations,revision:m.revision,cv,finalPolicy,initialPolicy,
+    loadGroup:async element=>{const g=await assetSession.load(element);for(const [n,others] of Object.entries(g.neighbors??{})){risky.add(Number(n));for(const id of others)risky.add(id)}if(!labels){metadata=new Map(g.rows.map(r=>[r.dexNo,r]));labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation,element:r.element}]))}return g},
     onProgress:sendProgress});
+   if(acceptPolicy==='bounded'){importScripts('recognition-bounded.js?v=engine-metrics-28');report=NuvellRecognitionBounded.apply(report,metadata,risky,NuvellRecognitionOrdered.registration)}
    // Preserve a visually comparable tentative candidate for unresolved attribute
    // slots. Keep the original fail-closed reasons and never grant a pass.
    if(metadata)for(const r of report.results){
@@ -159,7 +160,7 @@ self.onmessage=async({data:m})=>{
    const reviewReferences={},missingReferenceImages=[];
    if(m.type==='run-screenshots'&&m.reviewImages===true){
     const pending=report.registrationReview.slots.filter(s=>s.decision!=='registration_preview'&&!(s.decision==='mapping_review'&&s.mappingDecision==='single_target_review'));
-    const wanted=[...new Set(pending.flatMap(s=>[s.sourceDexNo,...s.targetCandidates]).filter(Number.isSafeInteger))];
+    const rescued=report.boundedAcceptance?.slots??[];const wanted=[...new Set([...pending,...rescued.map(i=>report.registrationReview.slots[i])].flatMap(s=>[s.sourceDexNo,...s.targetCandidates]).filter(Number.isSafeInteger))];
     let done=0;self.postMessage({id,type:'progress',phase:'review-images',done,total:wanted.length,overall:.94});
     for(const e of ['火','水','木','光','闇']){
      const ns=wanted.filter(n=>labels?.get(n)?.element===e);if(!ns.length)continue;

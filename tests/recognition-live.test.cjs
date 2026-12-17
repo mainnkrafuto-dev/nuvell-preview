@@ -9,7 +9,7 @@ async function bytes(url){const r=await fetch(url,{cache:'no-store',signal:Abort
 (async()=>{
  // Pages updates independently of the repository; verify the deployed scripts
  // actually match this checkout before treating a run as a current test.
- const names=['recognition-capture.html','recognition-capture.js','recognition-worker.js','recognition-assets.js','recognition-count.js','recognition-staged.js','recognition-mixed.js','recognition-ordered.js','recognition-coarse.js','recognition-precision.js','recognition-badge.js','recognition-rows.js','recognition-review.js','recognition-fft-experiment.js','recognition-ncc-experiment.wasm','recognition-ncc-contig.wasm','recognition-coarse-screen.wasm'];
+ const names=['recognition-capture.html','recognition-capture.js','recognition-worker.js','recognition-assets.js','recognition-count.js','recognition-staged.js','recognition-mixed.js','recognition-ordered.js','recognition-coarse.js','recognition-precision.js','recognition-badge.js','recognition-rows.js','recognition-review.js','recognition-fft-experiment.js','recognition-ncc-experiment.wasm','recognition-ncc-contig.wasm','recognition-coarse-screen.wasm','recognition-bounded.js'];
  const revision=JSON.parse(fs.readFileSync('catalog/terminal-candidate/manifest.json')).contentRevision;
  let ready=false,last;
  for(let attempt=0;attempt<12;attempt++){

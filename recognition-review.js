@@ -28,7 +28,7 @@ function prepare(report,manifest){
   const clean=coherent&&validTargets.length===x.targetCandidates.length&&Array.isArray(x.mappingReasons)&&x.mappingReasons.length===0;
   const ready=audited&&clean&&((x.decision==='registration_preview'&&(exact||successor))||(x.decision==='mapping_review'&&single));
   const choices=clean?validTargets:[];
-  return {slot:x.slot,sourceDexNo:x.sourceDexNo,sourceName:r.stage1?.candidate?.name||'',choices,recognitionAudited:audited,decision:ready?'ready':!audited?'recognition_review':choices.length>1?'choose_target':'mapping_unresolved',target:ready?x.suggestedDexNo:choices.length===1?choices[0]:null,confirmed:ready,excluded:false};
+  return {slot:x.slot,sourceDexNo:x.sourceDexNo,sourceName:r.stage1?.candidate?.name||'',choices,recognitionAudited:audited,decision:ready?'ready':!audited?'recognition_review':choices.length>1?'choose_target':'mapping_unresolved',target:ready?x.suggestedDexNo:choices.length===1?choices[0]:null,confirmed:ready,excluded:false,...(r.boundedAcceptance?.policy==='bounded-v1'?{boundedAcceptance:true}:{})};
  }).sort((a,b)=>a.slot-b.slot);
  if(slots.some((x,i)=>x.slot!==i))throw Error('連続した個体枠ではありません');
  return {revision:report.terminalRevision,slots};

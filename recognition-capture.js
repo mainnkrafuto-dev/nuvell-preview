@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='engine-metrics-27',nccParam=new URLSearchParams(location.search).get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=new URLSearchParams(location.search).get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=document.getElementById('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')document.getElementById('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&new URLSearchParams(location.search).get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')document.getElementById('initial-experiment').hidden=false;const coarseBackend=new URLSearchParams(location.search).get('coarse')==='simd'?'simd':'js';if(coarseBackend==='simd')document.getElementById('coarse-experiment').hidden=false;let failureLog=null,reviewView=null,layoutHistory=[];
+const build='engine-metrics-28',nccParam=new URLSearchParams(location.search).get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=new URLSearchParams(location.search).get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=document.getElementById('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')document.getElementById('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&new URLSearchParams(location.search).get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')document.getElementById('initial-experiment').hidden=false;const coarseBackend=new URLSearchParams(location.search).get('coarse')==='simd'?'simd':'js';if(coarseBackend==='simd')document.getElementById('coarse-experiment').hidden=false;const acceptPolicy=new URLSearchParams(location.search).get('accept')==='bounded'?'bounded':'strict';if(acceptPolicy==='bounded')document.getElementById('bounded-experiment').hidden=false;let failureLog=null,reviewView=null,layoutHistory=[];
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
@@ -266,17 +266,17 @@ function compareCard(x){
  return section
 }
 function confirmedCard(x){
- const card=el('div');card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.append(sourceThumbnail(x.slot),identity(x.sourceDexNo));if(x.target!==x.sourceDexNo){const label=el('small','登録先：'+name(x.target));label.className='dex registration-name';card.append(label)}return card
+ const card=el('div');card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.append(sourceThumbnail(x.slot),identity(x.sourceDexNo));if(x.boundedAcceptance){card.append(referenceThumbnail(x.sourceDexNo),el('small','条件付き救済'))}if(x.target!==x.sourceDexNo){const label=el('small','登録先：'+name(x.target));label.className='dex registration-name';card.append(label)}return card
 }
 // Models from Review.change are immutable: unchanged slots retain identity.
 // Preserve the DOM and Canvas of every unchanged card. Only a changed slot
 // can require a new thumbnail or name layout.
 function view(){
  if(reviewView)return reviewView;
- const pending=el('div'),ph=el('h3'),confirmed=el('div'),ch=el('h3'),grid=el('div');
+ const pending=el('div'),ph=el('h3'),confirmed=el('div'),ch=el('h3'),grid=el('div'),rescued=el('div'),rh=el('h3'),rg=el('div');rescued.className='confirmed';rg.className='confirmed-grid';rescued.append(rh,rg);
  pending.className='result-group pending-group';confirmed.className='confirmed';grid.className='confirmed-grid';
  pending.append(ph);confirmed.append(ch,grid);
- return reviewView={pending,ph,confirmed,ch,grid,nodes:new WeakMap()}
+ return reviewView={pending,ph,confirmed,ch,grid,rescued,rh,rg,nodes:new WeakMap()}
 }
 function reconcileCards(container,models,header,make,v,added){
  const desired=models.map(x=>{let node=v.nodes.get(x);if(!node){node=make(x);v.nodes.set(x,node)}return node}),wanted=new Set(desired);
@@ -291,12 +291,12 @@ function reconcileCards(container,models,header,make,v,added){
 function render(){
  const s=api.summary(plan),branch=plan.slots.filter(x=>!x.excluded&&!x.confirmed&&x.recognitionAudited&&x.choices.length>1).length,uncertain=s.pending-branch;
  $('stats').textContent='全 '+s.total+' 体 / 確定 '+s.ready+' / 進化先選択 '+branch+' / 要認識確認 '+uncertain;
- $('preview').disabled=!s.canProceed;$('output').hidden=true;
+ if(report?.boundedAcceptance)$('stats').textContent+=' / 条件付き救済 '+report.boundedAcceptance.promoted+'体';$('preview').disabled=!s.canProceed;$('output').hidden=true;
  const v=view(),pending=plan.slots.filter(x=>!x.confirmed&&!x.excluded),ready=plan.slots.filter(x=>x.confirmed&&!x.excluded),added=[],rows=$('rows');
  v.ph.textContent='確認が必要 · '+pending.length+'体';v.ch.textContent='確定済み · '+ready.length+'体';
- reconcileCards(v.pending,pending,v.ph,compareCard,v,added);reconcileCards(v.grid,ready,null,confirmedCard,v,added);
+ const rescued=ready.filter(x=>x.boundedAcceptance),normal=ready.filter(x=>!x.boundedAcceptance);v.rh.textContent='条件付き救済 · '+rescued.length+'体（元画像・候補）';v.ch.textContent='確定済み · '+normal.length+'体';reconcileCards(v.pending,pending,v.ph,compareCard,v,added);reconcileCards(v.rg,rescued,null,confirmedCard,v,added);reconcileCards(v.grid,normal,null,confirmedCard,v,added);
  if(pending.length){if(v.pending.parentNode!==rows)rows.insertBefore(v.pending,rows.firstChild)}else v.pending.remove();
- if(ready.length){if(v.confirmed.parentNode!==rows)rows.append(v.confirmed)}else v.confirmed.remove();
+ if(rescued.length){if(v.rescued.parentNode!==rows)rows.insertBefore(v.rescued,v.confirmed.parentNode===rows?v.confirmed:null)}else v.rescued.remove();if(normal.length){if(v.confirmed.parentNode!==rows)rows.append(v.confirmed)}else v.confirmed.remove();
  layoutNames(added)
 }
 $('files').onchange=async()=>{
@@ -352,7 +352,7 @@ $('run').onclick=async()=>{
     $('error').textContent=(overlap?(overlap[1]+'枚目と'+overlap[2]+'枚目：'+(overlap[3]==='ambiguous row overlap'?'重複位置が複数見つかりました。':'重複位置を確定できませんでした。画像の順序・重複を確認してください。')):null)||(r.message.startsWith('row phase frame ')?'キャラクターの行を判別できませんでした（'+r.message.split(' ')[3]+'枚目）。':null)||({'incomplete row coverage':'画像が足りないか、総個体数が違います。先頭・末尾まで確認してください。','no full-row overlap':'隣り合う画像に同じ横一列がありません。画像の順序を確認してください。','ambiguous row overlap':'画像の重複位置が不明です。順序を確認してください。','weak or ambiguous row phase':'キャラクターの行を判別できませんでした。'})[r.message]||r.message;status('認識停止');finish();return}
    if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);reviewImages=Array.isArray(r.reviewImages)&&r.reviewImages.length===count?r.reviewImages:[];reviewReferences=r.reviewReferences&&typeof r.reviewReferences==='object'?r.reviewReferences:{};recordLayout('recovered');report={...r.report,countEvidence:inputRead,clientElapsedMs:performance.now()-started,...(layoutHistory.length?{layoutRetryHistory:layoutHistory.slice()}: {})};$('review').hidden=false;render();endProgress(true);status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒');$('review').scrollIntoView({behavior:'smooth',block:'start'})}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
   };
-  function launch(batch){const owner=new Worker('recognition-worker.js?v='+build);worker=owner;owner.onerror=e=>onError(e,owner);owner.onmessageerror=()=>onError({message:'認識処理のデータを受信できません'},owner);owner.onmessage=e=>onMessage(e,owner).catch(error=>onError(error,owner));owner.postMessage({id:token,type:'run-screenshots',reviewImages:true,revision:m.contentRevision,count,strategy:'attribute-first',nccBackend,finalPolicy,initialPolicy,coarseBackend,geometry,occlusions:inputFrames.map(f=>[reader.occlusion(f.reading)]),images:batch},batch.map(im=>im.rgb.buffer));for(const f of frames)f.image=null}
+  function launch(batch){const owner=new Worker('recognition-worker.js?v='+build);worker=owner;owner.onerror=e=>onError(e,owner);owner.onmessageerror=()=>onError({message:'認識処理のデータを受信できません'},owner);owner.onmessage=e=>onMessage(e,owner).catch(error=>onError(error,owner));owner.postMessage({id:token,type:'run-screenshots',reviewImages:true,revision:m.contentRevision,count,strategy:'attribute-first',nccBackend,finalPolicy,initialPolicy,coarseBackend,acceptPolicy,geometry,occlusions:inputFrames.map(f=>[reader.occlusion(f.reading)]),images:batch},batch.map(im=>im.rgb.buffer));for(const f of frames)f.image=null}
   status('認識を開始');launch(images);
  }catch(e){if(token===generation){$('error').textContent=e.message;status('認識停止');finish()}}
 };

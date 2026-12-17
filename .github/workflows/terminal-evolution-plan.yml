@@ -29,6 +29,8 @@ on:
       - 'recognition-coarse-worker.js'
       - 'recognition-precision.js'
       - 'recognition-ordered.js'
+      - 'recognition-bounded.js'
+      - 'tests/recognition-bounded.test.cjs'
       - 'recognition-assets.js'
       - 'recognition-worker.js'
       - 'recognition-mixed.js'
@@ -314,6 +316,7 @@ jobs:
         run: |
           python tools/build-ordered-parity.py recognition-output/ordered-parity.json
           node tests/recognition-ordered.test.cjs recognition-output/ordered-parity.json
+          node tests/recognition-bounded.test.cjs
       - name: Verify mixed attribute order and fail-closed boundaries
         run: |
           node tests/recognition-mixed.test.cjs
