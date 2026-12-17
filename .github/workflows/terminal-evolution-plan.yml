@@ -43,6 +43,8 @@ on:
       - 'tools/build-recognition-browser.py'
       - 'tools/publish-recognition-assets.py'
       - 'tests/recognition-worker-browser.test.cjs'
+      - 'tests/recognition-ncc-contig.test.cjs'
+      - 'tools/recognition-ncc-shadow.c'
       - 'tools/build-ordered-parity.py'
       - 'tests/recognition-ordered.test.cjs'
       - 'tests/recognition-precision.test.cjs'
@@ -334,6 +336,7 @@ jobs:
         run: |
           python tools/build-recognition-browser.py recognition-output recognition-output/browser-assets
           python tools/build-recognition-browser.py recognition-output recognition-browser --fixture
+          node tests/recognition-ncc-contig.test.cjs
           node -e "const fs=require('fs'),p=require('path'),src=require.resolve('@techstark/opencv-js'); for(const dest of ['recognition-browser','recognition-output/browser-assets']){fs.copyFileSync(src,p.join(dest,'opencv.js'));for(const f of fs.readdirSync(p.dirname(src)))if(f.endsWith('.wasm'))fs.copyFileSync(p.join(p.dirname(src),f),p.join(dest,f))}"
           npm install --no-save --no-package-lock --ignore-scripts playwright@1.56.1 @techstark/opencv-js@4.12.0-release.1
           npx playwright install --with-deps chromium webkit

@@ -52,6 +52,26 @@ static void fft_row2(Complex*a,int inv){
  }
 }
 static void fft_columns2(Complex*a,int inv){
+#ifdef NUVELL_CONTIG_FFT
+ // Each column is independent. Visit contiguous column pairs within
+ // each butterfly, preserving stage order and per-lane arithmetic.
+ for(int i=0;i<N;i++){int j=rev[i];if(i<j){
+  for(int x=0;x<N;x+=2){v128_t u=wasm_v128_load(a+i*N+x),v=wasm_v128_load(a+j*N+x);wasm_v128_store(a+i*N+x,v);wasm_v128_store(a+j*N+x,u);}
+ }}
+ for(int n=2;n<=N;n*=2){int half=n/2,step=N/n;
+  for(int i=0;i<N;i+=n)for(int j=0;j<half;j++){
+   float r=cr[j*step],im=inv?-ci[j*step]:ci[j*step];
+   v128_t rr=wasm_f32x4_splat(r),ii=wasm_f32x4_make(-im,im,-im,im);
+   for(int x=0;x<N;x+=2){
+    Complex *lo=a+(i+j)*N+x,*hi=a+(i+j+half)*N+x;
+    v128_t u=wasm_v128_load(lo),v=wasm_v128_load(hi);
+    v128_t swap=wasm_i32x4_shuffle(v,v,1,0,3,2);
+    v128_t z=wasm_f32x4_add(wasm_f32x4_mul(v,rr),wasm_f32x4_mul(swap,ii));
+    wasm_v128_store(lo,wasm_f32x4_add(u,z));wasm_v128_store(hi,wasm_f32x4_sub(u,z));
+   }
+  }
+ }
+#else
  for(int x=0;x<N;x+=2){
   for(int i=0;i<N;i++){int j=rev[i];if(i<j){
    v128_t u=wasm_v128_load(a+i*N+x),v=wasm_v128_load(a+j*N+x);
@@ -70,6 +90,7 @@ static void fft_columns2(Complex*a,int inv){
    }
   }
  }
+#endif
 }
 #endif
 static void fft2(Complex*a,int inv){
