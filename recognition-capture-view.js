@@ -54,7 +54,7 @@ function create(host,options){
  #preview{background:#28594e;border-color:#81c9b0;color:#e0fff1}
  .target-label{font-size:10px;color:#cbb1f4}
  .confirmed-card .target-thumb{width:36px;height:36px;border-radius:5px}
- .capture-body{overscroll-behavior-y:contain;touch-action:pan-y}
+ .capture-body{overscroll-behavior-y:contain}
  #frames{touch-action:pan-x}.frame .drag-handle{touch-action:none}
  @media(max-width:360px){#frames{margin-inline:-8px}}
 </style><div class="capture-body">
