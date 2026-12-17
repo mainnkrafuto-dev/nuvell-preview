@@ -8,7 +8,7 @@ function open(ctx){
  for(const a of ctx.accounts){const o=make('option',a.name);o.value=a.id;select.append(o)}
  const start=make('button','スクショを選択する');start.disabled=true;select.onchange=()=>{start.disabled=!select.value};
  body.append(make('p','登録先アカウント'),select,make('p','画像から読み取った所持数に足りない個体だけ追加します。登録済みの個体・実・編成は変更しません。'),start);
- close.onclick=()=>{if(!committing&&(!frame||confirm('画像認識を終了しますか？')))d.close()};
+ close.onclick=()=>{if(!committing&&(!frame||reviewPanel?.dataset.noChanges==='true'||confirm('画像認識を終了しますか？')))d.close()};
  d.oncancel=e=>{e.preventDefault();close.click()};
  d.onclose=()=>{closed=true;frame?.remove();d.remove();ctx.closed()};
  start.onclick=()=>{
@@ -21,7 +21,7 @@ function open(ctx){
    try{
     const pending=await ctx.review(accountId,report,plan);
     if(closed)return;
-    frame.hidden=true;reviewPanel=make('section');reviewPanel.className='nvRecognitionSummary';
+    frame.hidden=true;reviewPanel=make('section');reviewPanel.className='nvRecognitionSummary';reviewPanel.dataset.noChanges=String(pending.diff.add===0);
     reviewPanel.append(make('h2','登録内容の確認'),make('p','画像から認識 '+pending.diff.total+'体 / 登録済み '+pending.diff.existing+'体 / 新規追加 '+pending.diff.add+'体'),make('p','既存の所持数が多い場合も削除しません。'));
     const list=make('div');list.className='nvRecognitionDiff';
     for(const r of pending.diff.rows.filter(x=>x.add)){const row=make('div');row.append(make('span',ctx.name(r.dexNo)),make('strong',r.existing+' → '+(r.existing+r.add)+'体'));list.append(row)}
