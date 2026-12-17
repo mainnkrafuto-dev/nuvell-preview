@@ -22,6 +22,18 @@ function targets(report,review,manifest,rows){
  }
  return counts;
 }
+// A pre-evolution slot must not create a second individual merely by choosing another branch.
+function assertBranchBalance(state,accountId,counts,report,plan){
+ const original=report.registrationReview.slots;
+ for(const r of plan.slots){
+  const candidates=original[r.slot]?.targetCandidates||[];
+  if(candidates.length<2||!candidates.includes(r.target))continue;
+  const target=r.target,needed=(counts[target]||0)-(state.owned[accountId+':'+target]||0);
+  if(needed<=0)continue;
+  const alternatives=candidates.filter(n=>n!==target&&(state.owned[accountId+':'+n]||0)>(counts[n]||0));
+  if(alternatives.length)throw Error('進化先の所持数が一致しません。登録済みの進化先（No. '+alternatives.join(' / ')+ '）を確認してください。');
+ }
+}
 function difference(state,accountId,counts,active){
  root.NuvellIndividuals.assertState(state);
  if(accountId==='all'||!state.ids.includes(accountId)||!counts||!Object.keys(counts).length)throw Error('登録先アカウントを選択してください');
@@ -65,5 +77,5 @@ function undo(state,record){
  }
  root.NuvellIndividuals.assertState(next);return {next,removed:record.added.length};
 }
-root.NuvellRecognitionImport=Object.freeze({targets,difference,build,receipt,undo});
+root.NuvellRecognitionImport=Object.freeze({targets,difference,build,receipt,undo,assertBranchBalance});
 })(globalThis);

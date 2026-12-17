@@ -11,7 +11,7 @@ function open(ctx){
  for(const a of ctx.accounts){const o=make('option',a.name);o.value=a.id;select.append(o)}
  if(ctx.initialAccount&&ctx.accounts.some(a=>a.id===ctx.initialAccount))select.value=ctx.initialAccount;
  const label=make('label','登録先');label.append(select);const accountHint=make('small','最初に登録先のアカウントを選んでください。');accountHint.className='nvRecognitionAccountHint';accountRow.append(label,accountHint);
- function paint(){const idx=stage==='images'?0:stage==='review'?1:2;markers.forEach((x,j)=>{if(j===idx)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');x.classList.toggle('done',j<idx)});select.disabled=isBusy||checking||committing||stage!=='images';accountHint.hidden=!!select.value;close.disabled=committing;notice.hidden=!notice.textContent}
+ function paint(){const idx=stage==='images'?0:stage==='review'?1:2;markers.forEach((x,j)=>{if(j===idx)x.setAttribute('aria-current','step');else x.removeAttribute('aria-current');x.classList.toggle('done',j<idx)});select.disabled=isBusy||checking||committing||stage!=='images';accountHint.hidden=true;close.disabled=committing;notice.hidden=!notice.textContent}
  function setStage(next){stage=next;paint()}
  select.onchange=()=>{paint();controller?.refresh()};
  close.onclick=()=>{if(!committing&&(reviewPanel?.dataset.noChanges==='true'||(!reviewPanel&&!controller?.hasWork())||confirm('画像認識を終了しますか？')))d.close()};
@@ -29,8 +29,7 @@ function open(ctx){
    const content=make('div');content.className='nvRecognitionSummaryContent';const title=make('h3','登録内容の確認'),accountLabel=make('p',ctx.accounts.find(a=>a.id===accountId)?.name||'');accountLabel.className='nvRecognitionTarget';
    const stats=make('div');stats.className='nvRecognitionTotals';
    for(const [label,n] of [['読み取り',pending.diff.total],['登録済み',pending.diff.existing],['新規追加',pending.diff.add]]){const box=make('div');box.append(make('small',label),make('strong',String(n)+'体'));stats.append(box)}
-   const hint=make('p',pending.diff.add?'既存の所持数が多い場合も削除しません。':'すでに必要な個体が登録されています。');hint.className='nvRecognitionHint';
-   content.append(title,accountLabel,stats,hint);
+   content.append(title,accountLabel,stats);
    const list=make('div');list.className='nvRecognitionDiff';
    for(const r of pending.diff.rows.filter(x=>x.add)){const row=make('div'),img=make('img'),info=make('span'),value=make('strong',r.existing+' → '+(r.existing+r.add)+'体');img.alt='';img.loading='lazy';const icon=ctx.icon?.(r.dexNo);if(icon)img.src=icon;else img.hidden=true;info.append(make('span',ctx.name(r.dexNo)),make('small','No. '+r.dexNo));row.append(img,info,value);list.append(row)}
    content.append(list);
@@ -41,7 +40,7 @@ function open(ctx){
   }finally{checking=false;if(!reviewPanel&&!closed)notice.textContent='';paint()}
  };
  document.body.append(d);d.showModal();fit();vv?.addEventListener('resize',fit);
- try{controller=root.NuvellRecognitionCaptureView.create(host,{search,submit,canStart:()=>!!select.value,stage:setStage,busy:v=>{isBusy=v;paint()}});paint()}
+ try{const frame=make('iframe');frame.title='BOX画像認識';frame.nuvellOptions={search,submit,ownedCount:n=>ctx.ownedCount?.(select.value,n)||0,canStart:()=>!!select.value,stage:setStage,busy:v=>{isBusy=v;paint()}};controller={refresh:()=>frame.contentWindow?.nuvellCaptureController?.refresh(),hasWork:()=>frame.contentWindow?.nuvellCaptureController?.hasWork(),dispose:()=>{frame.contentWindow?.nuvellCaptureController?.dispose();frame.remove()}};frame.src='./recognition-capture.html?embedded=1&v=42';host.append(frame);paint()}
  catch(e){d.close();throw e}
  return d;
 }

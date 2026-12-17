@@ -72,7 +72,7 @@ function drawFrames(animated=false){
  });
  for(const card of [...list.children])if(!keep.has(card))card.remove();
  list.scrollLeft=left;if(animated)animateCards(before,dragging?.f);
- $('frame-hint').textContent=frames.length?'横にスクロール · 下の持ち手をドラッグして並び替え · 画像タップで拡大':'';controls()
+ $('frame-hint').textContent='';controls()
 }
 function centerFrame(f){const card=cards.get(f);if(!card)return;const a=list.getBoundingClientRect(),b=card.getBoundingClientRect();list.scrollTo({left:list.scrollLeft+b.left+b.width/2-a.left-a.width/2,behavior:reduced()?'instant':'smooth'})}
 function beginDrag(e,f){if(busy||dragging||e.button!==0)return;e.preventDefault();clearReview();const card=cards.get(f);card.getAnimations().forEach(a=>a.cancel());dragging={f,id:e.pointerId,x:e.clientX,origin:e.clientX-card.getBoundingClientRect().left};list.classList.add('dragging');card.classList.add('held');list.setPointerCapture(e.pointerId);controls();dragTick()}
@@ -109,9 +109,9 @@ function frameProgress(key,done,total,active,source=frames){
  const next=source.map((f,i)=>{const old=newStage?0:Number(cards.get(f)?.dataset.ringProgress??0);return Math.max(old,total[i]>0?Math.min(1,Math.max(0,done[i]/total[i])):0)});
  const completion=source.some((f,i)=>next[i]===1&&Number(cards.get(f)?.dataset.ringProgress??0)!==1);
  if(!changed&&!completion&&now-lastMeterPaint<125&&active!==null)return;
- lastMeterPaint=now;const forwardOnly=key==='ordered-all',furthest=newStage?-1:previous.furthest??-1,position=active===null?-1:frames.indexOf(source[active]);frameMeter={key,active,furthest:Math.max(furthest,position)};list.classList.add('processing');
+ lastMeterPaint=now;frameMeter={key,active};list.classList.add('processing');
  for(let i=0;i<source.length;i++){const card=cards.get(source[i]);if(!card)continue;const n=total[i],p=next[i];card.classList.toggle('waiting',n>0&&p<1&&i!==active);card.classList.toggle('active',n>0&&p<1&&i===active);card.classList.toggle('done',p===1);paintRing(card,p)}
- if(changed&&active!==null&&source[active]&&(!forwardOnly||position>=furthest))centerFrame(source[active])
+ if(changed&&active!==null&&source[active])centerFrame(source[active])
 }
 function preparationMeter(i,complete,key='画像読み込み'){const total=frames.map(()=>1),done=frames.map((_,j)=>j<i||j===i&&complete?1:0);frameProgress(key,done,total,complete?(i+1<frames.length?i+1:null):i)}
 function closeZoom(){$('zoom-dialog').close();$('zoom-image').removeAttribute('src')}
@@ -270,7 +270,7 @@ function openCorrection(x){
  const dialog=el('dialog'),header=el('div'),q=el('input'),list=el('div'),hint=el('p'),close=el('button','閉じる');
  dialog.className='manual-picker';header.className='row';header.append(sourceThumbnail(x.slot),el('strong','登録するキャラを選択'),close);dialog.append(header);if(product){const current=el('p','現在の登録先：'+(x.target?name(x.target)+'（No. '+x.target+'）':'未確定'));current.className='current-target';dialog.append(current)}
  if(!validSource(x.slot))dialog.append(el('p','元画像の切り出しがありません。BOXの'+(x.slot+1)+'体目を元のスクショで確認してください。'));
- dialog.append(el('p','最終進化形態を選んでください。ここでの選択は手動確認として登録されます。'));
+ if(!product)dialog.append(el('p','最終進化形態を選んでください。ここでの選択は手動確認として登録されます。'));
  q.type='search';q.placeholder='キャラ名・図鑑No.';q.setAttribute('aria-label','修正キャラ検索');list.className='manual-list';hint.setAttribute('role','status');dialog.append(q,hint,list);let chosen=null;const apply=el('button','このキャラに変更');if(product){apply.className='primary';apply.disabled=true;dialog.append(apply);apply.onclick=()=>{if(!chosen)return;manualLabels.set(chosen.dexNo,chosen);plan=api.correct(plan,x.slot,chosen.dexNo,new Set([chosen.dexNo]));dialog.close();render()}}
  if(x.manualTarget){const reset=el('button','認識時の結果に戻す');reset.onclick=()=>{plan=api.resetCorrection(plan,originalPlan,x.slot);dialog.close();render()};dialog.append(reset)}
  close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();
@@ -292,7 +292,7 @@ function compareCard(x){
  const original=el('div');original.className='compare-side';original.append(el('small','スクショ'),sourceThumbnail(x.slot));comparison.append(original);
  const candidate=el('div');candidate.className='compare-side candidate';candidate.append(el('small',x.recognitionAudited?'認識候補':'参考候補'),referenceThumbnail(x.sourceDexNo),identity(x.sourceDexNo));comparison.append(candidate);section.append(comparison);
  if(x.choices.length>1){const label=el('p','進化先');label.className='review-reason';section.append(label);const choices=el('div');choices.className='choices';
-  for(const n of x.choices){const b=el('button');b.type='button';b.className='choice';b.setAttribute('aria-label',name(n)+' No. '+n);b.append(referenceThumbnail(n),identity(n));b.setAttribute('aria-pressed',String(x.target===n));b.disabled=!validReference(n);b.onclick=()=>{if(!validReference(n))return;plan=api.change(plan,x.slot,x.recognitionAudited?'choose':'select',n);render()};choices.append(b)}section.append(choices)}
+  for(const n of x.choices){const b=el('button');b.type='button';b.className='choice';b.setAttribute('aria-label',name(n)+' No. '+n);b.append(referenceThumbnail(n),identity(n));if(product&&options.ownedCount){const num=el('small','登録済 '+options.ownedCount(n)+'体 / 今回 '+plan.slots.filter(v=>v.slot!==x.slot&&v.confirmed&&!v.excluded&&v.target===n).length+'体');num.className='branch-count';b.append(num)}b.setAttribute('aria-pressed',String(x.target===n));b.disabled=!validReference(n);b.onclick=()=>{if(!validReference(n))return;plan=api.change(plan,x.slot,x.recognitionAudited?'choose':'select',n);render()};choices.append(b)}section.append(choices)}
  else if(x.target!==null&&x.target!==x.sourceDexNo){const target=el('div');target.className='target-row';target.append(el('small','登録先'),referenceThumbnail(x.target),identity(x.target));section.append(target)}
  if(recognition&&x.target!==null){const b=el('button','候補と一致している');b.type='button';b.className='confirm-candidate';const comparable=()=>validSource(x.slot)&&validReference(x.sourceDexNo)&&(x.target===x.sourceDexNo||validReference(x.target));b.disabled=!comparable();b.onclick=()=>{if(!comparable())return;plan=api.change(plan,x.slot,'confirm');render()};section.append(b)}
  if(recognition){const hint=el('small','一致しない場合は確認せず、そのままにしてください。');hint.className='review-hint';section.append(hint)}
@@ -308,7 +308,7 @@ function confirmedCard(x){
 // can require a new thumbnail or name layout.
 function view(){
  if(reviewView)return reviewView;
- const pending=el('div'),ph=el('h3'),confirmed=el(product?'details':'div'),ch=el(product?'summary':'h3'),grid=el('div'),rescued=el('div'),rh=el('h3'),rg=el('div');rescued.className='confirmed';rg.className='confirmed-grid';rescued.append(rh,rg);
+ const pending=el('div'),ph=el('h3'),confirmed=el('div'),ch=el('h3'),grid=el('div'),rescued=el('div'),rh=el('h3'),rg=el('div');rescued.className='confirmed';rg.className='confirmed-grid';rescued.append(rh,rg);
  pending.className='result-group pending-group';confirmed.className='confirmed';grid.className='confirmed-grid';
  pending.append(ph);confirmed.append(ch);let more=null;if(product){const search=el('input');search.type='search';search.placeholder='確定済みのキャラ名・No.で検索';search.setAttribute('aria-label','確定済みキャラ検索');search.className='confirmed-search';search.value=confirmedQuery;search.oninput=()=>{confirmedQuery=search.value;confirmedLimit=80;render()};more=el('button','さらに表示');more.className='confirmed-more';more.onclick=()=>{confirmedLimit+=80;render()};confirmed.append(search,grid,more);confirmed.ontoggle=()=>{if(!disposed&&plan&&reviewView?.confirmed===confirmed)render()}}else confirmed.append(grid);
  return reviewView={pending,ph,confirmed,ch,grid,rescued,rh,rg,more,nodes:new WeakMap()}
@@ -325,11 +325,11 @@ function reconcileCards(container,models,header,make,v,added){
 }
 function render(){
  const s=api.summary(plan),branch=plan.slots.filter(x=>!x.excluded&&!x.confirmed&&x.recognitionAudited&&x.choices.length>1).length,uncertain=s.pending-branch;
- $('stats').textContent='全 '+s.total+' 体 / 確定 '+s.ready+' / 進化先選択 '+branch+' / 要認識確認 '+uncertain;if(product){$('stat-total').textContent=s.total;$('stat-ready').textContent=s.ready;$('stat-pending').textContent=s.pending;$('review-message').textContent=s.pending?'確認が必要な個体を確認してください。':'すべての登録先が確定しました。';$('preview').textContent=s.pending?'残り '+s.pending+'体を確認':'登録内容を確認';}
+ $('stats').textContent='全 '+s.total+' 体 / 確定 '+s.ready+' / 進化先選択 '+branch+' / 要認識確認 '+uncertain;if(product){$('stat-total').textContent=s.total;$('stat-ready').textContent=s.ready;$('stat-pending').textContent=s.pending;$('review-message').textContent='';$('preview').textContent=s.pending?'残り '+s.pending+'体を確認':'登録内容を確認';}
  if(report?.boundedAcceptance&&!importHost)$('stats').textContent+=' / 条件付き救済 '+report.boundedAcceptance.promoted+'体';$('preview').disabled=!s.canProceed;$('output').hidden=true;
  const v=view(),pending=plan.slots.filter(x=>!x.confirmed&&!x.excluded),ready=plan.slots.filter(x=>x.confirmed&&!x.excluded),added=[],rows=$('rows');
  v.ph.textContent='確認が必要 · '+pending.length+'体';v.ch.textContent='確定済み · '+ready.length+'体';
- const rescued=importHost?[]:ready.filter(x=>x.boundedAcceptance),normal=importHost?ready:ready.filter(x=>!x.boundedAcceptance);v.rh.textContent='条件付き救済 · '+rescued.length+'体（元画像・候補）';v.ch.textContent='確定済み · '+normal.length+'体';reconcileCards(v.pending,pending,v.ph,compareCard,v,added);reconcileCards(v.rg,rescued,null,confirmedCard,v,added);if(product){const q=confirmedQuery.normalize('NFKC').toLowerCase().trim(),filtered=q?normal.filter(x=>String(x.target).includes(q)||name(x.target).normalize('NFKC').toLowerCase().includes(q)):normal;const visible=v.confirmed.open?filtered.slice(0,confirmedLimit):[];reconcileCards(v.grid,visible,null,confirmedCard,v,added);v.more.hidden=filtered.length<=confirmedLimit;v.more.textContent='さらに表示（残り '+Math.max(0,filtered.length-confirmedLimit)+'体）'}else reconcileCards(v.grid,normal,null,confirmedCard,v,added);
+ const rescued=importHost?[]:ready.filter(x=>x.boundedAcceptance),normal=importHost?ready:ready.filter(x=>!x.boundedAcceptance);v.rh.textContent='条件付き救済 · '+rescued.length+'体（元画像・候補）';v.ch.textContent='確定済み · '+normal.length+'体';reconcileCards(v.pending,pending,v.ph,compareCard,v,added);reconcileCards(v.rg,rescued,null,confirmedCard,v,added);if(product){const q=confirmedQuery.normalize('NFKC').toLowerCase().trim(),filtered=q?normal.filter(x=>String(x.target).includes(q)||name(x.target).normalize('NFKC').toLowerCase().includes(q)):normal;const visible=filtered;reconcileCards(v.grid,visible,null,confirmedCard,v,added);v.more.hidden=true;v.more.textContent='さらに表示（残り '+Math.max(0,filtered.length-confirmedLimit)+'体）'}else reconcileCards(v.grid,normal,null,confirmedCard,v,added);
  if(pending.length){if(v.pending.parentNode!==rows)rows.insertBefore(v.pending,rows.firstChild)}else v.pending.remove();
  if(rescued.length){if(v.rescued.parentNode!==rows)rows.insertBefore(v.rescued,v.confirmed.parentNode===rows?v.confirmed:null)}else v.rescued.remove();if(normal.length){if(v.confirmed.parentNode!==rows)rows.append(v.confirmed)}else v.confirmed.remove();
  layoutNames(added)
@@ -421,5 +421,5 @@ controls();
 return Object.freeze({refresh:controls,hasWork:()=>frames.length>0||busy||!!plan,dispose(){if(disposed)return;disposed=true;cancelAnimationFrame(dragRAF);dragging=null;surface.removeEventListener('contextmenu',contextMenu);stop();clearReview();releaseFrames();nameObserver?.disconnect();for(const d of scope.querySelectorAll('dialog[open]'))d.close()}});
 }
 root.NuvellRecognitionCapture=Object.freeze({mount});
-if(document.getElementById('frames')&&document.getElementById('review'))mount(document);
+if(!window.frameElement?.nuvellOptions&&document.getElementById('frames')&&document.getElementById('review'))mount(document);
 })(globalThis);
