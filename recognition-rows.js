@@ -41,7 +41,7 @@ function scrollPosition(im){
   if(n>6&&y<1361){if(start<0)start=y}else if(start>=0){if(y-start>=24&&y-start<=48)runs.push([start,y]);start=-1}}
  const pairs=[];for(let i=1;i<runs.length;i++){const a=runs[i-1],b=runs[i],gap=b[0]-a[1];if(gap>=12&&gap<=34&&Math.abs((a[1]-a[0])-(b[1]-b[0]))<=8)pairs.push((a[0]+b[1])/2)}return pairs.length===1?pairs[0]:null
 }
-function candidatePlan(images,g,count,occlusions,options){
+function candidatePlan(images,g,count,occlusions,options,scroll=null){
  const N=Math.ceil(count/5),p=g.pitch,s=g.icon_size,regions=[[36,20,78,33],[36,47,78,60],[16,35,34,47],[16,47,34,60],[16,24,34,35]],step=3;
  const rows=options.map(fs=>fs.map(f=>{const out=[];for(let k=-1;k<=Math.ceil((g.bottom-f.top)/p);k++){const y=rnd(f.y+k*p);if(y+60<=g.bottom&&y+20>=f.top)out.push({k,y})}return out}));
  const blocked=(rs,x,y,b)=>rs.some(([l,t,r,d])=>x+b[0]<r&&x+b[2]>l&&y+b[1]<d&&y+b[3]>t);
@@ -50,11 +50,11 @@ function candidatePlan(images,g,count,occlusions,options){
  const cache=images.map(()=>new Map());
  function patches(i,f,y){const m=cache[i],key=f.top+':'+y;if(!m.has(key))m.set(key,g.xs.map(x=>regions.map(b=>patch(i,f.top,x,y,b))));return m.get(key)}
  const full=options.map(fs=>fs.map(f=>{const ks=[];for(let k=-1;k<=Math.ceil((g.bottom-f.top)/p);k++){const y=rnd(f.y+k*p);if(y>=f.top&&y+s<=g.bottom)ks.push(k)}return ks}));
- function edgeChoices(i,ai,bi){const af=options[i-1][ai],bf=options[i][bi],byStep=new Map();
-  for(const a of rows[i-1][ai])for(const b of rows[i][bi]){
+ function edgeChoices(from,to,ai,bi){const af=options[from][ai],bf=options[to][bi],byStep=new Map();
+  for(const a of rows[from][ai])for(const b of rows[to][bi]){
    const advance=a.k-b.k;if(advance<0||advance>Math.ceil((g.bottom-af.top)/p))continue;
    for(let dy=-8;dy<=8;dy++){
-    const A=patches(i-1,af,a.y),B=patches(i,bf,b.y+dy),cs=[];
+    const A=patches(from,af,a.y),B=patches(to,bf,b.y+dy),cs=[];
     for(let c=0;c<5;c++){
      const v=A[c].slice(0,2).map((q,j)=>corr(q,B[c][j])).filter(x=>x!==null);
      if(v.length&&Math.min(...v)>=.78)cs.push({column:c+1,score:v.reduce((x,y)=>x+y,0)/v.length});
@@ -82,11 +82,45 @@ function candidatePlan(images,g,count,occlusions,options){
   return [...byStep].map(([advance,m])=>{const evidence=[...m.values()],quality=evidence.reduce((s,v)=>s+v.mean,0);return {advance,quality,matchedRows:evidence.length,evidence}})
  }
  function extend(state,i,choice,start,edge){const visible=full[i][choice].map(k=>start+k).filter(k=>k>=0&&k<N);if(!visible.length||visible[0]>state.end+1)return null;return {choice,start,end:Math.max(state.end,visible.at(-1)),score:state.score+(edge?.quality??0),path:edge?[...state.path,edge]:state.path,starts:[...state.starts,start],choices:[...state.choices,choice]}}
+ // Scroll positions are hints, not a proof of row order. When the simple
+ // sorted order fails, search only frames close to the earliest unused
+ // scroll position. Reuse the identical multi-column row evidence and
+ // global coverage checks. Abort rather than prune unresolved ambiguity.
+ if(scroll){
+  const n=images.length,all=(1n<<BigInt(n))-1n,bit=i=>1n<<BigInt(i),edges=new Map();
+  const nearby=mask=>{const left=scroll.map((v,i)=>({v,i})).filter(x=>!(mask&bit(x.i))).sort((a,b)=>a.v-b.v||a.i-b.i);return left.length?left.filter(x=>x.v-left[0].v<=8).map(x=>x.i):[]};
+  const getEdge=(a,b,ai,bi)=>{
+   const k=[a,b,ai,bi].join(':');if(!edges.has(k)){
+    if(edges.size>=240)throw Error('ambiguous row overlap');
+    try{edges.set(k,edgeChoices(a,b,ai,bi))}finally{cache[a].clear();cache[b].clear()}
+   }return edges.get(k)
+  };
+  let states=[];
+  for(const i of nearby(0n))for(let j=0;j<options[i].length;j++){const v=extend({end:-1,score:0,path:[],starts:[],choices:[]},i,j,0,null);if(v)states.push({...v,order:[i],mask:bit(i)})}
+  for(let depth=1;depth<n;depth++){
+   const next=[];
+   for(const state of states)for(const i of nearby(state.mask))for(let j=0;j<options[i].length;j++){
+    for(const edge of getEdge(state.order.at(-1),i,state.choice,j)){
+     const start=state.start+edge.advance;if(start>=N)continue;
+     const v=extend(state,i,j,start,edge);if(!v)continue;
+     next.push({...v,order:[...state.order,i],mask:state.mask|bit(i)});
+     if(next.length>64)throw Error('ambiguous row overlap');
+    }
+   }
+   if(!next.length)throw Error('no reliable row overlap');
+   states=next;
+  }
+  const finals=states.filter(v=>v.mask===all&&v.end===N-1).sort((a,b)=>b.score-a.score);
+  if(!finals.length)throw Error('incomplete row coverage');
+  const win=finals[0];
+  if(finals.some((v,i)=>i&&win.score-v.score<.12&&(v.order.some((x,j)=>x!==win.order[j])||v.starts.some((x,j)=>x!==win.starts[j])||v.choices.some((x,j)=>Math.abs(options[v.order[j]][x].y-options[win.order[j]][win.choices[j]].y)>6))))throw Error('ambiguous row overlap');
+  return {frameOrder:win.order,phases:win.choices.map((x,i)=>options[win.order[i]][x]),starts:win.starts,alignments:win.path.map(e=>({method:'local-grid-global-coverage',matchedRows:e.matchedRows,scoreSum:e.quality,advance:e.advance,columnEvidence:e.evidence})),full:win.choices.map((x,i)=>full[win.order[i]][x])};
+ }
  let states=new Map();for(let j=0;j<options[0].length;j++){const v=extend({end:-1,score:0,path:[],starts:[],choices:[]},0,j,0,null);if(v)states.set(j+':0:'+v.end,[v])}
  if(!states.size)throw Error('incomplete row coverage');
  for(let i=1;i<images.length;i++){
   const next=new Map(),edges=new Map();for(const group of states.values())for(const state of group)for(let j=0;j<options[i].length;j++){
-   const ekey=state.choice+':'+j;if(!edges.has(ekey))edges.set(ekey,edgeChoices(i,state.choice,j));
+   const ekey=state.choice+':'+j;if(!edges.has(ekey))edges.set(ekey,edgeChoices(i-1,i,state.choice,j));
    for(const edge of edges.get(ekey)){const start=state.start+edge.advance;if(start>=N)continue;const v=extend(state,i,j,start,edge);if(!v)continue;const key=j+':'+start+':'+v.end,a=next.get(key)??[];a.push(v);a.sort((a,b)=>b.score-a.score);next.set(key,a.slice(0,2))}
   }
   if(!next.size)throw Error('row overlap frames '+i+'-'+(i+1)+': no reliable row overlap');states=next;cache[i-1].clear()
@@ -97,14 +131,23 @@ function candidatePlan(images,g,count,occlusions,options){
 }
 function diagnose(images,g,onFrame=()=>{}){return images.map((im,i)=>{const top=viewport(im,g),candidates=phaseCandidates(im,g,top),result={top,candidates,scroll:scrollPosition(im)};onFrame(i);return result})}
 function plan(images,g,count,occlusions,onFrame=()=>{}){
- const diagnostics=diagnose(images,g,onFrame),original=images.map((_,i)=>i),sorted=[...original].sort((a,b)=>diagnostics[a].scroll-diagnostics[b].scroll),canSort=diagnostics.every(d=>d.scroll!==null)&&sorted.every((v,i)=>!i||diagnostics[v].scroll-diagnostics[sorted[i-1]].scroll>8);
+ const diagnostics=diagnose(images,g,onFrame),original=images.map((_,i)=>i),sorted=[...original].sort((a,b)=>diagnostics[a].scroll-diagnostics[b].scroll),canSort=diagnostics.every(d=>Number.isFinite(d.scroll));
  if(images.length===1&&!diagnostics[0].candidates[0]?.strong)throw Error('row phase frame 1: weak or ambiguous row phase');
  let failure;for(const order of [original,...(canSort&&sorted.some((v,i)=>v!==i)?[sorted]:[])]){
   const ordered=order.map(i=>images[i]),occ=order.map(i=>occlusions[i]),options=order.map(i=>diagnostics[i].candidates);
   if(options.some(a=>!a.length)){failure=Error('row phase frame '+(order[options.findIndex(a=>!a.length)]+1)+': no grid evidence');continue}
   for(const mode of ['primary','multiple']){
    if(mode==='primary'&&options.some(a=>!a[0].strong))continue;
-   try{const p=candidatePlan(ordered,g,count,occ,mode==='primary'?options.map(a=>a.slice(0,1)):options);return {...p,frameOrder:order,phaseStrategy:mode,diagnostics}}catch(e){failure=e}
+   try{const p=candidatePlan(ordered,g,count,occ,mode==='primary'?options.map(a=>a.slice(0,1)):options);return {...p,frameOrder:order,phaseStrategy:mode,orderStrategy:order===original?'input-order':'scroll-verified',diagnostics}}catch(e){failure=e}
+  }
+ }
+ // At equal or near-equal positions, exact sorting cannot resolve the
+ // order. Search local alternatives only after both cheap paths fail.
+ if(canSort&&diagnostics.every(d=>d.candidates.length)&&sorted.some((v,i)=>i&&diagnostics[v].scroll-diagnostics[sorted[i-1]].scroll<=8)){
+  const options=diagnostics.map(d=>d.candidates);
+  for(const mode of ['primary','multiple']){
+   if(mode==='primary'&&options.some(a=>!a[0].strong))continue;
+   try{const p=candidatePlan(images,g,count,occlusions,mode==='primary'?options.map(a=>a.slice(0,1)):options,diagnostics.map(d=>d.scroll));return {...p,phaseStrategy:mode,orderStrategy:'scroll-overlap-search',diagnostics}}catch(e){failure=e}
   }
  }
  throw failure??Error('no reliable grid layout')
@@ -307,7 +350,7 @@ function select(cv,images,g,count,occlusions,onFrame=()=>{}){
   }
   if(rows.size!==rowCount)throw Error('incomplete row coverage');
   const phases=Array(images.length);p.frameOrder.forEach((n,i)=>phases[n]=p.phases[i]);
-  return {...collect(cv,images,g,count,occlusions,rows,p.alignments,phases,'local-grid-global-coverage'),frameOrder:p.frameOrder,phaseStrategy:p.phaseStrategy};
+  return {...collect(cv,images,g,count,occlusions,rows,p.alignments,phases,'local-grid-global-coverage'),frameOrder:p.frameOrder,phaseStrategy:p.phaseStrategy,orderStrategy:p.orderStrategy};
  }
  const auto=g.first_y==null,phases=auto?images.map((im,i)=>{try{return phase(cv,im,g)}catch(e){if(i===0||!['weak or ambiguous row phase','insufficient visible rows for automatic phase'].includes(e.message))throw Error('row phase frame '+(i+1)+': '+e.message);return null}}):[],alignments=[],rows=new Map(),rowCount=Math.ceil(count/5);
  let offset=auto?phases[0].y:g.first_y;

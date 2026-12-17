@@ -84,6 +84,16 @@ require('../recognition-rows.js');
  const shuffledSelection=NuvellRecognitionRows.select(null,shuffled,geom,227,occ);
  assert.equal(shuffledSelection.crops.length,227);assert.equal(shuffledSelection.held.length,0);
  assert.ok(shuffledSelection.provenance.every(v=>v.selected&&Math.abs(v.selected.y-(anchors[recoveredOrder.frameOrder.indexOf(v.selected.image)]+(v.row-starts[recoveredOrder.frameOrder.indexOf(v.selected.image)])*geom.pitch))<=3));
+ // A large BOX can move its scrollbar by fewer than eight normalized px.
+ const close=frames.map((im,i)=>{const rgb=Uint8Array.from(im.rgb),y=360+i*4;for(const [l,r] of [[y,y+32],[y+54,y+86]])for(let j=l;j<r;j++)rgb.fill(160,(j*707+685)*3,(j*707+698)*3);return {...im,rgb}});
+ const order=[0,1,2,4,3,5,6,7],closeShuffled=order.map(i=>close[i]),closePlan=NuvellRecognitionGrid.plan(closeShuffled,geom,227,occ);
+ assert.deepEqual(closePlan.frameOrder,order);assert.deepEqual(closePlan.starts,starts);assert.equal(closePlan.orderStrategy,'scroll-verified');
+ // Tied bars cannot tell which image is first: use directed overlap.
+ const tied=frames.map((im,i)=>{const rgb=Uint8Array.from(im.rgb),y=360+(i===4?3:i)*4;for(const [l,r] of [[y,y+32],[y+54,y+86]])for(let j=l;j<r;j++)rgb.fill(160,(j*707+685)*3,(j*707+698)*3);return {...im,rgb}});
+ const tiedShuffled=order.map(i=>tied[i]),tiedPlan=NuvellRecognitionGrid.plan(tiedShuffled,geom,227,occ);
+ assert.deepEqual(tiedPlan.frameOrder,order);assert.deepEqual(tiedPlan.starts,starts);assert.equal(tiedPlan.orderStrategy,'scroll-overlap-search');
+ assert.equal(NuvellRecognitionRows.select(null,tiedShuffled,geom,227,occ).crops.length,227);
  assert.throws(()=>NuvellRecognitionGrid.plan(frames.filter((_,i)=>i!==4),geom,227,occ.slice(1)),/overlap|coverage/);
+ console.log('Close and tied scrollbar order: exact row coverage, directed overlap and unchanged thresholds passed');
  console.log('Row alignment Python/WASM parity:',r.crops.length,'physical slots,',r.observationCount,'observations,',r.held.length,'held');
 })().catch(e=>{console.error(e);process.exitCode=1});
