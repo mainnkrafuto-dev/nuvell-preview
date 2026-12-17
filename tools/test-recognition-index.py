@@ -46,6 +46,7 @@ class RecognitionIndexTest(unittest.TestCase):
             return m.resolve(1,original,a,retired,p,classes,f,audit_family_filter=shadow)
         self.assertEqual(resolve(shadow=False),([2,3],'review_branch'))
         self.assertEqual(resolve(),([2],'single_source_candidate'))
+        self.assertEqual(m.resolve(1,original,active,{},pages,classes,family),([2],'single_source_candidate'))
         # Explicit cross-attribute successor and real same-page choices
         # are not silently removed by the shadow.
         self.assertEqual(resolve(retired={'1':3}),([3],'approved_successor'))

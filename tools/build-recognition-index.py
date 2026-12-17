@@ -52,7 +52,7 @@ def acquisition(raw,actual=None,legacy=None):
         return 'gacha'
     return 'unknown'
 
-def resolve(n,row,active,retired,by_page,classes,by_family,*,audit_family_filter=False):
+def resolve(n,row,active,retired,by_page,classes,by_family,*,audit_family_filter=True):
     if n in active:
         return [n],'active'
     seen={n}
@@ -83,7 +83,7 @@ def resolve(n,row,active,retired,by_page,classes,by_family,*,audit_family_filter
         # A family/artwork link alone is insufficient evidence for a
         # different-page, different-attribute evolution. Keep direct
         # source-page branches, explicit successors, and unknowns intact.
-        # Audit only: do not change the published recognition index yet.
+        # Same-page evolution and same-attribute artwork variants remain.
         candidates={x for x in candidates if x in higher or source(active[x]) is None or source(active[x])==page or active[x].get('element') not in ELEMENTS or active[x].get('element')==row.get('element')}
     candidates=sorted(candidates)
     # Cross-page family/artwork variants and multiple branches are review choices.
@@ -159,9 +159,10 @@ def build(candidate,collector,base,manual,out):
         raw=cl.get('sourceAcquisition',row.get('pageMetadata',{}).get('入手方法',[]))
         kind=acquisition(raw,cl.get('actualAcquisition'),cl.get('legacyAcquisition'))
         targets,status=resolve(n,row,active,manifest.get('retiredTo',{}),by_page,classes,by_family)
-        audit_targets,audit_status=resolve(n,row,active,manifest.get('retiredTo',{}),by_page,classes,by_family,audit_family_filter=True)
-        if (audit_targets,audit_status)!=(targets,status):
-            family_filter_audit.append({'dexNo':n,'sourcePage':source(row),'originalTargets':targets,'originalStatus':status,'candidateTargets':audit_targets,'candidateStatus':audit_status,'removed':[{'dexNo':x,'name':active[x].get('fullName') or active[x].get('name'),'element':active[x].get('element'),'sourcePage':source(active[x])} for x in targets if x not in audit_targets]})
+        old_targets,old_status=resolve(n,row,active,manifest.get('retiredTo',{}),by_page,classes,by_family,audit_family_filter=False)
+        if (old_targets,old_status)!=(targets,status):
+            assert set(targets)<set(old_targets) and targets, 'Non-monotonic family filter'
+            family_filter_audit.append({'dexNo':n,'sourcePage':source(row),'originalTargets':old_targets,'originalStatus':old_status,'candidateTargets':targets,'candidateStatus':status,'removed':[{'dexNo':x,'name':active[x].get('fullName') or active[x].get('name'),'element':active[x].get('element'),'sourcePage':source(active[x])} for x in old_targets if x not in targets]})
         if status not in ('active','approved_successor'):
             review.append({'dexNo':n,'reason':status,'targets':targets})
         if element=='unknown' or kind=='unknown':
@@ -203,8 +204,8 @@ def build(candidate,collector,base,manual,out):
             archive.writestr(f'{n}.webp',data)
         if len(archive.namelist())!=counts['indexed']:raise ValueError('Reference coverage mismatch')
     write(out/'review.json',review)
-    write(out/'family-filter-audit.json',{'auditOnly':True,'terminalRevision':manifest.get('contentRevision'),'changes':family_filter_audit})
-    print('Family expansion shadow changes:',len(family_filter_audit))
+    write(out/'family-filter-audit.json',{'auditOnly':False,'terminalRevision':manifest.get('contentRevision'),'changes':family_filter_audit})
+    print('Family expansion applied changes:',len(family_filter_audit))
     write(out/'manifest.json',{'schema':SCHEMA,'terminalRevision':manifest.get('contentRevision'),'feature':{'algorithm':'central-rgb12-multicrop-v1','crops':CROPS,'stride':STRIDE},'counts':dict(counts),'referenceArchive':'references.zip','shards':entries,'reviewCounts':dict(Counter(x['reason'] for x in review))})
     print(json.dumps({'counts':dict(counts),'reviewCounts':dict(Counter(x['reason'] for x in review))},ensure_ascii=False))
     return counts

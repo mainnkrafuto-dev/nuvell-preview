@@ -1,5 +1,5 @@
 'use strict';
-importScripts('recognition-coarse.js?v=engine-metrics-29','recognition-precision.js?v=engine-metrics-24','recognition-ordered.js?v=engine-metrics-25','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-25','recognition-staged.js?v=engine-metrics-25','recognition-rows.js?v=engine-metrics-19');
+importScripts('recognition-coarse.js?v=engine-metrics-29','recognition-precision.js?v=engine-metrics-24','recognition-ordered.js?v=engine-metrics-25','recognition-assets.js?v=engine-metrics-11','recognition-badge.js','recognition-mixed.js?v=engine-metrics-25','recognition-staged.js?v=engine-metrics-30','recognition-rows.js?v=engine-metrics-19');
 const localBase=new URL('recognition-browser/',self.location.href);
 let current=null,busy=false,cvPromise=null,cvSource=null;
 async function opencv(release){
@@ -134,7 +134,7 @@ self.onmessage=async({data:m})=>{
    }
    const finalPolicy=m.finalPolicy??'full';if(!['full','selective'].includes(finalPolicy))throw Error('invalid final policy');
    const initialPolicy=m.initialPolicy??'full';if(!['full','adaptive'].includes(initialPolicy)||initialPolicy==='adaptive'&&finalPolicy!=='selective')throw Error('invalid initial policy');
-   let report=await engine.runRGB({crops,observations,revision:m.revision,cv,finalPolicy,initialPolicy,
+   let report=await engine.runRGB({crops,observations,revision:m.revision,cv,finalPolicy,initialPolicy,boundaryAudit:acceptPolicy==='bounded',
     loadGroup:async element=>{const g=await assetSession.load(element);for(const [n,others] of Object.entries(g.neighbors??{})){risky.add(Number(n));for(const id of others)risky.add(id)}if(!labels){metadata=new Map(g.rows.map(r=>[r.dexNo,r]));labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation,element:r.element}]))}return g},
     onProgress:sendProgress});
    const acceptanceStart=performance.now();

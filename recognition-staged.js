@@ -6,7 +6,7 @@ const key=r=>[order.indexOf(r.element),-r.dexNo],cmp=(a,b)=>a[0]-b[0]||a[1]-b[1]
 const inside=(r,b)=>cmp(b[0],key(r))<=0&&cmp(key(r),b[1])<=0;
 const rank=a=>[...a].sort((x,y)=>y.score-x.score||x.dexNo-y.dexNo);
 const strong=a=>a.length>=2&&a[0].score>=.85&&a[0].score-a[1].score>=.12;
-async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{},finalPolicy='full',initialPolicy='full'}){
+async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{},finalPolicy='full',initialPolicy='full',boundaryAudit=false}){
  if(!Array.isArray(crops)||!crops.length||!revision||typeof loadGroup!=='function')throw Error('invalid staged inputs');
  if(observations!==undefined&&(!Array.isArray(observations)||observations.length!==crops.length))throw Error('invalid observations');
  if(!['full','adaptive'].includes(initialPolicy)||initialPolicy==='adaptive'&&finalPolicy!=='selective')throw Error('invalid initial policy');
@@ -158,12 +158,19 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
    onProgress({phase:'boundary-range',element,slot:i,frameScope,done:++boundaryDone,total:boundaryTotal,overall:.42+.08*boundaryDone/Math.max(1,boundaryTotal)});
   }
  }
- const eligible=new Map();
+ const eligible=new Map(),strictEligible=new Set(),shadow=new Map(),shadowRisk=new Set();
  for(const [i,j] of jobs){
   const all=rank(j.all.values()),within=all.filter(r=>j.domain.has(r.dexNo)),candidate=within[0]??null;
   const d={bounds:j.bounds,rangeSize:j.domain.size,compared:all.length,candidate,rangeMargin:within.length>1?candidate.score-within[1].score:null,globalMargin:all.length>1?all[0].score-all[1].score:null,outsideTop:all.find(r=>!j.domain.has(r.dexNo))??null,passed:false,reason:'boundary_image_ambiguous'};
   slots[i].boundaryEvidence=d;
-  if(candidate&&all[0].dexNo===candidate.dexNo&&strong(all)&&!badge[i].badgeConflict&&(!badge[i].badge||badge[i].badge===candidate.element))eligible.set(i,j);
+  if(candidate&&all[0].dexNo===candidate.dexNo&&strong(all)&&!badge[i].badgeConflict&&(!badge[i].badge||badge[i].badge===candidate.element)){eligible.set(i,j);strictEligible.add(i)}
+  // A shadow cannot route a slot, become an anchor or replace any strict decision.
+  // Require consecutive trusted anchors of neighboring attributes and retain
+  // the full union of both ranges, top-30 competitors and known risk rivals.
+  const [l,r]=neighbors[i];
+  if(boundaryAudit&&l?.slot===i-1&&r?.slot===i+1&&order.indexOf(r.element)-order.indexOf(l.element)===1&&j.possible.length===2&&candidate&&all[0].dexNo===candidate.dexNo&&inside(candidate,j.bounds)&&candidate.score>=.75&&d.globalMargin>=.30&&(j.domain.size===1||d.rangeMargin>=.30)&&!badge[i].badgeConflict&&(!badge[i].badge||badge[i].badge===candidate.element)){
+   shadow.set(i,{left:l.slot,right:r.slot,candidate,compared:all.length,firstMargin:d.globalMargin});eligible.set(i,j)
+  }
  }
  const verifyTotal=[...eligible.values()].reduce((s,j)=>s+new Set([...j.all.values()].map(r=>r.element)).size,0);let verifyDone=0;
  for(const element of order){
@@ -172,10 +179,11 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   const {g,ids}=await group(element),frameScope=active.map(([j])=>j);
   for(const [i,j] of active){
    for(const r of j.all.values())if(r.element===element){
+    if(shadow.has(i)&&r.dexNo===shadow.get(i).candidate.dexNo&&((g.neighbors[r.dexNo]||[]).length||Object.values(g.neighbors).some(ns=>ns.includes(r.dexNo))))shadowRisk.add(i);
     if(!ids.has(r.dexNo))throw Error('boundary reference changed');
     const s=root.NuvellRecognitionPrecision.score(cv,crops[i],await g.getReference(r.dexNo),'verify');
     if(!Number.isFinite(s))throw Error('invalid boundary verify score');
-    j.verified.set(r.dexNo,{...r,score:s});const entry=memo.get(element+':'+i);retained.write(entry,r.dexNo,'verify',s);stats.boundaryVerify++;
+    j.verified.set(r.dexNo,{...r,score:s});if(strictEligible.has(i)){const entry=memo.get(element+':'+i);retained.write(entry,r.dexNo,'verify',s);stats.boundaryVerify++}else stats.boundaryShadowVerify=(stats.boundaryShadowVerify??0)+1;
    }
    onProgress({phase:'boundary-verify',element,slot:i,frameScope,done:++verifyDone,total:verifyTotal,overall:.50+.05*verifyDone/Math.max(1,verifyTotal)});
   }
@@ -183,6 +191,11 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  for(const [i,j] of eligible){
   if(j.verified.size!==j.all.size)throw Error('incomplete boundary verification');
   const all=rank(j.verified.values()),d=slots[i].boundaryEvidence;
+  if(shadow.has(i)){
+   const a=shadow.get(i),top=all[0],gap=all.length>1?top.score-all[1].score:null;
+   d.boundedShadow={...a,secondImageTop:top,secondMargin:gap,verified:all.length,knownRisk:shadowRisk.has(i),imageEligible:top.dexNo===a.candidate.dexNo&&inside(top,j.bounds)&&top.score>=.70&&gap!==null&&gap>=.30&&!shadowRisk.has(i),passed:false,auditOnly:true};
+  }
+  if(!strictEligible.has(i))continue;
   d.secondImageTop=all[0];d.secondMargin=all.length>1?all[0].score-all[1].score:null;
   d.passed=strong(all)&&all[0].dexNo===d.candidate.dexNo&&inside(all[0],j.bounds);
   if(!d.passed){
@@ -214,6 +227,17 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
  // Any discovered sequence or identity contradiction must not be silently
  // accepted. The exhaustive strategy remains the fail-closed comparison path.
  if(report.results.some(r=>r.reasons?.includes('mixed_dex_order_conflict')||r.reasons?.includes('boundary_identity_conflict')))return fallback('staged_identity_order_conflict',report);
+ if(boundaryAudit){
+  const strict=(r,a)=>r?.passesExperimentalDoubleCheck===true&&r.stage1?.strictPass===true&&r.reasons?.length===0&&r.headTail?.head===true&&r.headTail?.tail===true&&r.stage1.candidate?.dexNo===a.dexNo&&r.proposal?.dexNo===a.dexNo&&r.stage1.candidate?.element===a.element;
+  let considered=0,eligible=0;
+  for(const [i,a] of shadow){
+   const d=slots[i].boundaryEvidence.boundedShadow,[l,r]=neighbors[i];
+   d.anchorsVerified=strict(report.results[l.slot],l)&&strict(report.results[r.slot],r);
+   d.wouldPass=d.imageEligible&&d.anchorsVerified&&!slots[i].boundaryEvidence.passed&&report.results[i].reasons?.length===1&&report.results[i].reasons[0]==='attribute_ambiguous';
+   considered++;eligible+=Number(d.wouldPass);
+  }
+  stats.boundaryShadow={considered,eligible,auditOnly:true};
+ }
  return {...report,recognitionStrategy:'attribute_first_experimental',stagedStats:stats,retainedEvidenceStats:retained.stats};
 }
 root.NuvellRecognitionStaged=Object.freeze({runRGB});
