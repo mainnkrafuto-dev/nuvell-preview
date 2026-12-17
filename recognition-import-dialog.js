@@ -15,6 +15,7 @@ function open(ctx){
   if(!select.value||frame)return;const accountId=select.value;
   heading.textContent='BOX画像登録 · '+ctx.accounts.find(a=>a.id===accountId).name;
   body.replaceChildren();frame=make('iframe');frame.title='BOX画像認識';frame.setAttribute('allow','');body.append(frame);
+  frame.nuvellSearchImport=(query,revision)=>{if(closed||committing||checking||reviewPanel)throw Error('修正できません');return ctx.search(query,revision)};
   frame.nuvellImport=async(report,plan)=>{
    if(closed||committing||checking||reviewPanel)throw Error('登録処理中です');
    checking=true;notice.textContent='登録先を確認中…';

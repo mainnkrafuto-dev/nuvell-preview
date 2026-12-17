@@ -94,6 +94,12 @@ function png(value=0){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt3
  await page.locator('#frames').evaluate(list=>{const c=list.children[2],v=list.getBoundingClientRect(),b=c.getBoundingClientRect();list.scrollLeft+=b.left+b.width/2-v.left-v.width/2});
  await page.waitForFunction(()=>{const l=document.getElementById('frames'),r=l.getBoundingClientRect(),b=l.children[2].getBoundingClientRect();return Math.abs(b.left+b.width/2-r.left-r.width/2)<2});
  const middle=await coverage();assert.ok(middle[0]>.03&&middle[0]<.4&&middle.slice(1,4).every(x=>x>.99)&&middle[4]>.03&&middle[4]<.4,JSON.stringify(middle));
- console.log(engine.name(),'capture file decode, worker contract, review and thumbnail peeking passed');
+ // Test the embedded correction UI independently from the actual app save.
+ await page.goto('http://127.0.0.1:8765/recognition-capture.html');
+ await page.evaluate(()=>{const f=document.createElement('iframe');f.id='import-fixture';f.style.cssText='width:100%;height:700px';f.nuvellSearchImport=(q,rev)=>q==='102'&&rev==='r'?[{dexNo:102,name:'手動修正キャラ',element:'火',formation:'獣神化'}]:[];f.nuvellImport=async(report,plan)=>{window.importedPlan=plan};f.src='recognition-capture.html';document.body.replaceChildren(f)});
+ const embedded=page.frameLocator('#import-fixture');await embedded.locator('#files').setInputFiles([{name:'a.png',mimeType:'image/png',buffer:png(100)},{name:'b.png',mimeType:'image/png',buffer:png(100)}]);await embedded.locator('#count').waitFor({state:'visible'});await embedded.locator('#count').fill('2');await embedded.locator('#run').click();await embedded.locator('#review').waitFor({state:'visible'});
+ await embedded.getByRole('button',{name:'別のキャラに修正',exact:true}).first().click();await embedded.getByRole('searchbox',{name:'修正キャラ検索'}).fill('102');page.once('dialog',p=>p.accept());await embedded.locator('.manual-choice').click();assert.match(await embedded.locator('#rows [data-slot="0"]').innerText(),/手動修正キャラ/);
+ await embedded.locator('#preview').click();await page.waitForFunction(()=>window.importedPlan?.slots[0].manualTarget===102);await embedded.getByRole('button',{name:'修正・戻す'}).click();await embedded.getByRole('button',{name:'認識時の結果に戻す'}).click();assert.match(await embedded.locator('#rows [data-slot="0"]').innerText(),/鬼丸国綱/);
+ console.log(engine.name(),'capture file decode, worker contract, review, manual correction and thumbnail peeking passed');
  }finally{await browser.close()}
 }})().catch(e=>{console.error(e);process.exitCode=1});

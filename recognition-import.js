@@ -11,7 +11,12 @@ function targets(report,review,manifest,rows){
  const counts={},missing=new Set(report.missingReferenceImages||[]);
  for(const [j,x] of base.slots.entries()){
   const r=review.slots[j],target=byDex.get(r?.target),source=byDex.get(x.sourceDexNo);
-  if(r?.slot!==x.slot||r.sourceDexNo!==x.sourceDexNo||r.confirmed!==true||r.excluded!==false||!x.choices.includes(r.target)||target?.acquisition!=='gacha'||target.mappingStatus!=='active'||source?.acquisition!=='gacha'||(!x.recognitionAudited&&(missing.has(x.sourceDexNo)||missing.has(r.target)))||(!x.confirmed&&missing.has(r.target)))throw Error('未確認または登録できない個体があります');
+  if(r?.slot!==x.slot||r.sourceDexNo!==x.sourceDexNo||r.confirmed!==true||r.excluded!==false)throw Error('未確認または登録できない個体があります');
+  if(r.manualTarget!==undefined){
+   if(r.manualTarget!==r.target||!Number.isSafeInteger(r.target)||!manifest.activeDexNos.includes(r.target)||target?.acquisition!=='gacha'||target.mappingStatus!=='active'||target.terminalCandidates?.length!==1||target.terminalCandidates[0]!==r.target||r.choices?.length!==1||r.choices[0]!==r.target)throw Error('手動修正した登録先が不正です');
+   counts[r.target]=(counts[r.target]||0)+1;continue;
+  }
+  if(!x.choices.includes(r.target)||target?.acquisition!=='gacha'||target.mappingStatus!=='active'||source?.acquisition!=='gacha'||(!x.recognitionAudited&&(missing.has(x.sourceDexNo)||missing.has(r.target)))||(!x.confirmed&&missing.has(r.target)))throw Error('未確認または登録できない個体があります');
   if(x.confirmed&&r.target!==x.target)throw Error('確定済みの登録先が変更されています');
   counts[r.target]=(counts[r.target]||0)+1;
  }

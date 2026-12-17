@@ -50,10 +50,19 @@ function change(plan,slot,action,value){
  else throw Error('不明な操作です');
  return {...plan,slots:plan.slots.map(x=>x.slot===slot?next:x)};
 }
+// Explicit human choice of an active final form; never changes engine evidence.
+function correct(plan,slot,target,allowed){
+ if(!id(target)||!allowed.has(target)||!plan.slots.some(x=>x.slot===slot))throw Error('登録先を選んでください');
+ return {...plan,slots:plan.slots.map(x=>x.slot===slot?{...x,choices:[target],target,manualTarget:target,confirmed:true,excluded:false}:x)};
+}
+function resetCorrection(plan,original,slot){
+ if(plan.revision!==original.revision||!original.slots[slot]||original.slots[slot].slot!==slot||!plan.slots[slot]?.manualTarget)throw Error('修正を戻せません');
+ return {...plan,slots:plan.slots.map(x=>x.slot===slot?original.slots[slot]:x)};
+}
 function summary(plan){
  const included=plan.slots.filter(x=>!x.excluded),ready=included.filter(x=>x.confirmed&&x.choices.includes(x.target));
  const counts={};for(const x of ready)counts[x.target]=(counts[x.target]||0)+1;
  return {total:plan.slots.length,ready:ready.length,pending:included.length-ready.length,excluded:plan.slots.length-included.length,counts,canProceed:ready.length>0&&ready.length===included.length};
 }
-root.NuvellRecognitionReview=Object.freeze({prepare,change,summary});
+root.NuvellRecognitionReview=Object.freeze({prepare,change,correct,resetCorrection,summary});
 })(globalThis);
