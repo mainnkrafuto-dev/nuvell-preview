@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),{chromium,webkit}=require('playwright
 const zlib=require('node:zlib');
 function crc(buf){let c=0xffffffff;for(const b of buf){c^=b;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0)}return (c^0xffffffff)>>>0}
 function chunk(type,data){const t=Buffer.from(type),n=Buffer.alloc(4),c=Buffer.alloc(4);n.writeUInt32BE(data.length);c.writeUInt32BE(crc(Buffer.concat([t,data])));return Buffer.concat([n,t,data,c])}
-function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(1536,4);h[8]=8;h[9]=2;return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',h),chunk('IDAT',zlib.deflateSync(Buffer.alloc(1536*(1+707*3)))),chunk('IEND',Buffer.alloc(0))])}
+function png(value=0){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(1536,4);h[8]=8;h[9]=2;return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',h),chunk('IDAT',zlib.deflateSync(Buffer.concat(Array.from({length:1536},()=>Buffer.concat([Buffer.alloc(1),Buffer.alloc(707*3,value)]))))),chunk('IEND',Buffer.alloc(0))])}
 (async()=>{for(const engine of [chromium,webkit]){
  const browser=await engine.launch();try{
  const page=await browser.newPage({viewport:{width:390,height:844}});
@@ -11,9 +11,12 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  // Test UI/worker contract independently of real WASM (tested in recognition CI).
  await page.addInitScript(()=>{
   window.captureCalls=[];window.terminations=0;
+  const originalRead=CanvasRenderingContext2D.prototype.getImageData;
+  CanvasRenderingContext2D.prototype.getImageData=function(x,y,w,h,...rest){const result=originalRead.call(this,x,y,w,h,...rest);if(window.nativeReadsToBlank>0&&w===707&&h===64){window.nativeReadsToBlank--;result.data.fill(0)}return result};
   window.Worker=class{constructor(){this.dead=false}terminate(){this.dead=true;window.terminations++}
    postMessage(m,transfer){window.captureCalls.push({type:m.type,reviewImages:m.reviewImages,count:m.count,revision:m.revision,images:m.images.map(x=>[x.width,x.height,x.rgb.length]),occlusions:m.occlusions,strategy:m.strategy,transfer:transfer.length,geometry:m.geometry});
     if(window.emitStaleWorkerError){const emit=window.emitStaleWorkerError;window.emitStaleWorkerError=null;emit()}
+    if(window.failRowPhaseOnce){window.failRowPhaseOnce=false;window.nativeReadsToBlank=48;setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'error',message:'row phase frame 1: no grid evidence',layoutDiagnostics:m.images.map(()=>({candidates:[],scroll:null})),retryImages:m.images.map(x=>new Uint8Array(x.rgb.length))}})},10);return}
     if(window.failNext){window.failNext=false;window.emitStaleWorkerError=()=>{this.onmessage({data:{id:m.id,type:'error',message:'stale worker message'}});this.onerror({message:'stale worker error'})};setTimeout(()=>{if(!this.dead)this.onmessage({data:{id:m.id,type:'error',message:'row overlap frames 1-2: no full-row overlap',retryImages:m.images.map(x=>x.rgb)}})},10);return}
     const results=Array.from({length:m.count},(_,slot)=>({slot,proposal:{dexNo:101},stage1:{candidate:{dexNo:101}},passesExperimentalDoubleCheck:true,headTail:{head:true,tail:true}}));
     const slots=results.map(({slot})=>({slot,sourceDexNo:101,targetCandidates:[101],suggestedDexNo:101,mappingDecision:'exact_active',mappingReasons:[],decision:'registration_preview',autoRegister:false}));
@@ -72,6 +75,14 @@ function png(){const h=Buffer.alloc(13);h.writeUInt32BE(707);h.writeUInt32BE(153
  assert.equal(await page.locator('.pending-group').count(),0);assert.equal(await page.locator('#preview').isDisabled(),false);
  await page.evaluate(()=>window.missingReference=true);await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible'});assert.equal(await page.getByRole('button',{name:'候補と一致している'}).isDisabled(),true);assert.equal(await page.locator('#preview').isDisabled(),true);await page.evaluate(()=>window.missingReference=false);
  assert.deepEqual(await page.evaluate(()=>[localStorage.length,sessionStorage.length]),[0,0]);await page.getByRole('button',{name:'1枚目を削除'}).click();await page.locator('#count').waitFor({state:'visible'});assert.equal(await page.locator('#frames img').count(),1);
+ // First button click must recover when the first native readback is blank.
+ await page.locator('#files').setInputFiles([{name:'retry-a.png',mimeType:'image/png',buffer:png(100)},{name:'retry-b.png',mimeType:'image/png',buffer:png(100)}]);
+ await page.locator('#count').waitFor({state:'visible'});await page.locator('#count').fill('2');
+ const beforeRetry=await page.evaluate(()=>{window.failRowPhaseOnce=true;return window.captureCalls.length});
+ await page.locator('#run').click();await page.locator('#review').waitFor({state:'visible',timeout:30000});
+ assert.equal(await page.evaluate(()=>window.captureCalls.length),beforeRetry+2);assert.equal(await page.locator('#error').textContent(),'');
+ const retryDownload=page.waitForEvent('download');await page.locator('#export').click();const freshReport=JSON.parse(require('node:fs').readFileSync(await (await retryDownload).path(),'utf8'));
+ const freshSelection=freshReport.layoutRetryHistory.at(-1).attempts[0].retrySelection;assert.deepEqual(freshSelection.passes.map(p=>p.mode),['native-strips','fresh-native-strips']);assert.deepEqual(freshSelection.passes[0].retained,[1,2]);assert.deepEqual(freshSelection.passes[1].replaced,[1,2]);assert.equal(freshReport.layoutRetryHistory.at(-1).outcome,'recovered');
  // Three complete thumbnails; only adjacent images are clipped.
  await page.locator('#files').setInputFiles(Array.from({length:6},(_,i)=>({name:i+'.png',mimeType:'image/png',buffer:png()})));
  await page.locator('#count').waitFor({state:'visible'});await page.waitForFunction(()=>!document.getElementById('files').disabled);

@@ -3,7 +3,7 @@
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='engine-metrics-32',nccParam=new URLSearchParams(location.search).get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=new URLSearchParams(location.search).get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=document.getElementById('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')document.getElementById('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&new URLSearchParams(location.search).get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')document.getElementById('initial-experiment').hidden=false;const coarseParam=new URLSearchParams(location.search).get('coarse'),coarseBackend=['simd','simd-seeded'].includes(coarseParam)?coarseParam:'js';if(coarseBackend!=='js'){const note=document.getElementById('coarse-experiment');note.hidden=false;if(coarseBackend==='simd-seeded')note.textContent='粗照合SIMD先行評価実験：同一スコア・登録不可';}const acceptParam=new URLSearchParams(location.search).get('accept'),acceptPolicy=['bounded','bounded-boundary'].includes(acceptParam)?acceptParam:'strict';if(acceptPolicy!=='strict'){const note=document.getElementById('bounded-experiment');note.hidden=false;if(acceptPolicy==='bounded-boundary')note.textContent='順序絶対条件・属性境界救済実験（登録不可）';}let failureLog=null,reviewView=null,layoutHistory=[];
+const build='engine-metrics-33',nccParam=new URLSearchParams(location.search).get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=new URLSearchParams(location.search).get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=document.getElementById('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')document.getElementById('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&new URLSearchParams(location.search).get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')document.getElementById('initial-experiment').hidden=false;const coarseParam=new URLSearchParams(location.search).get('coarse'),coarseBackend=['simd','simd-seeded'].includes(coarseParam)?coarseParam:'js';if(coarseBackend!=='js'){const note=document.getElementById('coarse-experiment');note.hidden=false;if(coarseBackend==='simd-seeded')note.textContent='粗照合SIMD先行評価実験：同一スコア・登録不可';}const acceptParam=new URLSearchParams(location.search).get('accept'),acceptPolicy=['bounded','bounded-boundary'].includes(acceptParam)?acceptParam:'strict';if(acceptPolicy!=='strict'){const note=document.getElementById('bounded-experiment');note.hidden=false;if(acceptPolicy==='bounded-boundary')note.textContent='順序絶対条件・属性境界救済実験（登録不可）';}let failureLog=null,reviewView=null,layoutHistory=[];
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
@@ -152,8 +152,9 @@ function usableReplacement(before,after){
  const a=frameSignal(before),b=frameSignal(after);
  return b.some(n=>n>20)&&a.every((n,i)=>n<20||b[i]>=n*.2)
 }
-async function decode(f,native=false){
- const im=new Image();im.src=f.url;await im.decode();const {naturalWidth:w,naturalHeight:h}=im;
+async function decode(f,native=false,fresh=false){
+ const im=new Image(),source=fresh?URL.createObjectURL(f.file):f.url;
+ try{im.src=source;await im.decode();const {naturalWidth:w,naturalHeight:h}=im;
  if(!w||!h||w*h>20000000||Math.abs(w/h-707/1536)>.006)throw Error('未対応のスクショ比率：'+f.file.name);
  if(native)return {width:707,height:1536,rgb:nativeRGB(im),labelRgb:labelPixels(im)};
  const c=el('canvas');c.width=707;c.height=1536;const ctx=c.getContext('2d',{willReadFrequently:true});if(!ctx)throw Error('画像を読み込めません');
@@ -161,6 +162,7 @@ async function decode(f,native=false){
  const d=ctx.getImageData(0,0,c.width,c.height).data,rgb=new Uint8Array(c.width*c.height*3);
  for(let i=0,j=0;i<d.length;i+=4){rgb[j++]=d[i];rgb[j++]=d[i+1];rgb[j++]=d[i+2]}
  c.width=c.height=1;return {width:707,height:1536,rgb,labelRgb:labelPixels(im)}
+ }finally{if(fresh){im.removeAttribute('src');URL.revokeObjectURL(source)}}
 }
 function countPreview(){
  const f=frames.find(x=>x.image?.labelRgb);
@@ -316,7 +318,7 @@ $('run').onclick=async()=>{
   if(!Number.isInteger(count)||count<1||count>2000||read.status==='conflict'||read.readings.some(r=>r&&r.count!==count))throw Error('総個体数を確認してください');
   status('認識データを確認中');const m=await manifest(controller.signal);if(token!==generation)return;
   const inputFrames=frames.slice(),inputRead=read;const images=[];for(let i=0;i<frames.length;i++){const f=frames[i];if(!f.image?.rgb?.byteLength){status('画像を読み込み中 '+(i+1)+' / '+frames.length);const image=await decode(f);if(token!==generation)return;f.image=image}if(token!==generation)return;images.push({width:707,height:1536,rgb:f.image.rgb})}
-  let retries=0;const attempts=[];
+  let retries=0,decodePasses=0;const attempts=[],maxDecodePasses=2,invalidFrames=new Set();
   // Keep bounded layout evidence for the same input selection, including
   // a failed run followed by a successful retry. Never retain RGB here.
   function recordLayout(outcome){if(!attempts.length)return;layoutHistory.push({outcome,attempts:attempts.slice(),images:inputFrames.map(f=>({bytes:f.file.size,type:f.file.type})),count});if(layoutHistory.length>3)layoutHistory.shift();failureLog={build,history:layoutHistory.slice(),attempts:attempts.slice(),images:inputFrames.map(f=>({bytes:f.file.size,type:f.file.type})),count};$('layout-log').hidden=false;}
@@ -327,27 +329,43 @@ $('run').onclick=async()=>{
    if(r.type==='error'){
     if(Array.isArray(r.retryImages)&&r.retryImages.length===inputFrames.length&&r.retryImages.every(q=>q instanceof Uint8Array&&q.length===707*1536*3)){
      attempts.push({mode:retries?'native-strips':'canvas-scale',message:r.message,layout:r.layoutDiagnostics??null,occlusions:inputFrames.map(f=>reader.occlusion(f.reading))});
-     if(retries===0){
-      retries++;worker?.terminate();worker=null;
+     const original=r.retryImages,diagnostics=r.layoutDiagnostics??[],weak=diagnostics.flatMap((d,i)=>d?.candidates?.[0]?.strong?[]:[i]),order=diagnostics.every(d=>Number.isFinite(d.scroll))?diagnostics.map((_,i)=>i).sort((a,b)=>diagnostics[a].scroll-diagnostics[b].scroll):[];
+     const pair=r.message.match(/^row overlap frames (\d+)-(\d+):/),phase=r.message.match(/^row phase frame (\d+):/),indices=new Set(weak);
+     if(phase)indices.add(Number(phase[1])-1);
+     if(!indices.size&&pair)for(const n of [Number(pair[1])-1,Number(pair[2])-1]){indices.add(n);if(order.length)indices.add(order[n])}
+     if(!indices.size)for(let i=0;i<inputFrames.length;i++)indices.add(i);
+     if(phase)for(const i of indices)invalidFrames.add(i);
+     if(decodePasses<maxDecodePasses){
+      worker?.terminate();worker=null;
       try{
-       status('画像の読み込み方式を切り替えて再確認中');progressValue=null;
-       const original=r.retryImages,diagnostics=r.layoutDiagnostics??[],weak=diagnostics.flatMap((d,i)=>d?.candidates?.[0]?.strong?[]:[i]),order=diagnostics.every(d=>Number.isFinite(d.scroll))?diagnostics.map((_,i)=>i).sort((a,b)=>diagnostics[a].scroll-diagnostics[b].scroll):[];
-       const pair=r.message.match(/^row overlap frames (\d+)-(\d+):/),indices=new Set(weak);
-       if(!indices.size&&pair)for(const n of [Number(pair[1])-1,Number(pair[2])-1]){indices.add(n);if(order.length)indices.add(order[n])}
-       if(!indices.size)for(let i=0;i<inputFrames.length;i++)indices.add(i);
-       const retry=original.map(rgb=>({width:707,height:1536,rgb})),replaced=[],retained=[];
-       for(const i of indices){if(token!==generation)return;if(!inputFrames[i])continue;
-        try{const image=await decode(inputFrames[i],true);if(token!==generation)return;
-         if(usableReplacement(original[i],image.rgb)){retry[i]= {width:707,height:1536,rgb:image.rgb};replaced.push(i+1)}else retained.push(i+1)
-        }catch(e){retained.push(i+1)}
+       const retry=original.map(rgb=>({width:707,height:1536,rgb})),replaced=new Set(),pending=new Set([...indices].filter(i=>inputFrames[i])),passes=[];
+       // The same file can return a transient empty/partial Safari readback.
+       // Do not spend the retry budget relaunching identical invalid frames.
+       // Re-open the original File with a fresh blob URL on the second pass.
+       while(decodePasses<maxDecodePasses&&pending.size){
+        const fresh=decodePasses>0;decodePasses++;
+        status('画像の読み込みを再確認中 '+decodePasses+' / '+maxDecodePasses);progressValue=null;
+        if(fresh){await new Promise(resolve=>setTimeout(resolve,120));if(token!==generation)return}
+        const pass={mode:fresh?'fresh-native-strips':'native-strips',replaced:[],retained:[]};
+        for(const i of [...pending]){
+         if(token!==generation)return;
+         try{const image=await decode(inputFrames[i],true,fresh);if(token!==generation)return;
+          if(usableReplacement(original[i],image.rgb)){retry[i]={width:707,height:1536,rgb:image.rgb};replaced.add(i+1);pending.delete(i);pass.replaced.push(i+1)}
+          else pass.retained.push(i+1)
+         }catch(e){pass.retained.push(i+1);if(token!==generation)return}
+        }
+        passes.push(pass);
+        if(!phase||!pending.size)break;
        }
-       attempts.at(-1).retrySelection={replaced,retained};
-       launch(retry);return
+       attempts.at(-1).retrySelection={replaced:[...replaced],retained:[...pending].map(i=>i+1),passes};
+       // For a missing grid, every known weak frame must be read successfully;
+       // a genuine overlap failure may still require a new layout evaluation.
+       if((!phase||!pending.size)&& (replaced.size||!phase&&retries===0)){retries++;launch(retry);return}
       }catch(e){if(token!==generation)return;attempts.push({mode:'native-strips',message:String(e.message||e)})}
      }
      recordLayout('failed');
     }
-    if(Array.isArray(r.retryImages)&&r.retryImages.length===inputFrames.length&&r.retryImages.every(q=>q instanceof Uint8Array&&q.length===707*1536*3))inputFrames.forEach((f,i)=>{f.image={width:707,height:1536,rgb:r.retryImages[i]}});
+    if(Array.isArray(r.retryImages)&&r.retryImages.length===inputFrames.length&&r.retryImages.every(q=>q instanceof Uint8Array&&q.length===707*1536*3))inputFrames.forEach((f,i)=>{f.image=invalidFrames.has(i)?null:{width:707,height:1536,rgb:r.retryImages[i]}});
     const overlap=r.message.match(/^row overlap frames (\d+)-(\d+): (.*)$/);
     $('error').textContent=(overlap?(overlap[1]+'枚目と'+overlap[2]+'枚目：'+(overlap[3]==='ambiguous row overlap'?'重複位置が複数見つかりました。':'重複位置を確定できませんでした。画像の順序・重複を確認してください。')):null)||(r.message.startsWith('row phase frame ')?'キャラクターの行を判別できませんでした（'+r.message.split(' ')[3]+'枚目）。':null)||({'incomplete row coverage':'画像が足りないか、総個体数が違います。先頭・末尾まで確認してください。','no full-row overlap':'隣り合う画像に同じ横一列がありません。画像の順序を確認してください。','ambiguous row overlap':'画像の重複位置が不明です。順序を確認してください。','weak or ambiguous row phase':'キャラクターの行を判別できませんでした。'})[r.message]||r.message;status('認識停止');finish();return}
    if(r.type==='result'){try{if(r.report.results?.length!==count)throw Error('個体数不一致');plan=api.prepare(r.report,m);reviewImages=Array.isArray(r.reviewImages)&&r.reviewImages.length===count?r.reviewImages:[];reviewReferences=r.reviewReferences&&typeof r.reviewReferences==='object'?r.reviewReferences:{};recordLayout('recovered');report={...r.report,countEvidence:inputRead,clientElapsedMs:performance.now()-started,...(layoutHistory.length?{layoutRetryHistory:layoutHistory.slice()}: {})};$('review').hidden=false;render();endProgress(true);status('認識完了 / '+(report.clientElapsedMs/1000).toFixed(1)+'秒');$('review').scrollIntoView({behavior:'smooth',block:'start'})}catch(e){clearReview();$('error').textContent=e.message;status('認識停止')}finally{finish()}}
