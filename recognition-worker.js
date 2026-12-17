@@ -127,7 +127,7 @@ self.onmessage=async({data:m})=>{
      if(!meter||meter.key!==key){const n=capture.rowPhases.length,total=Array(n).fill(0),sources=new Map();for(const slot of frameScope){const im=capture.provenance[slot]?.selected?.image;if(Number.isInteger(im)&&!sources.has(slot)){sources.set(slot,im);total[im]+=steps}}meter={key,total,done:Array(n).fill(0),sources,seen:new Map()}}
      const i=meter.sources.get(p.slot),step=ordered?frameStep:1;
      if(i!==undefined&&Number.isInteger(step)&&step>=1&&step<=steps){const prior=meter.seen.get(p.slot)??0;if(step>prior){meter.seen.set(p.slot,step);meter.done[i]+=step-prior}}
-     const order=capture.frameOrder??meter.total.map((_,j)=>j),active=i!==undefined&&meter.done[i]<meter.total[i]?i:ordered?null:order.find(j=>meter.done[j]<meter.total[j])??null;
+     const order=capture.frameOrder??meter.total.map((_,j)=>j),active=i!==undefined&&(ordered||meter.done[i]<meter.total[i])?i:order.find(j=>meter.done[j]<meter.total[j])??null;
      event.frameProgress={key,done:meter.done.slice(),total:meter.total.slice(),active};
     }else if(p.phase==='fallback')meter=null;
     self.postMessage({id,type:'progress',...event})

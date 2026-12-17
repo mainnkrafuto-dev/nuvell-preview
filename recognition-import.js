@@ -24,9 +24,9 @@ function targets(report,review,manifest,rows){
 }
 // A pre-evolution slot must not create a second individual merely by choosing another branch.
 function assertBranchBalance(state,accountId,counts,report,plan){
- const original=report.registrationReview.slots;
+ const original=new Map(report.registrationReview.slots.map(x=>[x.slot,x]));
  for(const r of plan.slots){
-  const candidates=original[r.slot]?.targetCandidates||[];
+  const candidates=original.get(r.slot)?.targetCandidates||[];
   if(candidates.length<2||!candidates.includes(r.target))continue;
   const target=r.target,needed=(counts[target]||0)-(state.owned[accountId+':'+target]||0);
   if(needed<=0)continue;

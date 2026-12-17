@@ -93,6 +93,7 @@ require('../recognition-rows.js');
  const tiedShuffled=order.map(i=>tied[i]),tiedPlan=NuvellRecognitionGrid.plan(tiedShuffled,geom,227,occ);
  assert.deepEqual(tiedPlan.frameOrder,order);assert.deepEqual(tiedPlan.starts,starts);assert.equal(tiedPlan.orderStrategy,'scroll-overlap-search');
  assert.equal(NuvellRecognitionRows.select(null,tiedShuffled,geom,227,occ).crops.length,227);
+ const partial=order.map(i=>i===3?frames[i]:thumb[i]),partialPlan=NuvellRecognitionGrid.plan(partial,geom,227,occ);assert.deepEqual(partialPlan.frameOrder,order);assert.deepEqual(partialPlan.starts,starts);assert.equal(partialPlan.orderStrategy,'partial-scroll-overlap-search');
  assert.throws(()=>NuvellRecognitionGrid.plan(frames.filter((_,i)=>i!==4),geom,227,occ.slice(1)),/overlap|coverage/);
  console.log('Close and tied scrollbar order: exact row coverage, directed overlap and unchanged thresholds passed');
  console.log('Row alignment Python/WASM parity:',r.crops.length,'physical slots,',r.observationCount,'observations,',r.held.length,'held');

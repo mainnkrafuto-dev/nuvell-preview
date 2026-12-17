@@ -53,9 +53,20 @@ class RecognitionIndexTest(unittest.TestCase):
         same={**active,3:row(3,'獣神化','闇',1)}
         self.assertEqual(resolve(a=same,p={'/monst/char/1/':{2,3}}),([2,3],'review_branch'))
         same_element={**active,3:row(3,'獣神化','木',3)}
-        self.assertEqual(resolve(a=same_element),([2,3],'review_branch'))
+        self.assertEqual(resolve(a=same_element),([2],'single_source_candidate'))
         unknown={**active,3:row(3,'獣神化',None,3)}
-        self.assertEqual(resolve(a=unknown),([2,3],'review_branch'))
+        self.assertEqual(resolve(a=unknown),([2],'single_source_candidate'))
         no_direct={**active,2:row(2,'獣神化・改','闇',1)}
-        self.assertEqual(resolve(a=no_direct),([2,3],'review_branch'))
+        self.assertEqual(resolve(a=no_direct),([2],'review_branch'))
+    def test_approved_mv_routes_and_separate_artwork(self):
+        def row(n,form,page):
+            return {'dexNo':n,'formation':form,'element':'火','source_url':f'https://game.technophere.com/monst/char/{page}/#f{n}'}
+        for normal,mv in m.NORMAL_TO_MV.items():
+            active={10001:row(10001,'獣神化・改',normal),10002:row(10002,'獣神化・改',mv),10003:row(10003,'獣神化・改',99999)}
+            classes={x:{'familyId':x} for x in active}
+            classes[10003]={'familyId':10001}
+            pages={f'/monst/char/{normal}/':{10001},f'/monst/char/{mv}/':{10002},'/monst/char/99999/':{10003}}
+            family={10001:{10001,10003},10002:{10002}}
+            self.assertEqual(m.resolve(normal,row(normal,'進化前',normal),active,{},pages,classes,family),([10001,10002],'review_branch'))
+            self.assertEqual(m.resolve(99998,row(99998,'進化',99999),active,{},pages,classes,family),([10003],'single_source_candidate'))
 if __name__=='__main__':unittest.main()

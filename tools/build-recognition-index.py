@@ -12,6 +12,9 @@ from urllib.parse import urlsplit
 from PIL import Image
 
 SCHEMA=1
+# User-confirmed evolution routes, independent of artwork/family classification.
+# Page identity survives a later terminal-form update; no name substring heuristic.
+NORMAL_TO_MV={929:3647,2054:5166,3086:3645,4793:5167,4847:5168}
 ELEMENTS={'火':'fire','水':'water','木':'wood','光':'light','闇':'dark'}
 RANK={'進化前':0,'未進化':0,'獣神化前':0,'真獣神化前':0,'進化':1,'神化':1,'獣神化':2,'獣神化・改':3,'獣神化改':3,'真獣神化':4}
 # Alternative central crops are experimental, not calibrated confidence scores.
@@ -85,9 +88,15 @@ def resolve(n,row,active,retired,by_page,classes,by_family,*,audit_family_filter
         # source-page branches, explicit successors, and unknowns intact.
         # Same-page evolution and same-attribute artwork variants remain.
         candidates={x for x in candidates if x in higher or source(active[x]) is None or source(active[x])==page or active[x].get('element') not in ELEMENTS or active[x].get('element')==row.get('element')}
+    if audit_family_filter:
+        # Family membership describes grouping, not legal evolution. A separate
+        # artwork page must never become an evolution target by family alone.
+        candidates=set(higher)
+        if rank==0 and n in NORMAL_TO_MV and page==f'/monst/char/{n}/':
+            mv_page=f'/monst/char/{NORMAL_TO_MV[n]}/'
+            candidates.update(x for x in by_page.get(mv_page,()) if RANK.get(active[x].get('formation'),-1)>rank and active[x].get('element')==row.get('element'))
     candidates=sorted(candidates)
-    # Cross-page family/artwork variants and multiple branches are review choices.
-    if len(peers)==1 and len(candidates)==1 and rank>=0 and active[candidates[0]].get('element')==row.get('element'):
+    if len(candidates)==1 and source(active[candidates[0]])==page and rank>=0 and active[candidates[0]].get('element')==row.get('element'):
         return candidates,'single_source_candidate'
     return candidates,'review_branch'
 
@@ -161,8 +170,8 @@ def build(candidate,collector,base,manual,out):
         targets,status=resolve(n,row,active,manifest.get('retiredTo',{}),by_page,classes,by_family)
         old_targets,old_status=resolve(n,row,active,manifest.get('retiredTo',{}),by_page,classes,by_family,audit_family_filter=False)
         if (old_targets,old_status)!=(targets,status):
-            assert set(targets)<set(old_targets) and targets, 'Non-monotonic family filter'
-            family_filter_audit.append({'dexNo':n,'sourcePage':source(row),'originalTargets':old_targets,'originalStatus':old_status,'candidateTargets':targets,'candidateStatus':status,'removed':[{'dexNo':x,'name':active[x].get('fullName') or active[x].get('name'),'element':active[x].get('element'),'sourcePage':source(active[x])} for x in old_targets if x not in targets]})
+            assert targets, 'Empty verified evolution target set'
+            family_filter_audit.append({'dexNo':n,'sourcePage':source(row),'originalTargets':old_targets,'originalStatus':old_status,'candidateTargets':targets,'candidateStatus':status,'added':sorted(set(targets)-set(old_targets)),'removed':[{'dexNo':x,'name':active[x].get('fullName') or active[x].get('name'),'element':active[x].get('element'),'sourcePage':source(active[x])} for x in old_targets if x not in targets]})
         if status not in ('active','approved_successor'):
             review.append({'dexNo':n,'reason':status,'targets':targets})
         if element=='unknown' or kind=='unknown':

@@ -88,7 +88,7 @@ function candidatePlan(images,g,count,occlusions,options,scroll=null){
  // global coverage checks. Abort rather than prune unresolved ambiguity.
  if(scroll){
   const n=images.length,all=(1n<<BigInt(n))-1n,bit=i=>1n<<BigInt(i),edges=new Map();
-  const nearby=mask=>{const left=scroll.map((v,i)=>({v,i})).filter(x=>!(mask&bit(x.i))).sort((a,b)=>a.v-b.v||a.i-b.i);return left.length?left.filter(x=>x.v-left[0].v<=8).map(x=>x.i):[]};
+  const nearby=mask=>{const left=scroll.map((v,i)=>({v,i})).filter(x=>!(mask&bit(x.i))),known=left.filter(x=>Number.isFinite(x.v)).sort((a,b)=>a.v-b.v||a.i-b.i),unknown=left.filter(x=>!Number.isFinite(x.v));return [...known.filter(x=>x.v-known[0].v<=8),...unknown].map(x=>x.i)};
   const getEdge=(a,b,ai,bi)=>{
    const k=[a,b,ai,bi].join(':');if(!edges.has(k)){
     if(edges.size>=240)throw Error('ambiguous row overlap');
@@ -143,11 +143,12 @@ function plan(images,g,count,occlusions,onFrame=()=>{}){
  }
  // At equal or near-equal positions, exact sorting cannot resolve the
  // order. Search local alternatives only after both cheap paths fail.
- if(canSort&&diagnostics.every(d=>d.candidates.length)&&sorted.some((v,i)=>i&&diagnostics[v].scroll-diagnostics[sorted[i-1]].scroll<=8)){
+ const missing=diagnostics.filter(d=>!Number.isFinite(d.scroll)).length;
+ if(diagnostics.every(d=>d.candidates.length)&&((canSort&&sorted.some((v,i)=>i&&diagnostics[v].scroll-diagnostics[sorted[i-1]].scroll<=8))||(missing>0&&(images.length<=12||missing<=3)))){
   const options=diagnostics.map(d=>d.candidates);
   for(const mode of ['primary','multiple']){
    if(mode==='primary'&&options.some(a=>!a[0].strong))continue;
-   try{const p=candidatePlan(images,g,count,occlusions,mode==='primary'?options.map(a=>a.slice(0,1)):options,diagnostics.map(d=>d.scroll));return {...p,phaseStrategy:mode,orderStrategy:'scroll-overlap-search',diagnostics}}catch(e){failure=e}
+   try{const p=candidatePlan(images,g,count,occlusions,mode==='primary'?options.map(a=>a.slice(0,1)):options,diagnostics.map(d=>d.scroll));return {...p,phaseStrategy:mode,orderStrategy:missing?'partial-scroll-overlap-search':'scroll-overlap-search',diagnostics}}catch(e){failure=e}
   }
  }
  throw failure??Error('no reliable grid layout')
