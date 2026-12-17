@@ -12,13 +12,13 @@ const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,i
 const build='engine-metrics-43',nccParam=params.get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=params.get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=$('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')$('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&params.get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')$('initial-experiment').hidden=false;const coarseParam=params.get('coarse'),coarseBackend=['simd','simd-seeded'].includes(coarseParam)?coarseParam:'js';if(coarseBackend!=='js'){const note=$('coarse-experiment');note.hidden=false;if(coarseBackend==='simd-seeded')note.textContent='粗照合SIMD先行評価実験：同一スコア・登録不可';}const acceptParam=params.get('accept'),acceptPolicy=['bounded','bounded-boundary'].includes(acceptParam)?acceptParam:'strict';if(acceptPolicy!=='strict'){const note=$('bounded-experiment');note.hidden=false;if(acceptPolicy==='bounded-boundary')note.textContent='順序絶対条件・属性境界救済実験（登録不可）';}let failureLog=null,reviewView=null,layoutHistory=[];
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
-function setStage(next){if(!product)return;stage=next;$('error').textContent='';$('capture-input').hidden=false;$('review').hidden=next!=='review';$('input-actions').hidden=false;$('review-actions').hidden=next!=='review';$('return-results').hidden=!plan||next==='review';if(next==='review')$('review').scrollIntoView({block:'start'});else scope.scrollTop=0;options.stage?.(next);controls()}
+function setStage(next){if(!product)return;stage=next;$('error').textContent='';$('capture-input').hidden=false;$('review').hidden=next!=='review';$('input-actions').hidden=false;$('review-actions').hidden=next!=='review';$('return-results').hidden=true;if(next==='review'){const top=$('review').getBoundingClientRect().top-scope.getBoundingClientRect().top+scope.scrollTop;scope.scrollTo({top,behavior:'instant'})}else scope.scrollTop=0;options.stage?.(next);controls()}
 function controls(){
  const manual=$('count-wrap').hidden?null:Number($('count').value);
  $('run').disabled=(product&&!options.canStart?.())||busy||!!dragging||!frames.length||!read||read.status==='conflict'||(read.count===null&&(!Number.isInteger(manual)||manual<1||manual>2000));
  $('cancel').disabled=!busy;$('files').disabled=busy||!!dragging;$('count').disabled=busy;
  for(const b of $('frames').querySelectorAll('button'))b.disabled=busy;
- if(product){$('add-files').disabled=busy||!!dragging||!options.canStart?.();$('files').disabled=$('add-files').disabled;$('clear-files').hidden=!frames.length;$('clear-files').disabled=busy||!!dragging;$('return-results').hidden=!plan||stage==='review';options.busy?.(busy||!!dragging)}
+ if(product){$('add-files').disabled=busy||!!dragging||!options.canStart?.();$('files').disabled=$('add-files').disabled;$('clear-files').hidden=!frames.length;$('clear-files').disabled=busy||!!dragging;$('return-results').hidden=true;if(plan)$('preview').disabled=busy||!!dragging||!api.summary(plan).canProceed;options.busy?.(busy||!!dragging)}
 }
 function clearReview(preserveLayoutHistory=false){resetFrameMeter();if(!preserveLayoutHistory){layoutHistory=[];failureLog=null;$('layout-log').hidden=true;}nameObserver?.disconnect();reviewView=null;plan=null;originalPlan=null;manualLabels.clear();report=null;reviewImages=[];reviewReferences={};confirmedOpen=true;confirmedLimit=80;confirmedQuery='';$('review').hidden=true;$('rows').replaceChildren();$('output').hidden=true;if(product&&stage==='review')setStage('images')}
 function releaseFrames(){resetFrameMeter();for(const f of frames)URL.revokeObjectURL(f.url);frames=[];selected=-1;drag=-1;read=null}
@@ -75,7 +75,7 @@ function drawFrames(animated=false){
  $('frame-hint').textContent='';controls()
 }
 function centerFrame(f){const card=cards.get(f);if(!card)return;const a=list.getBoundingClientRect(),b=card.getBoundingClientRect();list.scrollTo({left:list.scrollLeft+b.left+b.width/2-a.left-a.width/2,behavior:reduced()?'instant':'smooth'})}
-function beginDrag(e,f){if(busy||dragging||e.button!==0)return;e.preventDefault();clearReview();const card=cards.get(f);card.getAnimations().forEach(a=>a.cancel());dragging={f,id:e.pointerId,x:e.clientX,origin:e.clientX-card.getBoundingClientRect().left};list.classList.add('dragging');card.classList.add('held');list.setPointerCapture(e.pointerId);controls();dragTick()}
+function beginDrag(e,f){if(busy||dragging||e.button!==0)return;e.preventDefault();const card=cards.get(f);card.getAnimations().forEach(a=>a.cancel());dragging={f,id:e.pointerId,x:e.clientX,startX:e.clientX,startY:e.clientY,origin:e.clientX-card.getBoundingClientRect().left,order:frames.slice(),activated:false};list.setPointerCapture(e.pointerId);controls()}
 function dragTick(){
  if(!dragging)return;const d=dragging,a=list.getBoundingClientRect();const edge=30,dx=d.x<a.left+edge?-Math.min(12,(a.left+edge-d.x)/3):d.x>a.right-edge?Math.min(12,(d.x-a.right+edge)/3):0;if(dx)list.scrollLeft+=dx;
  const i=frames.indexOf(d.f),card=cards.get(d.f);card.style.transform='';let to=i;
@@ -85,8 +85,8 @@ function dragTick(){
  card.style.transform='translateX('+(d.x-d.origin-card.getBoundingClientRect().left)+'px) scale(1.025)';
  dragRAF=requestAnimationFrame(dragTick)
 }
-function finishDrag(e){if(!dragging||e.pointerId!==dragging.id)return;const f=dragging.f,card=cards.get(f),x=card.getBoundingClientRect().left;cancelAnimationFrame(dragRAF);dragging=null;card.style.transform='';card.classList.remove('held');list.classList.remove('dragging');if(list.hasPointerCapture(e.pointerId))list.releasePointerCapture(e.pointerId);if(!reduced())card.animate([{transform:'translateX('+(x-card.getBoundingClientRect().left)+'px)'},{transform:'translateX(0)'}],{duration:180,easing:'ease-out'});controls()}
-list.addEventListener('pointermove',e=>{if(dragging&&e.pointerId===dragging.id){e.preventDefault();dragging.x=e.clientX}},{passive:false});for(const event of ['pointerup','pointercancel','lostpointercapture'])list.addEventListener(event,finishDrag);
+function finishDrag(e){if(!dragging||e.pointerId!==dragging.id)return;const d=dragging,f=d.f,card=cards.get(f),x=card.getBoundingClientRect().left;cancelAnimationFrame(dragRAF);dragging=null;card.style.transform='';card.classList.remove('held');list.classList.remove('dragging');if(list.hasPointerCapture(e.pointerId))list.releasePointerCapture(e.pointerId);const changed=d.activated&&frames.some((v,i)=>v!==d.order[i]);if(changed&&e.type!=='pointerup'){frames=d.order;syncRead();drawFrames(true)}else if(changed){clearReview();endProgress()}if(d.activated&&!reduced())card.animate([{transform:'translateX('+(x-card.getBoundingClientRect().left)+'px)'},{transform:'translateX(0)'}],{duration:180,easing:'ease-out'});controls()}
+list.addEventListener('pointermove',e=>{if(dragging&&e.pointerId===dragging.id){e.preventDefault();const d=dragging;d.x=e.clientX;if(!d.activated&&Math.abs(e.clientX-d.startX)>=8){d.activated=true;list.classList.add('dragging');cards.get(d.f).classList.add('held');dragTick()}}},{passive:false});for(const event of ['pointerup','pointercancel','lostpointercapture'])list.addEventListener(event,finishDrag);
 const contextMenu=e=>{if(!e.target.closest('input,textarea'))e.preventDefault()};surface.addEventListener('contextmenu',contextMenu);
 function paintRing(card,p){
  const path=card.querySelector('.ring-value'),last=Number(card.dataset.ringProgress??-1);
@@ -288,7 +288,7 @@ function openCorrection(x){
 }
 function updateBranchCount(node,n,slot){
  const existing=options.ownedCount?.(n)||0,selected=plan.slots.filter(v=>v.slot!==slot&&v.confirmed&&!v.excluded&&v.target===n).length;
- node.replaceChildren(el('span','登録済 '+existing+'体'),el('span','今回 '+selected+'体'));
+ node.replaceChildren(el('span','登録済 '+existing+'体'),el('span','今回検出 '+selected+'体'));
 }
 function branchCount(n,slot){
  const node=el('small');node.className='branch-count';node.dataset.target=String(n);updateBranchCount(node,n,slot);return node
@@ -308,7 +308,7 @@ function compareCard(x){
  return section
 }
 function confirmedCard(x){
- if(product){const card=el('button');card.type='button';card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.setAttribute('aria-label',name(x.target)+' No. '+x.target+' 登録先を確認・修正');card.append(sourceThumbnail(x.slot),nameNode(name(x.target)));const no=el('small','No. '+x.target);no.className='dex';card.append(no);if(x.manualTarget){const label=el('small','手動確認');label.className='manual-mark';card.append(label)}card.onclick=()=>openCorrection(x);return card}
+ if(product){const card=el('button');card.type='button';card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.setAttribute('aria-label',name(x.target)+' No. '+x.target+' 登録先を確認・修正');card.append(sourceThumbnail(x.slot));if(x.target!==x.sourceDexNo){const from=el('small',name(x.sourceDexNo));from.className='registration-name';const label=el('small','登録先');label.className='target-label';card.append(from,label);if(validReference(x.target)){const thumb=referenceThumbnail(x.target);thumb.classList.add('target-thumb');card.append(thumb)}}card.append(nameNode(name(x.target)));const no=el('small','No. '+x.target);no.className='dex';card.append(no);if(x.manualTarget){const label=el('small','手動確認');label.className='manual-mark';card.append(label)}card.onclick=()=>openCorrection(x);return card}
  const card=el('div');card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.append(sourceThumbnail(x.slot),x.manualTarget?nameNode(name(x.target)):identity(x.sourceDexNo));if(x.manualTarget){const no=el('small','No. '+x.target+' / 手動確認');no.className='dex';card.append(no)}if(x.boundedAcceptance&&!importHost){card.append(referenceThumbnail(x.sourceDexNo),el('small','条件付き救済'))}if(!x.manualTarget&&x.target!==x.sourceDexNo){const label=el('small','登録先：'+name(x.target));label.className='dex registration-name';card.append(label)}if(importSearch)card.append(correctionButton(x));return card
 }
 // Models from Review.change are immutable: unchanged slots retain identity.

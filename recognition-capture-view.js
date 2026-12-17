@@ -44,12 +44,25 @@ function create(host,options){
  .capture-body .manual-picker[open],.capture-body #zoom-dialog[open]{animation:nvCaptureEnter .16s ease-out both}
  @keyframes nvCaptureEnter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
  @media(prefers-reduced-motion:reduce){.capture-body button{transition:none;transform:none}.capture-body .manual-picker[open],.capture-body #zoom-dialog[open]{animation:none}}
+ #frames{margin-inline:-14px;padding-inline:2px;gap:6px}
+ .frame{flex-basis:calc((100% - 40px)/3)}
+ #add-files{background:#44355e;border-color:#b79be9;color:#f1e7ff;font-weight:700}
+ #clear-files,.frame .frame-remove{background:#60303d;border-color:#cf8495;color:#ffe5eb}
+ .frame .frame-remove{border-radius:50%;padding:0}
+ .frame .drag-handle{background:#34475a;border-color:#7896b3;color:#e0edff}
+ #run{background:#7558ad;border-color:#c5a5ff}
+ #preview{background:#28594e;border-color:#81c9b0;color:#e0fff1}
+ .target-label{font-size:10px;color:#cbb1f4}
+ .confirmed-card .target-thumb{width:36px;height:36px;border-radius:5px}
+ .capture-body{overscroll-behavior-y:contain;touch-action:pan-y}
+ #frames{touch-action:pan-x}.frame .drag-handle{touch-action:none}
+ @media(max-width:360px){#frames{margin-inline:-8px}}
 </style><div class="capture-body">
  <div class="capture-scroll" id="capture-scroll">
  <section id="capture-input"><h2>BOXのスクショ</h2><p class="muted">ガチャ限・属性順・No.降順 / 横一列以上重ねて撮影</p>
  <input id="files" type="file" accept="image/png,image/jpeg,image/webp" multiple aria-label="スクリーンショット" tabindex="-1"><div class="file-actions"><button id="add-files" type="button" disabled>＋ スクショを追加</button><button id="clear-files" type="button" hidden>すべて削除</button></div><div id="frames"></div><p id="frame-hint" hidden></p><p id="count-status" aria-live="polite"></p><div id="count-wrap" hidden><canvas id="count-image" width="317" height="37" aria-label="スクショの個体数表示"></canvas><label>総個体数 <input id="count" type="number" min="1" max="2000" step="1" inputmode="numeric" aria-label="総個体数" placeholder="例：65"></label></div>
  <p id="progress" role="status" aria-live="polite"></p><div id="progress-panel" hidden><div class="progress-meta"><span id="progress-percent">計測中</span><span id="elapsed"></span></div><div id="progress-track" class="indeterminate"><div id="progress-fill"></div></div><div id="eta" class="progress-meta">残り時間を計算中</div></div><p id="foreground-note">認識中は画面を開いたままにしてください。</p><div id="input-actions" class="actions"><button id="run" class="primary" disabled>認識開始</button><button id="cancel" disabled>中止</button><button id="return-results" hidden>認識結果へ</button></div></section>
- <section id="review" hidden><h2>認識結果</h2><p id="review-message" aria-live="polite"></p><div class="stats-grid"><div><small>読み取り</small><strong id="stat-total">0</strong></div><div><small>確定</small><strong id="stat-ready">0</strong></div><div><small>要確認</small><strong id="stat-pending">0</strong></div></div><p id="stats" aria-live="polite"></p><div id="review-actions" class="actions" hidden><button id="back-to-images">画像選択へ</button><button id="preview" class="primary" disabled>登録内容を確認</button></div><div id="rows"></div><pre id="output" hidden></pre></section></div>
+ <section id="review" hidden><h2>認識結果</h2><p id="review-message" aria-live="polite"></p><div class="stats-grid"><div><small>読み取り</small><strong id="stat-total">0</strong></div><div><small>確定</small><strong id="stat-ready">0</strong></div><div><small>要確認</small><strong id="stat-pending">0</strong></div></div><p id="stats" aria-live="polite"></p><div id="review-actions" class="actions" hidden><button id="back-to-images" hidden>画像選択へ</button><button id="preview" class="primary" disabled>登録内容を確認</button></div><div id="rows"></div><pre id="output" hidden></pre></section></div>
  <div class="capture-footer"><p id="error" role="alert"></p><button id="layout-log" type="button" hidden>診断情報を保存</button></div>
  <dialog id="zoom-dialog"><img id="zoom-image" alt="スクリーンショット拡大"><button id="zoom-close">閉じる</button></dialog><div hidden><button id="export"></button><small id="ncc-experiment"></small><small id="final-experiment"></small><small id="initial-experiment"></small><small id="coarse-experiment"></small><small id="bounded-experiment"></small></div>
  </div>`;
