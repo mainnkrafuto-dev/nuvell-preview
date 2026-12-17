@@ -24,57 +24,56 @@ function url(base,name){
  if(typeof name!=='string'||!/^[a-zA-Z0-9_.-]+$/.test(name)||name==='.'||name==='..')throw Error('invalid asset path');
  return new URL(name,base);
 }
-// Persistent cache contains only immutable public reference bytes. The live
-// release pointer is always fetched separately. Hash + byte length are
-// verified on every hit; never trust CacheStorage as a catalog authority.
-const cacheName='nuvell-preview-recognition-public-v1',diskBudget=256*1024*1024,diskLimit=512;
-let diskPromise=null,ledgerPromise=null,writeTail=Promise.resolve();
+// Separate, disposable public-asset database. IndexedDB is supported in
+// dedicated WebKit workers where CacheStorage persistence may be unavailable.
+// No ownership data, settings, screenshots or scores enter this database.
+const dbName='nuvell-preview-recognition-public-v2',diskBudget=256*1024*1024,diskLimit=512;
+let diskPromise=null;
 function disk(){
- if(!diskPromise)diskPromise=Promise.resolve().then(()=>root.caches.open(cacheName)).catch(()=>null);
+ if(!diskPromise)diskPromise=new Promise(resolve=>{
+  let settled=false;const finish=db=>{if(settled){db?.close();return}settled=true;clearTimeout(timer);resolve(db)};
+  const timer=setTimeout(()=>finish(null),3000);
+  try{
+   const q=root.indexedDB.open(dbName,1);
+   q.onupgradeneeded=()=>{q.result.createObjectStore('bytes');q.result.createObjectStore('meta',{keyPath:'hash'})};
+   q.onsuccess=()=>{const db=q.result;db.onversionchange=()=>{db.close();diskPromise=null};finish(db)};
+   q.onerror=q.onblocked=()=>finish(null);
+  }catch(e){finish(null)}
+ });
  return diskPromise;
 }
-const diskKey=info=>new URL('/nuvell-preview/__recognition_public_cache__/'+info.sha256,location.origin).href;
-async function ledger(cache){
- if(!ledgerPromise)ledgerPromise=(async()=>{
-  const entries=new Map();let bytes=0;
-  for(const request of await cache.keys()){
-   const response=await cache.match(request),n=Number(response?.headers.get('content-length'));
-   if(!Number.isSafeInteger(n)||n<1||n>64*1024*1024){await cache.delete(request);continue}
-   entries.set(request.url,n);bytes+=n;
-  }
-  return {entries,bytes};
- })().catch(()=>null);
- return ledgerPromise;
-}
+function request(q){return new Promise((resolve,reject)=>{q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error)})}
+function completed(tx){return new Promise((resolve,reject)=>{tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error||Error('asset cache transaction failed'))})}
 async function cached(info,metrics){
  try{
-  const cache=await disk();if(!cache)return null;
-  const key=diskKey(info),response=await cache.match(key);if(!response)return null;
-  const bytes=new Uint8Array(await response.arrayBuffer());
-  if(bytes.length===info.bytes&&await digest(bytes)===info.sha256){if(metrics){metrics.persistentHits++;metrics.persistentHitBytes+=bytes.length}return bytes}
+  const db=await disk();if(!db)return null;
+  const bytes=await request(db.transaction('bytes').objectStore('bytes').get(info.sha256));
+  if(bytes===undefined)return null;
+  if(bytes instanceof Uint8Array&&bytes.length===info.bytes&&await digest(bytes)===info.sha256){if(metrics){metrics.persistentHits++;metrics.persistentHitBytes+=bytes.length}return bytes}
   if(metrics)metrics.persistentCorrupt++;
-  await cache.delete(key);
+  const tx=db.transaction(['bytes','meta'],'readwrite'),done=completed(tx);tx.objectStore('bytes').delete(info.sha256);tx.objectStore('meta').delete(info.sha256);await done;
  }catch(e){if(metrics)metrics.persistentFailures++}
  return null;
 }
 async function store(info,bytes,metrics){
- // Serialize writes in this worker, evict FIFO by encoded payload size.
- // The browser may also evict/deny storage; verified network reads remain
- // authoritative. No request for persistent-storage permission.
- const task=writeTail.then(async()=>{
-  const cache=await disk();if(!cache)return;
-  const l=await ledger(cache);if(!l)return;
-  const key=diskKey(info),old=l.entries.get(key)||0;
-  if(old){l.entries.delete(key);l.bytes-=old}
-  while(l.entries.size&&(l.bytes+bytes.length>diskBudget||l.entries.size>=diskLimit)){
-   const [k,n]=l.entries.entries().next().value;await cache.delete(k);l.entries.delete(k);l.bytes-=n;
-  }
-  await cache.put(key,new Response(bytes,{headers:{'content-length':String(bytes.length),'content-type':'application/octet-stream'}}));
-  l.entries.set(key,bytes.length);l.bytes+=bytes.length;
-  if(metrics)metrics.persistentWrites++;
- });
- writeTail=task.catch(()=>{if(metrics)metrics.persistentFailures++});
- await writeTail;
+ try{
+  const db=await disk();if(!db)return;
+  const tx=db.transaction(['bytes','meta'],'readwrite'),done=completed(tx),meta=tx.objectStore('meta'),payload=tx.objectStore('bytes');
+  // All eviction/accounting and writes occur in one serialized transaction,
+  // including across tabs. Read metadata only, never load every asset body.
+  const q=meta.getAll();
+  q.onsuccess=()=>{
+   try{
+    const entries=q.result.filter(x=>x.hash!==info.sha256).sort((a,b)=>a.time-b.time||a.hash.localeCompare(b.hash));
+    let total=entries.reduce((n,x)=>n+x.size,0);
+    while(entries.length&&(total+bytes.length>diskBudget||entries.length>=diskLimit)){
+     const x=entries.shift();total-=x.size;meta.delete(x.hash);payload.delete(x.hash);
+    }
+    payload.put(bytes,info.sha256);meta.put({hash:info.sha256,size:bytes.length,time:Date.now()});
+   }catch(e){tx.abort()}
+  };
+  await done;if(metrics)metrics.persistentWrites++;
+ }catch(e){if(metrics)metrics.persistentFailures++}
 }
 async function verified(base,info,metrics=null){
  if(!permitted(base)||!info||!Number.isSafeInteger(info.bytes)||info.bytes<1||info.bytes>64*1024*1024||!/^[0-9a-f]{64}$/.test(info.sha256))throw Error('invalid asset descriptor');
