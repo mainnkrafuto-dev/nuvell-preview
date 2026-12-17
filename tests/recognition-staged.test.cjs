@@ -96,6 +96,25 @@ async function run(spec){
   }finally{NuvellRecognitionPrecision.score=originalScore}
   console.log('Boundary shadow: full cross-attribute verify, strict anchors, weak/margin rejection, unchanged registration passed');
  }
+ // Two adjacent held candidates share frozen external anchors.
+ {
+  const qs=[crop('火'),crop('火'),crop('水'),crop('水')];[40,20,140,130].forEach((n,i)=>target.set(qs[i],n));
+  const args={crops:qs,revision:'r',loadGroup,cv:{}};
+  const old=NuvellRecognitionPrecision.score;
+  try{
+   for(const [rival,expected] of [[.25,true],[.65,false]]){
+    NuvellRecognitionPrecision.score=(cv,q,ref,mode)=>qs.slice(1,3).includes(q)?ref.dexNo===target.get(q)?(mode==='tile'?.82:.79):q===qs[2]&&ref.dexNo===20&&mode==='verify'?rival:.25:old(cv,q,ref,mode);
+    const baseline=await NuvellRecognitionStaged.runRGB(args),report=await NuvellRecognitionStaged.runRGB({...args,boundaryAudit:true});
+    const evidence=[1,2].map(i=>report.attributePlan.slots[i].boundaryEvidence.boundedShadow);
+    assert.ok(evidence.every(e=>e.runLength===2&&e.verified===e.compared&&e.runWouldPass===expected&&e.wouldPass===expected));
+    assert.equal(report.stagedStats.boundaryShadow.runAudit.length,1);
+    assert.deepEqual(report.registrationReview,baseline.registrationReview);
+    assert.deepEqual(report.results.map(r=>r.stage1),baseline.results.map(r=>r.stage1));
+    assert.ok(report.results.slice(1,3).every(r=>!r.passesExperimentalDoubleCheck));
+   }
+  }finally{NuvellRecognitionPrecision.score=old}
+  console.log('Boundary run shadow: complete competing pools, atomic rejection and unchanged registration passed');
+ }
  const d=await run([['水',140],['火',20]]);assert.equal(d.fast.recognitionStrategy,'exhaustive_fallback');assert.equal(d.fast.stagedStats.fallback,'badge_order_conflict');
  // A background correction is allowed only for the same original weak
  // candidate, with all competitors retained and both score gates satisfied.

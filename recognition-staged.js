@@ -158,7 +158,7 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
    onProgress({phase:'boundary-range',element,slot:i,frameScope,done:++boundaryDone,total:boundaryTotal,overall:.42+.08*boundaryDone/Math.max(1,boundaryTotal)});
   }
  }
- const eligible=new Map(),strictEligible=new Set(),shadow=new Map(),shadowRisk=new Set();
+ const eligible=new Map(),strictEligible=new Set(),shadow=new Map(),shadowRisk=new Set(),runShadow=new Map(),runGroups=new Map();
  for(const [i,j] of jobs){
   const all=rank(j.all.values()),within=all.filter(r=>j.domain.has(r.dexNo)),candidate=within[0]??null;
   const d={bounds:j.bounds,rangeSize:j.domain.size,compared:all.length,candidate,rangeMargin:within.length>1?candidate.score-within[1].score:null,globalMargin:all.length>1?all[0].score-all[1].score:null,outsideTop:all.find(r=>!j.domain.has(r.dexNo))??null,passed:false,reason:'boundary_image_ambiguous'};
@@ -168,9 +168,19 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
   // Require consecutive trusted anchors of neighboring attributes and retain
   // the full union of both ranges, top-30 competitors and known risk rivals.
   const [l,r]=neighbors[i];
-  if(boundaryAudit&&l?.slot===i-1&&r?.slot===i+1&&order.indexOf(r.element)-order.indexOf(l.element)===1&&j.possible.length===2&&candidate&&all[0].dexNo===candidate.dexNo&&inside(candidate,j.bounds)&&candidate.score>=.75&&d.globalMargin>=.30&&(j.domain.size===1||d.rangeMargin>=.30)&&!badge[i].badgeConflict&&(!badge[i].badge||badge[i].badge===candidate.element)){
-   shadow.set(i,{left:l.slot,right:r.slot,candidate,compared:all.length,firstMargin:d.globalMargin});eligible.set(i,j)
+  if(boundaryAudit&&l&&r&&r.slot-l.slot>=2&&r.slot-l.slot<=5&&order.indexOf(r.element)-order.indexOf(l.element)===1&&j.possible.length===2&&candidate&&all[0].dexNo===candidate.dexNo&&inside(candidate,j.bounds)&&candidate.score>=.75&&d.globalMargin>=.30&&(j.domain.size===1||d.rangeMargin>=.30)&&!badge[i].badgeConflict&&(!badge[i].badge||badge[i].badge===candidate.element)){
+   const item={left:l.slot,right:r.slot,candidate,compared:all.length,firstMargin:d.globalMargin};
+   if(r.slot-l.slot===2){shadow.set(i,item);eligible.set(i,j)}
+   else if(badge[i].badge===candidate.element){runShadow.set(i,item)}
   }
+ }
+ // A contiguous run must qualify in its entirety before any additional verify work.
+ for(const [i,a] of runShadow){
+  if(i!==a.left+1)continue;
+  const indices=Array.from({length:a.right-a.left-1},(_,k)=>a.left+k+1);
+  if(!indices.every(n=>{const v=runShadow.get(n);return v&&v.left===a.left&&v.right===a.right&&jobs.has(n)})||indices.some((n,k)=>k&&cmp(key(runShadow.get(indices[k-1]).candidate),key(runShadow.get(n).candidate))>0))continue;
+  runGroups.set(a.left,indices);
+  for(const n of indices){shadow.set(n,runShadow.get(n));eligible.set(n,jobs.get(n))}
  }
  const verifyTotal=[...eligible.values()].reduce((s,j)=>s+new Set([...j.all.values()].map(r=>r.element)).size,0);let verifyDone=0;
  for(const element of order){
@@ -234,9 +244,19 @@ async function runRGB({crops,observations,revision,loadGroup,cv,onProgress=()=>{
    const d=slots[i].boundaryEvidence.boundedShadow,[l,r]=neighbors[i];
    d.anchorsVerified=strict(report.results[l.slot],l)&&strict(report.results[r.slot],r);
    d.wouldPass=d.imageEligible&&d.anchorsVerified&&!slots[i].boundaryEvidence.passed&&report.results[i].reasons?.length===1&&report.results[i].reasons[0]==='attribute_ambiguous';
-   considered++;eligible+=Number(d.wouldPass);
+   considered++;
   }
-  stats.boundaryShadow={considered,eligible,auditOnly:true};
+  // Every member independently wins both image comparisons and the entire
+  // run remains between the same two original strict anchors. No chaining.
+  const runAudit=[];
+  for(const [left,indices] of runGroups){
+   const evidence=indices.map(i=>slots[i].boundaryEvidence.boundedShadow);
+   const pass=evidence.every(d=>d.wouldPass)&&evidence.every((d,k)=>!k||cmp(key(evidence[k-1].secondImageTop),key(d.secondImageTop))<=0);
+   for(const d of evidence){d.runLength=indices.length;d.runWouldPass=pass;d.wouldPass=pass}
+   runAudit.push({left,right:left+indices.length+1,length:indices.length,wouldPass:pass});
+  }
+  eligible=[...shadow.keys()].filter(i=>slots[i].boundaryEvidence.boundedShadow.wouldPass).length;
+  stats.boundaryShadow={considered,eligible,auditOnly:true,runAudit};
  }
  return {...report,recognitionStrategy:'attribute_first_experimental',stagedStats:stats,retainedEvidenceStats:retained.stats};
 }
