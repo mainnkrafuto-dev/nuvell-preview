@@ -47,6 +47,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check JavaScript syntax before browser setup
+        run: |
+          for f in *.js tests/*.cjs; do node --check "$f"; done
       - run: |
           node tests/character-master.test.cjs
           node tests/character-details.test.cjs

@@ -39,6 +39,11 @@ function create(host,options){
  .manual-choice[aria-pressed=true]{border-color:#c5a5ff;background:#44355e}
  #stats{font-weight:650;font-size:14px}#review .stats-grid{display:none}
  @media(max-width:360px){.capture-body{padding-inline:10px}.choice{grid-template-columns:minmax(0,1fr)}.choice .identity{grid-column:1/-1}}
+ .capture-body button{transition:background-color .15s,border-color .15s,opacity .15s,transform .12s}
+ .capture-body button:active:not(:disabled):not(.frame-pick):not(.drag-handle){transform:scale(.98)}
+ .capture-body .manual-picker[open],.capture-body #zoom-dialog[open]{animation:nvCaptureEnter .16s ease-out both}
+ @keyframes nvCaptureEnter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+ @media(prefers-reduced-motion:reduce){.capture-body button{transition:none;transform:none}.capture-body .manual-picker[open],.capture-body #zoom-dialog[open]{animation:none}}
 </style><div class="capture-body">
  <div class="capture-scroll" id="capture-scroll">
  <section id="capture-input"><h2>BOXのスクショ</h2><p class="muted">ガチャ限・属性順・No.降順 / 横一列以上重ねて撮影</p>
