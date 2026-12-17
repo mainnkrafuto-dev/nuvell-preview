@@ -38,5 +38,36 @@ function boundedAcceptance(report,rows,risky,register){
  const counts={},mappingCounts={};for(const s of slots){counts[s.decision]=(counts[s.decision]??0)+1;mappingCounts[s.mappingDecision]=(mappingCounts[s.mappingDecision]??0)+1}
  return {...report,results,groups,registrationReview:{...report.registrationReview,slots,counts,mappingCounts},boundedAcceptance:audit};
 }
-root.NuvellRecognitionBounded=Object.freeze({apply:boundedAcceptance});
+function applyBoundary(report,rows,risky,register){
+ const order=['火','水','木','光','闇'],key=c=>[order.indexOf(c.element),-c.dexNo],cmp=(a,b)=>a[0]-b[0]||a[1]-b[1],valid=c=>c&&order.includes(c.element)&&Number.isSafeInteger(c.dexNo)&&c.dexNo>0,same=(a,b)=>valid(a)&&valid(b)&&a.dexNo===b.dexNo&&a.element===b.element;
+ const ge=(n,min)=>Number.isFinite(n)&&n>=min;
+ const strict=r=>r?.passesExperimentalDoubleCheck===true&&r.stage1?.strictPass===true&&r.reasons?.length===0&&r.headTail?.head===true&&r.headTail?.tail===true&&same(r.proposal,r.stage1.candidate)&&ge(r.stage1.candidate.precise,.85)&&!r.boundedAcceptance;
+ const old=report.boundedAcceptance,original=report.results,mapping=report.registrationReview?.slots;
+ if(report.autoRegister!==false||report.expectedElement!=='mixed'||old?.policy!=='bounded-v1'||!Array.isArray(original)||!Array.isArray(mapping)||mapping.length!==original.length||original.some((r,i)=>r.slot!==i||mapping[i]?.slot!==i))throw Error('invalid boundary acceptance report');
+ const boundary={considered:0,promoted:0,slots:[],blocked:{},autoRegister:false},audit={...old,slots:old.slots.slice(),boundary};
+ const block=reason=>{boundary.blocked[reason]=(boundary.blocked[reason]??0)+1};
+ const candidates=original.filter(r=>r.reasons?.length===1&&r.reasons[0]==='attribute_ambiguous');
+ boundary.considered=candidates.length;
+ let prev=null,consistent=report.attributePlan?.consistent===true;
+ for(const r of original){const c=r.stage1?.candidate;if(!c)continue;if(!valid(c)||prev&&cmp(key(prev),key(c))>0)consistent=false;prev=c}
+ if(!consistent||report.stagedStats?.fallback||report.stagedStats?.boundaryShadow?.auditOnly!==true){for(const r of candidates)block('global_order_or_audit');return {...report,boundedAcceptance:audit}}
+ const results=original.slice(),slots=mapping.slice();
+ for(const r of candidates){
+  const i=r.slot,a=r.attributeEvidence,d=a?.boundaryEvidence,b=d?.boundedShadow,c=r.stage1?.candidate,l=original[i-1],h=original[i+1];
+  if(!b||b.wouldPass!==true||b.auditOnly!==true||b.anchorsVerified!==true||b.imageEligible!==true||b.knownRisk!==false||b.passed!==false||d.passed!==false||r.passesExperimentalDoubleCheck!==false||r.stage1?.tentativeSource!==true||r.stage1.strictPass!==false||r.proposal!==null){block('missing_shadow_evidence');continue}
+  if(!same(c,b.candidate)||!same(c,d.candidate)||!same(c,b.secondImageTop)||c.precise!==d.candidate.score||b.candidate.score!==d.candidate.score||b.firstMargin!==d.globalMargin||!ge(c.precise,.75)||!ge(b.secondImageTop.score,.70)||!ge(b.secondMargin,.30)||!ge(d.globalMargin,.30)||!(d.rangeSize===1||ge(d.rangeMargin,.30))||!Number.isSafeInteger(d.rangeSize)||d.rangeSize<1||!Number.isSafeInteger(d.compared)||d.compared<Math.max(2,d.rangeSize)||b.compared!==d.compared||b.verified!==d.compared){block('image_evidence');continue}
+  if(!strict(l)||!strict(h)||b.left!==i-1||b.right!==i+1||order.indexOf(h.proposal.element)-order.indexOf(l.proposal.element)!==1||JSON.stringify(a.possible)!==JSON.stringify([l.proposal.element,h.proposal.element])||JSON.stringify(d.bounds)!==JSON.stringify([key(l.proposal),key(h.proposal)])||JSON.stringify(a.originalDexBounds)!==JSON.stringify(d.bounds)||cmp(key(l.proposal),key(c))>0||cmp(key(c),key(h.proposal))>0){block('order_or_anchor');continue}
+  if(a.evidence?.badgeConflict!==false||(a.evidence.badge&&a.evidence.badge!==c.element)||risky.has(c.dexNo)){block('attribute_or_risk');continue}
+  const row=rows.get(c.dexNo);
+  if(row?.element!==c.element||row.acquisition!=='gacha'||mapping[i].sourceDexNo!==c.dexNo||mapping[i].decision!=='recognition_review'){block('catalog');continue}
+  const accepted={...r,proposal:c,imageTop:c,secondImageTop:{...c,precise:b.secondImageTop.score},secondMargin:b.secondMargin,bounds:d.bounds,rangeSize:d.rangeSize,compared:d.compared,stage1:{...r.stage1,tentativeSource:false},headTail:{head:true,tail:true,mode:'boundary_strict_anchor_order',previousDexNo:l.proposal.dexNo,nextDexNo:h.proposal.dexNo},passesExperimentalDoubleCheck:true,reasons:[],boundedAcceptance:{policy:old.policy,kind:'boundary',originalReasons:r.reasons.slice(),originalHeadTail:r.headTail,anchorSlots:[i-1,i+1],autoRegister:false}};
+  const m=register([accepted],rows).slots[0];
+  if(!['registration_preview','mapping_review'].includes(m.decision)||m.mappingReasons?.length||m.mappingDecision==='choose_target'){block('mapping');continue}
+  results[i]=accepted;slots[i]=m;boundary.promoted++;boundary.slots.push(i);audit.promoted++;audit.slots.push(i);
+ }
+ const counts={},mappingCounts={};for(const s of slots){counts[s.decision]=(counts[s.decision]??0)+1;mappingCounts[s.mappingDecision]=(mappingCounts[s.mappingDecision]??0)+1}
+ audit.slots.sort((a,b)=>a-b);
+ return {...report,results,registrationReview:{...report.registrationReview,slots,counts,mappingCounts},boundedAcceptance:audit};
+}
+root.NuvellRecognitionBounded=Object.freeze({apply:boundedAcceptance,applyBoundary});
 })(globalThis);

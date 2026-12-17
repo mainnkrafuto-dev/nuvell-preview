@@ -117,7 +117,7 @@ self.onmessage=async({data:m})=>{
    const strategy=m.strategy??'attribute-first';
    if(!['attribute-first','exhaustive'].includes(strategy))throw Error('invalid mixed recognition strategy');
    const engine=strategy==='exhaustive'?NuvellRecognitionMixed:NuvellRecognitionStaged;
-   let labels=null,metadata=null;const risky=new Set(),acceptPolicy=m.acceptPolicy??'strict';if(!['strict','bounded'].includes(acceptPolicy))throw Error('invalid acceptance policy');
+   let labels=null,metadata=null;const risky=new Set(),acceptPolicy=m.acceptPolicy??'strict';if(!['strict','bounded','bounded-boundary'].includes(acceptPolicy))throw Error('invalid acceptance policy');
    let meter=null;
    function sendProgress(p){
     const {frameScope,framePass,frameStep,...event}=p;
@@ -134,12 +134,12 @@ self.onmessage=async({data:m})=>{
    }
    const finalPolicy=m.finalPolicy??'full';if(!['full','selective'].includes(finalPolicy))throw Error('invalid final policy');
    const initialPolicy=m.initialPolicy??'full';if(!['full','adaptive'].includes(initialPolicy)||initialPolicy==='adaptive'&&finalPolicy!=='selective')throw Error('invalid initial policy');
-   let report=await engine.runRGB({crops,observations,revision:m.revision,cv,finalPolicy,initialPolicy,boundaryAudit:acceptPolicy==='bounded',
+   let report=await engine.runRGB({crops,observations,revision:m.revision,cv,finalPolicy,initialPolicy,boundaryAudit:acceptPolicy!=='strict',
     loadGroup:async element=>{const g=await assetSession.load(element);for(const [n,others] of Object.entries(g.neighbors??{})){risky.add(Number(n));for(const id of others)risky.add(id)}if(!labels){metadata=new Map(g.rows.map(r=>[r.dexNo,r]));labels=new Map(g.rows.map(r=>[r.dexNo,{name:r.name,formation:r.formation,element:r.element}]))}return g},
     onProgress:sendProgress});
    const acceptanceStart=performance.now();
-   if(acceptPolicy==='bounded'){importScripts('recognition-bounded.js?v=engine-metrics-28');report=NuvellRecognitionBounded.apply(report,metadata,risky,NuvellRecognitionOrdered.registration)}
-   const acceptanceMs=performance.now()-acceptanceStart;
+   if(acceptPolicy!=='strict'){importScripts('recognition-bounded.js?v=engine-metrics-31');report=NuvellRecognitionBounded.apply(report,metadata,risky,NuvellRecognitionOrdered.registration)}
+   let acceptanceMs=performance.now()-acceptanceStart;
    // Preserve a visually comparable tentative candidate for unresolved attribute
    // slots. Keep the original fail-closed reasons and never grant a pass.
    if(metadata)for(const r of report.results){
@@ -154,6 +154,7 @@ self.onmessage=async({data:m})=>{
     const item=NuvellRecognitionOrdered.registration([r],metadata).slots[0];report.registrationReview.slots[r.slot]=item;
    }
    if(metadata){const counts={},mappingCounts={};for(const s of report.registrationReview.slots){counts[s.decision]=(counts[s.decision]||0)+1;mappingCounts[s.mappingDecision]=(mappingCounts[s.mappingDecision]||0)+1}report.registrationReview.counts=counts;report.registrationReview.mappingCounts=mappingCounts}
+   if(acceptPolicy==='bounded-boundary'){const start=performance.now();report=NuvellRecognitionBounded.applyBoundary(report,metadata,risky,NuvellRecognitionOrdered.registration);acceptanceMs+=performance.now()-start}
    const recognitionMs=performance.now()-recognitionStart;NuvellRecognitionPrecision.endBatch();NuvellRecognitionCoarse.endBatch();
    // Return the selected source crops separately for local visual review.
    // They are never included in the JSON report or persisted.
