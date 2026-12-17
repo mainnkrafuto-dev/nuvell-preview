@@ -24,16 +24,69 @@ function url(base,name){
  if(typeof name!=='string'||!/^[a-zA-Z0-9_.-]+$/.test(name)||name==='.'||name==='..')throw Error('invalid asset path');
  return new URL(name,base);
 }
-async function verified(base,info){
+// Persistent cache contains only immutable public reference bytes. The live
+// release pointer is always fetched separately. Hash + byte length are
+// verified on every hit; never trust CacheStorage as a catalog authority.
+const cacheName='nuvell-preview-recognition-public-v1',diskBudget=256*1024*1024,diskLimit=512;
+let diskPromise=null,ledgerPromise=null,writeTail=Promise.resolve();
+function disk(){
+ if(!diskPromise)diskPromise=Promise.resolve().then(()=>root.caches.open(cacheName)).catch(()=>null);
+ return diskPromise;
+}
+const diskKey=info=>new URL('/nuvell-preview/__recognition_public_cache__/'+info.sha256,location.origin).href;
+async function ledger(cache){
+ if(!ledgerPromise)ledgerPromise=(async()=>{
+  const entries=new Map();let bytes=0;
+  for(const request of await cache.keys()){
+   const response=await cache.match(request),n=Number(response?.headers.get('content-length'));
+   if(!Number.isSafeInteger(n)||n<1||n>64*1024*1024){await cache.delete(request);continue}
+   entries.set(request.url,n);bytes+=n;
+  }
+  return {entries,bytes};
+ })().catch(()=>null);
+ return ledgerPromise;
+}
+async function cached(info,metrics){
+ try{
+  const cache=await disk();if(!cache)return null;
+  const key=diskKey(info),response=await cache.match(key);if(!response)return null;
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if(bytes.length===info.bytes&&await digest(bytes)===info.sha256){if(metrics){metrics.persistentHits++;metrics.persistentHitBytes+=bytes.length}return bytes}
+  if(metrics)metrics.persistentCorrupt++;
+  await cache.delete(key);
+ }catch(e){if(metrics)metrics.persistentFailures++}
+ return null;
+}
+async function store(info,bytes,metrics){
+ // Serialize writes in this worker, evict FIFO by encoded payload size.
+ // The browser may also evict/deny storage; verified network reads remain
+ // authoritative. No request for persistent-storage permission.
+ const task=writeTail.then(async()=>{
+  const cache=await disk();if(!cache)return;
+  const l=await ledger(cache);if(!l)return;
+  const key=diskKey(info),old=l.entries.get(key)||0;
+  if(old){l.entries.delete(key);l.bytes-=old}
+  while(l.entries.size&&(l.bytes+bytes.length>diskBudget||l.entries.size>=diskLimit)){
+   const [k,n]=l.entries.entries().next().value;await cache.delete(k);l.entries.delete(k);l.bytes-=n;
+  }
+  await cache.put(key,new Response(bytes,{headers:{'content-length':String(bytes.length),'content-type':'application/octet-stream'}}));
+  l.entries.set(key,bytes.length);l.bytes+=bytes.length;
+  if(metrics)metrics.persistentWrites++;
+ });
+ writeTail=task.catch(()=>{if(metrics)metrics.persistentFailures++});
+ await writeTail;
+}
+async function verified(base,info,metrics=null){
  if(!permitted(base)||!info||!Number.isSafeInteger(info.bytes)||info.bytes<1||info.bytes>64*1024*1024||!/^[0-9a-f]{64}$/.test(info.sha256))throw Error('invalid asset descriptor');
- const address=url(base,info.path);
+ const address=url(base,info.path),remote=remoteBase(base);
+ if(remote){const hit=await cached(info,metrics);if(hit)return hit;if(metrics)metrics.persistentMisses++}
  // Immutable commit URLs can reuse the browser's HTTP cache. Still validate
  // every response byte; a stale/corrupt cached body gets one reload.
  for(let attempt=0;attempt<(remoteBase(base)?2:1);attempt++){
   const response=await fetch(address,{...opts,...(remoteBase(base)?{cache:attempt?'reload':'force-cache'}:{})});
   if(!response.ok)throw Error('asset HTTP '+response.status);
   const bytes=new Uint8Array(await response.arrayBuffer());
-  if(bytes.length===info.bytes&&await digest(bytes)===info.sha256)return bytes;
+  if(bytes.length===info.bytes&&await digest(bytes)===info.sha256){if(remote)await store(info,bytes,metrics);return bytes}
   if(attempt||!remoteBase(base))throw Error(bytes.length!==info.bytes?'asset size mismatch':'asset checksum mismatch')
  }
  throw Error('asset checksum mismatch');
@@ -58,8 +111,8 @@ function decodeRGB(encoded,b){
 function session(base,revision,manifest){
  if(!permitted(base)||!revision)throw Error('invalid asset session');
  const small=new Map(),blocks=new Map(),groups=new Map(),budget=48*1024*1024,groupBudget=8*1024*1024,groupLimit=2;
- const stats={assetReads:0,assetBodyBytes:0,assetReadMs:0,smallHits:0,blockHits:0,blockMisses:0,blockEvictions:0,decodedBytes:0,peakDecodedBytes:0,decodeMs:0,groupLoads:0,groupLoadMs:0,groupBuilds:0,groupHits:0,groupEvictions:0,groupVectorBytes:0,peakGroupVectorBytes:0};
- const read=async info=>{const t=performance.now(),b=await verified(base,info);stats.assetReads++;stats.assetBodyBytes+=b.length;stats.assetReadMs+=performance.now()-t;return b};
+ const stats={assetReads:0,assetBodyBytes:0,assetReadMs:0,persistentHits:0,persistentHitBytes:0,persistentMisses:0,persistentWrites:0,persistentCorrupt:0,persistentFailures:0,smallHits:0,blockHits:0,blockMisses:0,blockEvictions:0,decodedBytes:0,peakDecodedBytes:0,decodeMs:0,groupLoads:0,groupLoadMs:0,groupBuilds:0,groupHits:0,groupEvictions:0,groupVectorBytes:0,peakGroupVectorBytes:0};
+ const read=async info=>{const t=performance.now(),b=await verified(base,info,stats);stats.assetReads++;stats.assetBodyBytes+=b.length;stats.assetReadMs+=performance.now()-t;return b};
  function smallAsset(info,asJSON=false){
   const k=info.path+':'+info.sha256+':'+asJSON;
   if(small.has(k)){stats.smallHits++;return small.get(k)}

@@ -152,6 +152,19 @@ const fixture=JSON.parse(fs.readFileSync('recognition-browser/fixture.json'));
     finally{w.terminate()}
    },fixture);
    assert.equal(remoteResult.loaded.count,5);assert.equal(remoteResult.id,fixture.dexNo);
+   // A new immutable release URL must reuse identical verified public bytes.
+   await page.addScriptTag({url:'https://mainnkrafuto-dev.github.io/nuvell-preview/recognition-assets.js'});
+   const previousCommit=pointer.commit,descriptor=desc('manifest.json');pointer.commit='b'.repeat(40);
+   let assetRequests=0;const countAsset=req=>{if(req.url()===remote+pointer.commit+'/'+descriptor.path)assetRequests++};page.on('request',countAsset);
+   const reuse=await page.evaluate(async ({base,descriptor})=>{const q=await NuvellRecognitionAssets.verified(new URL(base),descriptor);return q.length},{base:remote+pointer.commit+'/',descriptor});
+   assert.equal(reuse,descriptor.bytes);assert.equal(assetRequests,0,'unchanged descriptor fetched after release change');
+   const repaired=await page.evaluate(async ({base,descriptor})=>{const cache=await caches.open('nuvell-preview-recognition-public-v1');const key=new URL('/nuvell-preview/__recognition_public_cache__/'+descriptor.sha256,location.origin);await cache.put(key,new Response(new Uint8Array(descriptor.bytes),{headers:{'content-length':String(descriptor.bytes)}}));return (await NuvellRecognitionAssets.verified(new URL(base),descriptor)).length},{base:remote+pointer.commit+'/',descriptor});
+   assert.equal(repaired,descriptor.bytes);assert.equal(assetRequests,1,'corrupt cache was not re-fetched');page.off('request',countAsset);
+   // A new descriptor is not authorized by an old cached hash, and quota
+   // failure must not prevent use of valid fetched bytes.
+   const fallback=await page.evaluate(async ({base,descriptor})=>{const bad={...descriptor,sha256:'0'.repeat(64)};let rejected=false;try{await NuvellRecognitionAssets.verified(new URL(base),bad)}catch(e){rejected=/checksum/.test(e.message)}const cache=await caches.open('nuvell-preview-recognition-public-v1');await cache.delete(new URL('/nuvell-preview/__recognition_public_cache__/'+descriptor.sha256,location.origin));const put=Cache.prototype.put;Cache.prototype.put=async()=>{throw new DOMException('quota','QuotaExceededError')};try{return {rejected,bytes:(await NuvellRecognitionAssets.verified(new URL(base),descriptor)).length}}finally{Cache.prototype.put=put}},{base:remote+pointer.commit+'/',descriptor});
+   assert.equal(fallback.rejected,true);assert.equal(fallback.bytes,descriptor.bytes);pointer.commit=previousCommit;
+   console.log(engine.name(),'cross-release content cache, corrupt body, changed digest and quota fallback passed');
    const cacheResult=await page.evaluate(async f=>{
     const w=new Worker('recognition-worker.js');
     try{
