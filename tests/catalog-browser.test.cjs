@@ -49,7 +49,7 @@ const url='http://127.0.0.1:8765/';
  
  await page.locator('#nav [data-page=account]').click();
  async function submitImport(){
-  assert.equal(await page.locator('#panel .guestPanel').evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('#panel h2'))&Node.DOCUMENT_POSITION_FOLLOWING)),true,'cloud/guest panels remain above account heading');
+  assert.equal(await page.locator('#panel .guestPanel').evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector('#panel > h2'))&Node.DOCUMENT_POSITION_FOLLOWING)),true,'cloud/guest panels remain above account heading');
   await page.getByRole('button',{name:'スクリーンショットから自動登録',exact:true}).click();
   const dialog=page.locator('.nvRecognitionImport'),frame=dialog.frameLocator('iframe'),add=frame.getByRole('button',{name:'＋ スクショを追加'});await add.waitFor();assert.equal(await add.isDisabled(),true);await dialog.getByRole('combobox',{name:'登録先アカウント'}).selectOption(account);assert.equal(await add.isEnabled(),true);assert.equal(await dialog.locator('iframe').count(),1);
   await page.evaluate(async ({rows,manifest,count})=>{
