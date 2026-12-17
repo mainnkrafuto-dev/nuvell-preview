@@ -9,7 +9,7 @@ let stage='images',disposed=false,confirmedLimit=80,confirmedQuery='';
 let originalPlan=null;const manualLabels=new Map();
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='engine-metrics-42',nccParam=params.get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=params.get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=$('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')$('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&params.get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')$('initial-experiment').hidden=false;const coarseParam=params.get('coarse'),coarseBackend=['simd','simd-seeded'].includes(coarseParam)?coarseParam:'js';if(coarseBackend!=='js'){const note=$('coarse-experiment');note.hidden=false;if(coarseBackend==='simd-seeded')note.textContent='粗照合SIMD先行評価実験：同一スコア・登録不可';}const acceptParam=params.get('accept'),acceptPolicy=['bounded','bounded-boundary'].includes(acceptParam)?acceptParam:'strict';if(acceptPolicy!=='strict'){const note=$('bounded-experiment');note.hidden=false;if(acceptPolicy==='bounded-boundary')note.textContent='順序絶対条件・属性境界救済実験（登録不可）';}let failureLog=null,reviewView=null,layoutHistory=[];
+const build='engine-metrics-43',nccParam=params.get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=params.get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=$('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')$('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&params.get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')$('initial-experiment').hidden=false;const coarseParam=params.get('coarse'),coarseBackend=['simd','simd-seeded'].includes(coarseParam)?coarseParam:'js';if(coarseBackend!=='js'){const note=$('coarse-experiment');note.hidden=false;if(coarseBackend==='simd-seeded')note.textContent='粗照合SIMD先行評価実験：同一スコア・登録不可';}const acceptParam=params.get('accept'),acceptPolicy=['bounded','bounded-boundary'].includes(acceptParam)?acceptParam:'strict';if(acceptPolicy!=='strict'){const note=$('bounded-experiment');note.hidden=false;if(acceptPolicy==='bounded-boundary')note.textContent='順序絶対条件・属性境界救済実験（登録不可）';}let failureLog=null,reviewView=null,layoutHistory=[];
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function setStage(next){if(!product)return;stage=next;$('error').textContent='';$('capture-input').hidden=next==='review';$('review').hidden=next!=='review';$('input-actions').hidden=next==='review';$('review-actions').hidden=next!=='review';$('return-results').hidden=!plan||next==='review';$('capture-scroll').scrollTop=0;options.stage?.(next);controls()}
@@ -183,7 +183,7 @@ async function prepareImages(token){
  resetFrameMeter();list.scrollTo({left:0,behavior:'instant'});read=reader.batch(frames.map(f=>f.image));frames.forEach((f,i)=>f.reading=read.readings[i]);
  $('count-wrap').hidden=read.status==='conflict'||read.count!==null;
  $('count').value=read.count??'';
- $('count-status').textContent=read.status==='conflict'?'画像ごとに表示個体数が違います。画像を選び直してください。':read.count!==null?frames.length+'枚 / '+read.count+'体':'表示個体数を読み取れませんでした。下の画像を見て入力してください。';
+ $('count-status').textContent=read.status==='conflict'?'画像ごとに表示個体数が違います。画像を選び直してください。':read.count!==null?frames.length+'枚 / '+read.count+'体':product?frames.length+'枚 / 個体数を入力':'表示個体数を読み取れませんでした。下の画像を見て入力してください。';
  if(read.status==='conflict')$('error').textContent='異なる絞り込みの画像が混在しています';
  if(!$('count-wrap').hidden)countPreview();status('');return true;
 }
@@ -342,7 +342,7 @@ $('files').onchange=async()=>{
  frames=[...frames,...files.map(file=>({file,url:URL.createObjectURL(file),image:null,reading:null}))];busy=true;drawFrames();
  try{if(frames.length)await prepareImages(token)}catch(e){if(token===generation){read=null;$('error').textContent=e.message;status('')}}finally{if(token===generation){busy=false;controls()}}
 };
-$('count').oninput=()=>{clearReview();controls()};
+$('count').oninput=()=>{clearReview();if(product&&read&&read.count===null&&read.status!=='conflict'){const n=Number($('count').value);$('count-status').textContent=frames.length+'枚 / '+(Number.isInteger(n)&&n>0&&n<=2000?n+'体':'個体数を入力')}controls()};
 $('cancel').onclick=()=>{stop();clearReview();status('中止しました')};
 $('run').onclick=async()=>{
  if(busy||$('run').disabled)return;const token=++generation,started=performance.now();busy=true;beginProgress();controller=new AbortController();clearReview(true);$('error').textContent='';controls();

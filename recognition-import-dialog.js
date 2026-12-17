@@ -40,7 +40,7 @@ function open(ctx){
   }finally{checking=false;if(!reviewPanel&&!closed)notice.textContent='';paint()}
  };
  document.body.append(d);d.showModal();fit();vv?.addEventListener('resize',fit);
- try{const frame=make('iframe');frame.title='BOX画像認識';frame.nuvellOptions={search,submit,ownedCount:n=>ctx.ownedCount?.(select.value,n)||0,canStart:()=>!!select.value,stage:setStage,busy:v=>{isBusy=v;paint()}};controller={refresh:()=>frame.contentWindow?.nuvellCaptureController?.refresh(),hasWork:()=>frame.contentWindow?.nuvellCaptureController?.hasWork(),dispose:()=>{frame.contentWindow?.nuvellCaptureController?.dispose();frame.remove()}};frame.src='./recognition-capture.html?embedded=1&v=42';host.append(frame);paint()}
+ try{const frame=make('iframe');frame.title='BOX画像認識';frame.nuvellOptions={search,submit,ownedCount:n=>ctx.ownedCount?.(select.value,n)||0,canStart:()=>!!select.value,stage:setStage,busy:v=>{isBusy=v;paint()}};controller={refresh:()=>frame.contentWindow?.nuvellCaptureController?.refresh(),hasWork:()=>frame.contentWindow?.nuvellCaptureController?.hasWork(),dispose:()=>{frame.contentWindow?.nuvellCaptureController?.dispose();frame.remove()}};frame.src='./recognition-capture.html?embedded=1&v=43';host.append(frame);paint()}
  catch(e){d.close();throw e}
  return d;
 }
