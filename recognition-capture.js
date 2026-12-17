@@ -1,9 +1,10 @@
 /* Temporary local-only recognition test page; not the final BOX UI. */
 (function(){'use strict';
 const $=id=>document.getElementById(id),api=NuvellRecognitionReview,reader=NuvellRecognitionCount;
+const importHost=typeof window.frameElement?.nuvellImport==='function'?window.frameElement.nuvellImport:null;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 const geometry=Object.freeze({xs:[40,168,296,424,552],first_y:null,pitch:125.9,icon_size:106,top:442,bottom:1361,patch:[36,20,78,33]});
-const build='engine-metrics-37',nccParam=new URLSearchParams(location.search).get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=new URLSearchParams(location.search).get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=document.getElementById('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')document.getElementById('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&new URLSearchParams(location.search).get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')document.getElementById('initial-experiment').hidden=false;const coarseParam=new URLSearchParams(location.search).get('coarse'),coarseBackend=['simd','simd-seeded'].includes(coarseParam)?coarseParam:'js';if(coarseBackend!=='js'){const note=document.getElementById('coarse-experiment');note.hidden=false;if(coarseBackend==='simd-seeded')note.textContent='粗照合SIMD先行評価実験：同一スコア・登録不可';}const acceptParam=new URLSearchParams(location.search).get('accept'),acceptPolicy=['bounded','bounded-boundary'].includes(acceptParam)?acceptParam:'strict';if(acceptPolicy!=='strict'){const note=document.getElementById('bounded-experiment');note.hidden=false;if(acceptPolicy==='bounded-boundary')note.textContent='順序絶対条件・属性境界救済実験（登録不可）';}let failureLog=null,reviewView=null,layoutHistory=[];
+const build='engine-metrics-38',nccParam=new URLSearchParams(location.search).get('ncc'),nccBackend=['fft','fft-contig'].includes(nccParam)?nccParam:'opencv';const finalPolicy=new URLSearchParams(location.search).get('final')==='selective'?'selective':'full';if(nccBackend!=='opencv'){const note=document.getElementById('ncc-experiment');note.hidden=false;if(nccBackend==='fft-contig')note.textContent='FFT連続メモリアクセス実験（登録不可）';}if(finalPolicy==='selective')document.getElementById('final-experiment').hidden=false;const initialPolicy=finalPolicy==='selective'&&new URLSearchParams(location.search).get('initial')==='adaptive'?'adaptive':'full';if(initialPolicy==='adaptive')document.getElementById('initial-experiment').hidden=false;const coarseParam=new URLSearchParams(location.search).get('coarse'),coarseBackend=['simd','simd-seeded'].includes(coarseParam)?coarseParam:'js';if(coarseBackend!=='js'){const note=document.getElementById('coarse-experiment');note.hidden=false;if(coarseBackend==='simd-seeded')note.textContent='粗照合SIMD先行評価実験：同一スコア・登録不可';}const acceptParam=new URLSearchParams(location.search).get('accept'),acceptPolicy=['bounded','bounded-boundary'].includes(acceptParam)?acceptParam:'strict';if(acceptPolicy!=='strict'){const note=document.getElementById('bounded-experiment');note.hidden=false;if(acceptPolicy==='bounded-boundary')note.textContent='順序絶対条件・属性境界救済実験（登録不可）';}let failureLog=null,reviewView=null,layoutHistory=[];
 let frames=[],worker=null,controller=null,generation=0,busy=false,plan=null,report=null,reviewImages=[],reviewReferences={},read=null,selected=-1,drag=-1,startedAt=0,progressValue=null,progressTimer=null,confirmedOpen=true;
 function status(s){$('progress').textContent=s}
 function controls(){
@@ -268,7 +269,7 @@ function compareCard(x){
  return section
 }
 function confirmedCard(x){
- const card=el('div');card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.append(sourceThumbnail(x.slot),identity(x.sourceDexNo));if(x.boundedAcceptance){card.append(referenceThumbnail(x.sourceDexNo),el('small','条件付き救済'))}if(x.target!==x.sourceDexNo){const label=el('small','登録先：'+name(x.target));label.className='dex registration-name';card.append(label)}return card
+ const card=el('div');card.className='confirmed-card';card.dataset.slot=x.slot;card.dataset.sourceDex=x.sourceDexNo??'';card.append(sourceThumbnail(x.slot),identity(x.sourceDexNo));if(x.boundedAcceptance&&!importHost){card.append(referenceThumbnail(x.sourceDexNo),el('small','条件付き救済'))}if(x.target!==x.sourceDexNo){const label=el('small','登録先：'+name(x.target));label.className='dex registration-name';card.append(label)}return card
 }
 // Models from Review.change are immutable: unchanged slots retain identity.
 // Preserve the DOM and Canvas of every unchanged card. Only a changed slot
@@ -293,10 +294,10 @@ function reconcileCards(container,models,header,make,v,added){
 function render(){
  const s=api.summary(plan),branch=plan.slots.filter(x=>!x.excluded&&!x.confirmed&&x.recognitionAudited&&x.choices.length>1).length,uncertain=s.pending-branch;
  $('stats').textContent='全 '+s.total+' 体 / 確定 '+s.ready+' / 進化先選択 '+branch+' / 要認識確認 '+uncertain;
- if(report?.boundedAcceptance)$('stats').textContent+=' / 条件付き救済 '+report.boundedAcceptance.promoted+'体';$('preview').disabled=!s.canProceed;$('output').hidden=true;
+ if(report?.boundedAcceptance&&!importHost)$('stats').textContent+=' / 条件付き救済 '+report.boundedAcceptance.promoted+'体';$('preview').disabled=!s.canProceed;$('output').hidden=true;
  const v=view(),pending=plan.slots.filter(x=>!x.confirmed&&!x.excluded),ready=plan.slots.filter(x=>x.confirmed&&!x.excluded),added=[],rows=$('rows');
  v.ph.textContent='確認が必要 · '+pending.length+'体';v.ch.textContent='確定済み · '+ready.length+'体';
- const rescued=ready.filter(x=>x.boundedAcceptance),normal=ready.filter(x=>!x.boundedAcceptance);v.rh.textContent='条件付き救済 · '+rescued.length+'体（元画像・候補）';v.ch.textContent='確定済み · '+normal.length+'体';reconcileCards(v.pending,pending,v.ph,compareCard,v,added);reconcileCards(v.rg,rescued,null,confirmedCard,v,added);reconcileCards(v.grid,normal,null,confirmedCard,v,added);
+ const rescued=importHost?[]:ready.filter(x=>x.boundedAcceptance),normal=importHost?ready:ready.filter(x=>!x.boundedAcceptance);v.rh.textContent='条件付き救済 · '+rescued.length+'体（元画像・候補）';v.ch.textContent='確定済み · '+normal.length+'体';reconcileCards(v.pending,pending,v.ph,compareCard,v,added);reconcileCards(v.rg,rescued,null,confirmedCard,v,added);reconcileCards(v.grid,normal,null,confirmedCard,v,added);
  if(pending.length){if(v.pending.parentNode!==rows)rows.insertBefore(v.pending,rows.firstChild)}else v.pending.remove();
  if(rescued.length){if(v.rescued.parentNode!==rows)rows.insertBefore(v.rescued,v.confirmed.parentNode===rows?v.confirmed:null)}else v.rescued.remove();if(normal.length){if(v.confirmed.parentNode!==rows)rows.append(v.confirmed)}else v.confirmed.remove();
  layoutNames(added)
@@ -375,8 +376,9 @@ $('run').onclick=async()=>{
  }catch(e){if(token===generation){$('error').textContent=e.message;status('認識停止');finish()}}
 };
 
-$('preview').onclick=()=>{if(!plan)return;const s=api.summary(plan);if(!s.canProceed)return;$('output').textContent=Object.entries(s.counts).map(([n,c])=>name(n)+' × '+c).join('\n');$('output').hidden=false};
+$('preview').onclick=async()=>{if(!plan)return;const s=api.summary(plan);if(!s.canProceed)return;if(importHost){$('preview').disabled=true;$('error').textContent='';try{await importHost(report,plan)}catch(e){$('error').textContent=e.message;alert(e.message)}finally{$('preview').disabled=!api.summary(plan).canProceed}return}$('output').textContent=Object.entries(s.counts).map(([n,c])=>name(n)+' × '+c).join('\n');$('output').hidden=false};
 $('layout-log').onclick=()=>{if(!failureLog)return;const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(failureLog,null,2)],{type:'application/json'}));a.href=url;a.download='nuvell-layout-log.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 $('export').onclick=()=>{if(!report)return;const a=el('a'),url=URL.createObjectURL(new Blob([JSON.stringify(report)],{type:'application/json'}));a.href=url;a.download='nuvell-recognition-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+if(importHost){document.querySelector('h1').hidden=true;document.querySelector('body>p small').textContent='ガチャ限・属性順・No.降順のBOXを、横一列以上重複させて先頭から末尾まで撮影してください。';$('preview').textContent='登録内容を確認';for(const id of ['ncc-experiment','final-experiment','initial-experiment','coarse-experiment','bounded-experiment','export'])$(id).hidden=true}
 controls();
 })();

@@ -52,6 +52,7 @@ jobs:
           node tests/team-persistence.test.cjs
           node tests/recognition-review.test.cjs
           node tests/recognition-count.test.cjs
+          node tests/recognition-import.test.cjs
       - run: |
           npm install --no-save --no-package-lock playwright@1.56.1
           npx playwright install --with-deps chromium webkit

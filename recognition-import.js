@@ -1,0 +1,42 @@
+/* Local-only BOX snapshot import. No writes or network. */
+(function(root){'use strict';
+function targets(report,review,manifest,rows){
+ if(report?.expectedElement!=='mixed'||report.expectedAcquisition!=='gacha'||report.capture?.provenance?.length!==report.results?.length||!Array.isArray(rows)||!Array.isArray(review?.slots)||review.revision!==manifest?.contentRevision)throw Error('BOX認識結果が不正です');
+ const byDex=new Map(rows.map(r=>[r.dexNo,r]));if(byDex.size!==rows.length)throw Error('図鑑データが不正です');
+ const fresh=root.NuvellRecognitionOrdered.registration(report.results,byDex);
+ const original=report.registrationReview?.slots;
+ if(!Array.isArray(original)||original.length!==fresh.slots.length||fresh.slots.some((x,j)=>['slot','sourceDexNo','suggestedDexNo','mappingDecision','decision','targetCandidates','mappingReasons'].some(k=>JSON.stringify(x[k])!==JSON.stringify(original[j][k]))))throw Error('登録先の再検証に失敗しました');
+ const base=root.NuvellRecognitionReview.prepare({...report,registrationReview:fresh},manifest);
+ if(base.slots.length!==review.slots.length)throw Error('個体数が一致しません');
+ const counts={},missing=new Set(report.missingReferenceImages||[]);
+ for(const [j,x] of base.slots.entries()){
+  const r=review.slots[j],target=byDex.get(r?.target),source=byDex.get(x.sourceDexNo);
+  if(r?.slot!==x.slot||r.sourceDexNo!==x.sourceDexNo||r.confirmed!==true||r.excluded!==false||!x.choices.includes(r.target)||target?.acquisition!=='gacha'||target.mappingStatus!=='active'||source?.acquisition!=='gacha'||(!x.recognitionAudited&&(missing.has(x.sourceDexNo)||missing.has(r.target)))||(!x.confirmed&&missing.has(r.target)))throw Error('未確認または登録できない個体があります');
+  if(x.confirmed&&r.target!==x.target)throw Error('確定済みの登録先が変更されています');
+  counts[r.target]=(counts[r.target]||0)+1;
+ }
+ return counts;
+}
+function difference(state,accountId,counts,active){
+ root.NuvellIndividuals.assertState(state);
+ if(accountId==='all'||!state.ids.includes(accountId)||!counts||!Object.keys(counts).length)throw Error('登録先アカウントを選択してください');
+ const rows=[];let total=0,add=0,existing=0;
+ for(const [key,n] of Object.entries(counts)){
+  const dexNo=Number(key);if(!Number.isSafeInteger(dexNo)||String(dexNo)!==key||!active.has(dexNo)||!Number.isSafeInteger(n)||n<1)throw Error('登録個体が不正です');
+  const old=state.owned[accountId+':'+dexNo]||0,delta=Math.max(0,n-old);
+  rows.push({dexNo,recognized:n,existing:old,add:delta});total+=n;add+=delta;existing+=Math.min(old,n);
+ }
+ if(total>2000)throw Error('一度に登録できるのは2000体までです');
+ return {accountId,total,add,existing,rows};
+}
+function build(state,accountId,counts,active,newId){
+ const diff=difference(state,accountId,counts,active),next={...state,owned:{...state.owned},individuals:{...state.individuals}},added=[];
+ for(const r of diff.rows)for(let j=0;j<r.add;j++){
+  const id=newId();if(typeof id!=='string'||!id||Object.prototype.hasOwnProperty.call(next.individuals,id))throw Error('個体IDが重複しています');
+  const x={id,accountId,dexNo:r.dexNo,slotCount:null,fruits:null,goals:null,tags:[]};next.individuals[id]=x;added.push(id);
+  const key=accountId+':'+r.dexNo;next.owned[key]=(next.owned[key]||0)+1;
+ }
+ root.NuvellIndividuals.assertState(next);return {next,added,diff};
+}
+root.NuvellRecognitionImport=Object.freeze({targets,difference,build});
+})(globalThis);
