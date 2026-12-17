@@ -67,13 +67,14 @@ async function verifiedGallery(manifest,element,rows,bytes){
 }
 // The SIMD pass is a bounded rejector, not a new approximate ranker.
 // Same f64 scores, variant order and tie rules as the JS scalar path.
-async function createScreening(bytes){
+async function createScreening(bytes,backend='simd'){
+ if(!['simd','simd-seeded'].includes(backend))throw Error('invalid coarse SIMD backend');
  if(!root.crypto?.subtle)throw Error('coarse SIMD checksum unavailable');
  const hash=Array.from(new Uint8Array(await root.crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
- if(hash!=='5681a2947388399f0834bfc7ed4609aec463cfbc405a7aeb01edc91052244507')throw Error('coarse SIMD checksum mismatch');
+ if(hash!==(backend==='simd-seeded'?'c02af5c5f69f214466ff951e1ddf5eb033c28ce710e548d5713710f360185f6f':'5681a2947388399f0834bfc7ed4609aec463cfbc405a7aeb01edc91052244507'))throw Error('coarse SIMD checksum mismatch');
  const {instance}=await WebAssembly.instantiate(bytes),e=instance.exports,mem=e.memory.buffer;
  if(mem.byteLength!==5242880||MASK.length!==396||INNER.length!==192)throw Error('coarse SIMD workspace mismatch');
- const stats={backend:'simd-bounded-exact',rankCalls:0,parityChecks:0,referencePacks:0,packMs:0,kernelMs:0,scalarFallbacks:0,workspaceBytes:mem.byteLength};
+ const stats={backend:backend==='simd-seeded'?'simd-seeded-bounded-exact':'simd-bounded-exact',rankCalls:0,parityChecks:0,referencePacks:0,packMs:0,kernelMs:0,scalarFallbacks:0,workspaceBytes:mem.byteLength};
  let galleryRef=null,checked=new WeakSet();
  const eligible=r=>r.main.normalized.length===396&&r.inner.normalized.length===192&&r.main.raw.length===396&&[r.main.norm,r.inner.norm].every(n=>Number.isFinite(n)&&n>=0&&n<=1.000001)&&Number.isFinite(r.main.sq)&&r.main.sq>=0;
  function pack(rows,ptr,metaPtr){
