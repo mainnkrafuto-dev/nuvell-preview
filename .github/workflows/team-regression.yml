@@ -13,6 +13,8 @@ on:
       - 'recognition-capture.html'
       - 'tests/recognition-capture-browser.test.cjs'
       - 'tests/recognition-count.test.cjs'
+      - 'tests/recognition-import.test.cjs'
+      - 'tests/approved-review.test.cjs'
       - 'tests/catalog-browser.test.cjs'
       - 'tests/character-*.cjs'
       - '.github/workflows/team-regression.yml'
@@ -49,6 +51,7 @@ jobs:
           node tests/character-master.test.cjs
           node tests/character-details.test.cjs
           node tests/team-model.test.cjs
+          node tests/approved-review.test.cjs
           node tests/team-persistence.test.cjs
           node tests/recognition-review.test.cjs
           node tests/recognition-count.test.cjs

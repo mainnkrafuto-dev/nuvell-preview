@@ -4,7 +4,7 @@ function open(ctx){
  const make=(tag,text)=>{const x=document.createElement(tag);if(text!==undefined)x.textContent=text;return x};
  const d=make('dialog');d.className='nvRecognitionImport';const header=make('div'),top=make('div'),heading=make('h2','BOX画像から登録'),close=make('button','閉じる'),steps=make('div'),accountRow=make('div'),select=make('select'),notice=make('p'),body=make('div'),host=make('div');
  header.className='nvRecognitionHeader';top.className='nvRecognitionTop';steps.className='nvRecognitionSteps';accountRow.className='nvRecognitionAccount';notice.className='nvRecognitionNotice';notice.setAttribute('role','status');body.className='nvRecognitionBody';host.className='nvRecognitionCapture';
- top.append(heading,close);header.append(top,steps,accountRow);d.append(header,notice,body);body.append(host);
+ top.append(heading,close);header.append(top,accountRow);d.append(header,notice,body);body.append(host);
  const markers=['画像選択','認識結果','登録確認'].map((name,j)=>{const x=make('span');x.append(make('b',String(j+1)),make('span',name));steps.append(x);return x});
  let stage='images',committing=false,checking=false,closed=false,reviewPanel=null,controller=null,isBusy=false;
  select.setAttribute('aria-label','登録先アカウント');const placeholder=make('option','登録先を選択');placeholder.value='';select.append(placeholder);
@@ -40,7 +40,7 @@ function open(ctx){
   }finally{checking=false;if(!reviewPanel&&!closed)notice.textContent='';paint()}
  };
  document.body.append(d);d.showModal();fit();vv?.addEventListener('resize',fit);
- try{const frame=make('iframe');frame.title='BOX画像認識';frame.nuvellOptions={search,submit,ownedCount:n=>ctx.ownedCount?.(select.value,n)||0,canStart:()=>!!select.value,stage:setStage,busy:v=>{isBusy=v;paint()}};controller={refresh:()=>frame.contentWindow?.nuvellCaptureController?.refresh(),hasWork:()=>frame.contentWindow?.nuvellCaptureController?.hasWork(),dispose:()=>{frame.contentWindow?.nuvellCaptureController?.dispose();frame.remove()}};frame.src='./recognition-capture.html?embedded=1&v=44';host.append(frame);paint()}
+ try{const frame=make('iframe');frame.title='BOX画像認識';frame.nuvellOptions={search,submit,ownedCount:n=>ctx.ownedCount?.(select.value,n)||0,canStart:()=>!!select.value,stage:setStage,busy:v=>{isBusy=v;paint()}};controller={refresh:()=>frame.contentWindow?.nuvellCaptureController?.refresh(),hasWork:()=>frame.contentWindow?.nuvellCaptureController?.hasWork(),dispose:()=>{frame.contentWindow?.nuvellCaptureController?.dispose();frame.remove()}};frame.src='./recognition-capture.html?embedded=1&v=45';host.append(frame);paint()}
  catch(e){d.close();throw e}
  return d;
 }
