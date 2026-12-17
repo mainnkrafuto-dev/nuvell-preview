@@ -43,5 +43,27 @@ function build(state,accountId,counts,active,newId){
  }
  root.NuvellIndividuals.assertState(next);return {next,added,diff};
 }
-root.NuvellRecognitionImport=Object.freeze({targets,difference,build});
+// The receipt is created by the app only after a successful save. Never
+// restore an old whole-state snapshot: unrelated changes must survive.
+function receipt(result){
+ return {accountId:result.diff.accountId,added:result.added.map(id=>JSON.parse(JSON.stringify(result.next.individuals[id])))};
+}
+function undo(state,record){
+ root.NuvellIndividuals.assertState(state);
+ if(!record||record.accountId==='all'||!state.ids.includes(record.accountId)||!Array.isArray(record.added)||!record.added.length||record.added.length>2000)throw Error('取り消せる登録がありません');
+ const ids=new Set(record.added.map(x=>x?.id));
+ if(ids.size!==record.added.length||ids.has(undefined))throw Error('登録履歴が不正です');
+ const references=v=>typeof v==='string'?ids.has(v):v&&typeof v==='object'?Object.values(v).some(references):false;
+ if(references(state.teamPresets||[]))throw Error('追加した個体が編成に使われているため、取り消せません');
+ const next={...state,owned:{...state.owned},individuals:{...state.individuals}};
+ for(const x of record.added){
+  const current=state.individuals[x.id];
+  if(!current||x.accountId!==record.accountId||current.accountId!==record.accountId||JSON.stringify(current)!==JSON.stringify(x)||current.slotCount!==null||current.fruits!==null||current.goals!==null||current.tags.length)throw Error('追加した個体が変更されているため、一括取り消しはできません');
+  const k=current.accountId+':'+current.dexNo;
+  if(!Number.isSafeInteger(next.owned[k])||next.owned[k]<1)throw Error('所持数が不正です');
+  delete next.individuals[x.id];if(--next.owned[k]===0)delete next.owned[k];
+ }
+ root.NuvellIndividuals.assertState(next);return {next,removed:record.added.length};
+}
+root.NuvellRecognitionImport=Object.freeze({targets,difference,build,receipt,undo});
 })(globalThis);
