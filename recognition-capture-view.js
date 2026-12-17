@@ -51,7 +51,8 @@ function create(host,options){
  .frame .frame-remove{border-radius:50%;padding:0}
  .frame .drag-handle{background:#34475a;border-color:#7896b3;color:#e0edff}
  #run{background:#7558ad;border-color:#c5a5ff}
- #preview{background:#28594e;border-color:#81c9b0;color:#e0fff1}
+ .capture-body:has(#review:not([hidden])) #run:not(:disabled){background:#514166;border-color:#8d78ae;color:#e5daef}
+ #preview{background:#39759a;border-color:#8bc9ed;color:#f4f6fa}
  .target-label{font-size:10px;color:#cbb1f4}
  .confirmed-card .target-thumb{width:36px;height:36px;border-radius:5px}
  .capture-body{overscroll-behavior-y:contain}
