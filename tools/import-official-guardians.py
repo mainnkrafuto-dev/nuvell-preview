@@ -1,4 +1,4 @@
-"""Import explicitly reviewed official guardian art; never crawl third-party pages."""
+"""Import individually reviewed guardian icons without crawling article pages."""
 import hashlib,json,urllib.request,urllib.error
 from urllib.robotparser import RobotFileParser
 from urllib.parse import urlsplit
@@ -8,7 +8,7 @@ from PIL import Image,ImageOps
 
 ROOT=Path('catalog/guardians')
 AGENT='nuvell-catalog/2.0'
-HOST='www.monster-strike.com'
+HOST='img.gamewith.jp'
 def fetch(url):
     p=urlsplit(url)
     if p.scheme!='https' or p.netloc!=HOST: raise ValueError('unexpected source')
@@ -30,24 +30,19 @@ def main():
         name,source,url=r['name'],r['source'],r['imageSource']
         key=hashlib.sha256(name.encode()).hexdigest()[:20]
         target=ROOT/(key+'.webp')
-        if name in rows and target.is_file(): continue
+        if name in rows and target.is_file() and rows[name].get('imageSource')==url: continue
         if policy is None:
             policy=RobotFileParser()
             try: policy.parse(fetch('https://'+HOST+'/robots.txt').decode().splitlines())
             except urllib.error.HTTPError as e:
                 if e.code==404: policy.parse([])
                 else: raise
-        if not policy.can_fetch(AGENT,url): raise RuntimeError('official image access not permitted by robots policy')
+        if not policy.can_fetch(AGENT,url): raise RuntimeError('image access not permitted by robots policy')
         with Image.open(BytesIO(fetch(url))) as im:
             im.load()
             if not (16<=im.width<=2048 and 16<=im.height<=2048): raise ValueError('invalid art dimensions')
-            im=im.convert('RGBA')
-            crop=im.getbbox()
-            if crop: im=im.crop(crop)
-            im=ImageOps.contain(im,(192,192),Image.Resampling.LANCZOS)
-            square=Image.new('RGBA',(192,192))
-            square.alpha_composite(im,((192-im.width)//2,(192-im.height)//2))
-            square.save(target,'WEBP',lossless=True)
+            if im.width!=im.height: raise ValueError('expected square framed guardian icon')
+            im.convert('RGBA').save(target,'WEBP',lossless=True)
         rows[name]={'id':key,'name':name,'icon':'./catalog/guardians/'+key+'.webp','imageSource':url,'source':source}
     assert set(r['id'] for r in old['guardians'])<=set(r['id'] for r in rows.values())
     manifest.write_text(json.dumps({'schema':1,'guardians':sorted(rows.values(),key=lambda r:r['name'])},ensure_ascii=False,indent=2)+'\n')
