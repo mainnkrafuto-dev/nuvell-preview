@@ -1,0 +1,36 @@
+name: Reviewed official guardian addition
+on:
+  push:
+    paths: ['tools/guardian-official-sources.json', 'tools/import-official-guardians.py', '.github/workflows/guardian-official.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: guardian-catalog
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pillow
+      - run: python -m py_compile tools/import-official-guardians.py
+      - run: python tools/import-official-guardians.py
+      - name: Publish reviewed addition without dropping existing identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'nuvell-catalog[bot]'
+          git config user.email 'nuvell-catalog@users.noreply.github.com'
+          git add catalog/guardians
+          if ! git diff --cached --quiet; then
+            git commit -m 'Add reviewed official guardian art'
+            git pull --rebase
+            git push
+            gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
+          fi
