@@ -1,32 +1,31 @@
-name: Guardian catalog
+name: Guardian catalog (manual review)
 on:
-  push:
-    paths: ['tools/collect-guardians.py', '.github/workflows/guardian-catalog.yml']
-  schedule:
-    - cron: '17 20 * * *'
   workflow_dispatch:
 permissions:
-  contents: write
-concurrency:
-  group: guardian-catalog
-  cancel-in-progress: false
+  contents: read
 jobs:
-  collect:
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install beautifulsoup4 pillow
-      - run: python tools/collect-guardians.py
-      - run: |
-          git config user.name 'nuvell-catalog[bot]'
-          git config user.email 'nuvell-catalog@users.noreply.github.com'
-          git add catalog/guardians
-          if ! git diff --cached --quiet; then
-            git commit -m 'Update verified guardian catalog'
-            git pull --rebase
-            git push
-          fi
+      - run: pip install pillow
+      - name: Verify locally supplied framed guardian icons (no network collection)
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          import json
+          root=Path('catalog/guardians')
+          rows=json.loads((root/'master.json').read_text())['guardians']
+          assert len(rows)==len({r['id'] for r in rows})==len({r['name'] for r in rows})
+          for r in rows:
+              p=root/(r['id']+'.webp')
+              assert p.is_file(), r['name']
+              with Image.open(p) as im:
+                  im.load()
+                  assert im.width==im.height, r['name']
+          print('Verified existing local guardian icons:',len(rows))
+          PY

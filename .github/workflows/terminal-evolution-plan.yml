@@ -66,8 +66,6 @@ on:
         description: Apply validated successors from latest collected snapshot to preview
         type: boolean
         default: false
-  schedule:
-    - cron: '23 2,8,14,20 * * *'
 concurrency:
   group: terminal-catalog-publication
   cancel-in-progress: false
